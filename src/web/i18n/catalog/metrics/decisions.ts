@@ -21,7 +21,8 @@ const fr = {
     attentionHeading: 'Coût d’attention',
     attentionIntro: 'Combien de Décisions, en moyenne, une Livraison passée par la chaîne vous a demandées.',
     intentHeading: 'Intention',
-    intentIntro: 'L’Acceptation au premier passage des Livraisons relues de la période, selon qu’elles avaient une Intention écrite à leur premier démarrage.',
+    intentIntro:
+      'L’Acceptation au premier passage des Livraisons relues de la période, selon qu’elles avaient une Intention écrite à leur premier démarrage, et la part des Epics démarrées qui ont un Outcome visé.',
     clocksHeading: 'Les deux horloges',
     clocksIntro: 'Quand le travail avance (les Transitions) et quand vous décidez (les Décisions), par jour de la semaine et par heure, à la même échelle de lecture.',
   },
@@ -128,6 +129,15 @@ const fr = {
     /** Sous le titre : ce que la tuile mesure. */
     measure: 'Acceptation au premier passage',
   },
+  /** La part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9), à côté de l'Acceptation selon l'Intention écrite : l'autre forme d'intention. */
+  targetOutcomes: {
+    title: 'Epics avec Outcome visé',
+    /** Sous la valeur : « 3 sur 12 Epics démarrées », « 1 sur 1 Epic démarrée » ; `n` (les Epics démarrées) choisit le pluriel. */
+    withOf: (withOutcome: string, started: string, n: number) => `${withOutcome} sur ${started} ${n >= 2 ? 'Epics démarrées' : 'Epic démarrée'}`,
+    none: 'Aucune Epic démarrée.',
+    /** Seule mesure de l'onglet qui ne dépend pas de la période : la tuile le dit, sous la valeur. */
+    now: 'À cet instant, quelle que soit la période choisie.',
+  },
   /** La Carte des Décisions, à côté de la Carte d'activité (`DecisionMapPanel`). */
   decisionMap: {
     title: 'Carte des Décisions',
@@ -158,7 +168,8 @@ const en: typeof fr = {
     attentionHeading: 'Attention cost',
     attentionIntro: 'How many Decisions, on average, a Delivery through the chain asked of you.',
     intentHeading: 'Intent',
-    intentIntro: 'First-pass acceptance of the period’s Reviewed deliveries, depending on whether they had a Written intent when first started.',
+    intentIntro:
+      'First-pass acceptance of the period’s Reviewed deliveries, depending on whether they had a Written intent when first started, and the share of started Epics that have a Target outcome.',
     clocksHeading: 'The two clocks',
     clocksIntro: 'When work moves (Transitions) and when you decide (Decisions), by day of the week and hour, read on the same scale.',
   },
@@ -245,6 +256,12 @@ const en: typeof fr = {
     withIntent: 'With Written intent',
     withoutIntent: 'Without Written intent',
     measure: 'First-pass acceptance',
+  },
+  targetOutcomes: {
+    title: 'Epics with Target outcome',
+    withOf: (withOutcome, started, n) => `${withOutcome} of ${started} started ${n === 1 ? 'Epic' : 'Epics'}`,
+    none: 'No started Epics.',
+    now: 'As things stand now, whatever the chosen period.',
   },
   decisionMap: {
     title: 'Decision map',

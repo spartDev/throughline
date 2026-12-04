@@ -6,6 +6,7 @@ import type {
   MetricsEvidence,
   MetricsEvidencedDeliveries,
   MetricsJudgedDecisions,
+  MetricsTargetOutcomes,
 } from '../shared/api';
 import { resolvePeriod, weeksUntil } from './calendar';
 import { LONG_TREND_WEEKS } from './longTrend';
@@ -157,7 +158,8 @@ interface Window {
 /**
  * Les Décisions de la période demandée, sur l'union des tickets des Projets (la Vue globale, ou un seul Projet) : leur nombre par sens, les Feux verts et
  * les Refus tenus ou démentis, le Coût d'attention, et les mêmes semaine par semaine sur les 12 semaines de la Tendance longue ; les Livraisons prouvées et
- * la Carte des Décisions de la période, sans les semaines. La période en cours est comptée jusqu'à `asOf` (maintenant), la semaine en cours aussi.
+ * la Carte des Décisions de la période, sans les semaines. La période en cours est comptée jusqu'à `asOf` (maintenant), la semaine en cours aussi. La part des
+ * Epics démarrées qui ont un Outcome visé (bdesk-3e9.9) ne dépend d'aucune période : elle est celle du Dernier commit.
  */
 export function computeDecisions(projects: MetricsInput[], { period, now, timeZone }: MetricsOptions): MetricsDecisions {
   const instant = now.getTime();
@@ -182,6 +184,7 @@ export function computeDecisions(projects: MetricsInput[], { period, now, timeZo
     ...measured(window),
     provisional: asOf < current.end,
     evidencedDeliveries: evidencedIn(tickets, window),
+    targetOutcomes: targetOutcomesOf(projects),
     decisionMap: weekHourMap(
       tickets.flatMap(({ decisions }) => decisions.flatMap(({ at }) => (within(at, window) ? [at] : []))),
       timeZone,
@@ -246,6 +249,19 @@ function evidencedIn(tickets: readonly Decided[], window: Window): MetricsEviden
       .sort((a, b) => b.at - a.at || compareText(a.project, b.project) || compareText(a.ticket.id, b.ticket.id))
       .map(({ at, ticket: { id, title, type, priority }, project }) => ({ id, title, type, priority, project, deliveredAt: new Date(at).toISOString() })),
   };
+}
+
+/**
+ * La part des Epics démarrées qui ont un Outcome visé, sur l'union des Projets (la Vue globale, ou un seul) : la somme de leurs Epics démarrées et de celles qui en
+ * ont un (`ProjectAnalysis.targetOutcomes`), au Dernier commit. Ni la période ni l'heure n'y entrent.
+ */
+function targetOutcomesOf(projects: readonly MetricsInput[]): MetricsTargetOutcomes {
+  let [startedEpics, withTargetOutcome] = [0, 0];
+  for (const { analysis } of projects) {
+    startedEpics += analysis.targetOutcomes.startedEpics;
+    withTargetOutcome += analysis.targetOutcomes.withTargetOutcome;
+  }
+  return { startedEpics, withTargetOutcome, share: startedEpics === 0 ? null : withTargetOutcome / startedEpics };
 }
 
 const within = (instant: number | null, window: Window): boolean => instant !== null && instant >= window.start && instant < window.end;

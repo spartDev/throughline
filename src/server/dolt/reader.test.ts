@@ -3,6 +3,7 @@ import { readsOutsideHead, tableReads } from '../testing/reads-at-head';
 import { type DoltDatabase, DoltQueryError, type QueryOptions, type Row } from './client';
 import {
   CUSTOM_STATUSES_SQL,
+  EPIC_METADATA_SQL,
   parseCustomStatuses,
   readClosureLabels,
   readComments,
@@ -15,6 +16,7 @@ import {
   readIssuePrefix,
   readIssueSummaries,
   readLabels,
+  targetOutcomeOf,
   toDependency,
 } from './reader';
 
@@ -197,7 +199,7 @@ describe('l’état des tickets est celui du dernier commit (bdesk-38k.36)', () 
 
     const sqls = grouped.groups.flat();
     expect(readsOutsideHead(sqls)).toEqual([]);
-    expect(sqls.map((sql) => tableReads(sql).map(({ table }) => table))).toEqual([['issues'], ['dependencies'], ['labels'], ['config'], ['issues'], ['labels'], ['comments']]);
+    expect(sqls.map((sql) => tableReads(sql).map(({ table }) => table))).toEqual([['issues'], ['dependencies'], ['labels'], ['config'], ['issues'], ['issues'], ['labels'], ['comments']]);
   });
 });
 
@@ -325,7 +327,7 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     expect(base.declaredStatuses).toEqual({ handoff: ['in_review', 'in_integration', 'awaiting_human'], others: [] });
   });
 
-  it('envoie les mêmes requêtes que readIssueSummaries, readDependencies, readClosureLabels et readDeclaredStatuses', async () => {
+  it('envoie les mêmes requêtes que readIssueSummaries, readDependencies, readClosureLabels et readDeclaredStatuses, puis celle des métadonnées des Epics', async () => {
     const grouped = groupedDb(answer);
     const single = fakeDb();
 
@@ -335,14 +337,37 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     await readClosureLabels(single);
     await readDeclaredStatuses(single);
 
-    expect(grouped.groups[0]).toEqual(single.queries);
+    expect(grouped.groups[0]).toEqual([...single.queries, EPIC_METADATA_SQL]);
   });
 
   it('se replie sur une lecture par requête avec une base qui ne sait pas grouper', async () => {
     const db = fakeDb([]);
 
     expect(await readIssueBase(db)).toEqual({ summaries: [], dependencies: [], labels: [], declaredStatuses: { handoff: [], others: [] } });
-    expect(db.queries).toHaveLength(4);
+    expect(db.queries).toHaveLength(5);
+  });
+
+  describe('l’Outcome visé des Epics (ADR 0009)', () => {
+    const ticket = (id: string, type: string): Row => ({ id, title: id, issue_type: type, status: 'open', priority: 2, created_at: '2026-10-19 16:46:38', updated_at: '2026-10-19 16:46:38' });
+    const read = (epics: Row[]) =>
+      readIssueBase(groupedDb((sql) => (sql === EPIC_METADATA_SQL ? epics : sql.includes('from issues') ? [ticket('xx-1', 'epic'), ticket('xx-2', 'epic'), ticket('xx-3', 'task')] : [])).db);
+    const outcomes = async (epics: Row[]) => Object.fromEntries((await read(epics)).summaries.map((s) => [s.id, s.targetOutcome]));
+
+    it('le lit dans les métadonnées de chaque Epic, en objet (lecture des fichiers) comme en texte (derrière un dolt sql-server)', async () => {
+      expect(
+        await outcomes([
+          { id: 'xx-1', issue_type: 'epic', metadata: { outcome: ' Réduire le temps de chargement de 3 s à 1 s ' } },
+          { id: 'xx-2', issue_type: 'epic', metadata: '{"outcome": "Doubler le trafic"}' },
+        ]),
+      ).toEqual({ 'xx-1': 'Réduire le temps de chargement de 3 s à 1 s', 'xx-2': 'Doubler le trafic', 'xx-3': undefined });
+    });
+
+    it('n’en donne aucun quand la base n’a pas de colonne de métadonnées (un bd d’avant elle) : les lignes des Epics n’ont pas la clé, et rien n’échoue', async () => {
+      const { summaries } = await read([{ id: 'xx-1', issue_type: 'epic', title: 'E' }, { id: 'xx-2', issue_type: 'epic', title: 'F' }]);
+
+      expect(summaries.map((s) => s.id)).toEqual(['xx-1', 'xx-2', 'xx-3']);
+      expect(summaries.every((s) => !('targetOutcome' in s))).toBe(true);
+    });
   });
 
   // ADR 0008 : le seul label que lit la règle de clôture, au dernier commit ; une ligne par ticket qui le porte, pas tous les labels du Projet.
@@ -500,5 +525,43 @@ describe('readDeclaredStatuses : la clé status.custom, au dernier commit', () =
     expect(db.queries).toEqual([CUSTOM_STATUSES_SQL]);
     expect(CUSTOM_STATUSES_SQL).toBe("select `value` from config as of 'HEAD' where `key` = 'status.custom'");
     expect(readsOutsideHead(db.queries)).toEqual([]);
+  });
+});
+
+/**
+ * L'Outcome visé (ADR 0009) : la clé `outcome` des métadonnées d'une Epic, une colonne JSON que `dolt sql -r json` rend en objet quand il lit les fichiers et en texte
+ * derrière un `dolt sql-server`. Ce qui n'en est pas un ne donne rien, sans erreur : la base vient d'un remote partagé.
+ */
+describe('targetOutcomeOf : l’Outcome visé dans les métadonnées d’une Epic', () => {
+  it.each<[string, unknown]>([
+    ['une colonne absente (base d’avant elle) ou NULL', undefined],
+    ['des métadonnées vides, le défaut de la colonne', {}],
+    ['un objet sans clé outcome', { autre: 'Réduire' }],
+    ['un outcome vide', { outcome: '' }],
+    ['un outcome fait de blancs', { outcome: ' \n\t ' }],
+    ['un outcome nombre', { outcome: 42 }],
+    ['un outcome null', { outcome: null }],
+    ['un outcome objet', { outcome: { text: 'Réduire' } }],
+    ['un tableau JSON', ['outcome', 'Réduire']],
+    ['un nombre JSON', 3],
+    ['le texte d’un objet sans clé outcome', '{"autre": "Réduire"}'],
+    ['le texte d’un outcome vide', '{"outcome": ""}'],
+    ['le texte d’un outcome fait de blancs', '{"outcome": "  \\n "}'],
+    ['le texte d’un outcome qui n’est pas un texte', '{"outcome": 42}'],
+    ['le texte d’un JSON null', 'null'],
+    ['le texte d’une chaîne JSON', '"Réduire"'],
+    ['un texte qui n’est pas du JSON', 'outcome: Réduire'],
+    ['un texte vide', ''],
+  ])('ne donne rien pour %s', (_name, metadata) => {
+    expect(targetOutcomeOf(metadata)).toBeUndefined();
+  });
+
+  it('donne la clé outcome sans les blancs qui l’entourent, en objet comme en texte, les autres clés ignorées', () => {
+    expect(targetOutcomeOf({ autre: 1, outcome: '  Réduire le temps de chargement de 3 s à 1 s\n' })).toBe('Réduire le temps de chargement de 3 s à 1 s');
+    expect(targetOutcomeOf('{"autre": 1, "outcome": "  Réduire le temps de chargement de 3 s à 1 s\\n"}')).toBe('Réduire le temps de chargement de 3 s à 1 s');
+  });
+
+  it('garde les lignes d’un outcome qui en a plusieurs', () => {
+    expect(targetOutcomeOf({ outcome: 'Réduire le temps de chargement.\nSans perdre de trafic.' })).toBe('Réduire le temps de chargement.\nSans perdre de trafic.');
   });
 });

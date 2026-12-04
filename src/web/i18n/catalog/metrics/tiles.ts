@@ -78,6 +78,8 @@ const fr = {
       'L’Acceptation au premier passage des seules Livraisons relues qui avaient une Intention écrite, des critères d’acceptation non vides, à leur premier démarrage. À comparer avec celle des autres : écrire l’intention avant de démarrer évite-t-il des Retours ? Non significative sous 10 Livraisons relues.',
     acceptanceWithoutIntent:
       'L’Acceptation au premier passage des Livraisons relues sans Intention écrite à leur premier démarrage : sans critères d’acceptation, ou avec des critères écrits ensuite, ou que l’historique ne permet pas de lire. Non significative sous 10 Livraisons relues.',
+    targetOutcomes:
+      'La part des Epics démarrées, celles dont au moins un Enfant a été démarré, qui ont un Outcome visé : le résultat que l’Epic doit produire au-delà de ses Livraisons, écrit dans la clé « outcome » de ses métadonnées. Elle se lit dans l’état présent des Projets, quelle que soit la période choisie : une Epic compte dès son premier Enfant démarré, ouverte ou fermée, et un Outcome visé écrit après le démarrage compte aussi. Elle ne dit pas si l’Outcome visé est atteint.',
     /** La Carte d'activité (`ActivityMap.tsx`), dans l'analyse du flux et parmi les deux horloges de l'onglet Décisions. */
     activityMap:
       'Les Transitions de la période, les changements de statut des tickets, selon le jour de la semaine et l’heure où elles ont eu lieu, dans votre fuseau : une case par jour et par heure, du lundi au dimanche. La création d’un ticket n’en est pas une (c’est une Arrivée), et les Epics ne comptent pas. Comptes bruts, non rapportés au nombre de lundis ou de mardis de la période ; l’intensité d’une case se lit par rapport à la case la plus chargée de la carte. Elle dit quand le travail avance ; les Heures à l’arrêt, quand rien n’a bougé alors que du travail attendait.',
@@ -341,6 +343,8 @@ const en: typeof fr = {
       'First-pass acceptance of the Reviewed deliveries that had a Written intent, non-empty acceptance criteria, when first started. Compare it with the others: does writing the intent before starting avoid Send-backs? Not significant under 10 Reviewed deliveries.',
     acceptanceWithoutIntent:
       'First-pass acceptance of the Reviewed deliveries without a Written intent when first started: no acceptance criteria, criteria written later, or criteria the history cannot read. Not significant under 10 Reviewed deliveries.',
+    targetOutcomes:
+      'Share of started Epics, those with at least one Child started, that have a Target outcome: the result the Epic must produce beyond its Deliveries, written under the “outcome” key of its metadata. It reads the Projects as they are now, whatever the chosen period: an Epic counts from its first started Child, open or closed, and a Target outcome written after the start counts too. It does not say whether the Target outcome is reached.',
     activityMap:
       'The period’s Transitions, the tickets’ status changes, by the day of the week and hour they happened, in your time zone: one cell per day and hour, Monday to Sunday. Creating a ticket is not one (it is an Arrival), and Epics do not count. Raw counts, not adjusted for how many Mondays or Tuesdays the period has; a cell’s intensity is read against the busiest cell of the map. It tells when work moves; the Stalled hours, when nothing moved while work was waiting.',
     decisionMap:

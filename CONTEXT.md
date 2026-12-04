@@ -437,10 +437,10 @@ _Avoid_: objectif, output, critères d'acceptation
 - Une **Décision tenue** est un **Feu vert** ou un **Refus** que ni **Bug d'origine** ni **Réouverture** n'a démenti
 - Une **Livraison prouvée** réunit une **Intention écrite**, un **Tour de relecture**, un passage En intégration et un **Feu vert**
 - La **Carte des Décisions** range les **Décisions** de la période sur la grille de la **Carte d'activité**
-- Les métriques ont un onglet Décisions (les **Décisions tenues**, les **Livraisons prouvées**, le **Coût d'attention**, l'**Acceptation au premier passage** selon l'**Intention écrite**, l'**Attente humaine** et la **Carte des Décisions**) dès qu'un **Projet** de la vue a les **Statuts de relais**, déclarés ou portés ; sinon, elles n'ont que le Flux
+- Les métriques ont un onglet Décisions (les **Décisions tenues**, les **Livraisons prouvées**, le **Coût d'attention**, l'**Acceptation au premier passage** selon l'**Intention écrite**, la part des **Epics** démarrées qui ont un **Outcome visé**, l'**Attente humaine** et la **Carte des Décisions**) dès qu'un **Projet** de la vue a les **Statuts de relais**, déclarés ou portés ; sinon, elles n'ont que le Flux
 - Un **Renoncement** n'est ni une **Livraison** ni un **Abandon** ; fermé depuis À valider, c'est un **Refus**
 - Un **Report** depuis À valider n'est pas une **Prise rendue**, donc pas du **Retravail**
-- Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint
+- Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint ; l'onglet Décisions compte, au **Dernier commit** et quelle que soit la période, la part des **Epics** démarrées (un **Enfant** au moins l'a été) qui en portent un
 - La **Porte humaine saturée** compare les tickets À valider de tous les **Projets** à la **Capacité de décision**
 - Les **Statuts de relais** sont des **Statuts de travail** : leur temps compte dans le **Cycle Time**, et un ticket n'est que dans un statut à la fois
 - Un **Retour** n'est pas du **Retravail** : il revient au développement avant la **Livraison**, pas après

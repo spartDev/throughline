@@ -13,7 +13,7 @@ import { closedUndelivered } from './closedUndelivered';
 import { progressSentence } from './ProgressSection';
 import { ProgressBar } from './ProgressBar';
 
-/** Une Epic de la liste : son titre, son identifiant et son avancement, le tout un lien vers sa page. */
+/** Une Epic de la liste : son titre, son identifiant, son Outcome visé si elle en a un, et son avancement, le tout un lien vers sa page. */
 function EpicItem({ projectId, epic, progress }: { projectId: string; epic: Issue; progress: EpicProgress }) {
   const t = useT();
   const format = useFormat();
@@ -31,6 +31,13 @@ function EpicItem({ projectId, epic, progress }: { projectId: string; epic: Issu
         <span className="min-w-0 flex-1 basis-40 wrap-anywhere font-medium text-ink">{ticketTitle(epic)}</span>
         {epic.status === 'closed' ? <span className="shrink-0 text-xs text-ink-3">{list.closed}</span> : null}
       </span>
+      {/* L'Outcome visé (ADR 0009) sur une ligne, coupé d'une ellipse : la phrase entière est sur la page de l'Epic. Sans lui, rien : les Epics d'avant n'en ont
+          pas, et une mention sur chacune noierait la liste ; sa page dit qu'il manque. */}
+      {epic.targetOutcome !== undefined ? (
+        <span className="truncate text-xs text-ink-2">
+          <span className="text-ink-3">{t.epics.targetOutcome.listLabel}</span> {epic.targetOutcome}
+        </span>
+      ) : null}
       {progress.total === 0 ? (
         <span className="text-xs text-ink-3">
           {progress.children === 0

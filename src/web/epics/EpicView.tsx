@@ -14,6 +14,7 @@ import { PriorityBadge, TypeBadge } from '../ui/IssueBadges';
 import { BackToEpics } from './BackToEpics';
 import { ByColumn } from './ByColumn';
 import { ProgressSection } from './ProgressSection';
+import { TargetOutcomeText } from './TargetOutcome';
 import { TimeSection } from './TimeSection';
 import { Tree } from './Tree';
 import { parseView, VIEW_PARAM, type EpicView } from './view';
@@ -32,8 +33,8 @@ import { ViewSwitch } from './ViewSwitch';
 const LINK = '-my-0.5 min-h-[24px] py-0.5 font-medium text-accent hover:underline';
 
 /**
- * La page d'une Epic (`/p/<projet>/epics?epic=<id>`) : son avancement (les Livraisons parmi ses Enfants, en nombre), son Lead
- * Time et la prévision de sa fin, puis ses Enfants, par colonne ou en arbre. Tout se calcule des tickets du Projet, ceux que
+ * La page d'une Epic (`/p/<projet>/epics?epic=<id>`) : en tête son Outcome visé (ADR 0009, ou qu'elle n'en a pas), puis son avancement (les Livraisons parmi
+ * ses Enfants, en nombre), son Lead Time et la prévision de sa fin, puis ses Enfants, par colonne ou en arbre. Tout se calcule des tickets du Projet, ceux que
  * le kanban a déjà : rien de plus à lire, et les mises à jour en direct la tiennent à jour comme lui.
  *
  * Les Enfants sont les mêmes que ceux du filtre Epic du kanban (`epicChildren`), rangés par la même règle de colonne
@@ -43,7 +44,8 @@ const LINK = '-my-0.5 min-h-[24px] py-0.5 font-medium text-accent hover:underlin
  */
 export function EpicView({ project, epic, issues, declared }: { project: Project; epic: Issue; issues: readonly Issue[]; declared: DeclaredStatuses }) {
   const now = useNow();
-  const words = useT().epics.epic;
+  const t = useT();
+  const words = t.epics.epic;
   const [params, setParams] = useSearchParams();
   const view = parseView(params.get(VIEW_PARAM));
   // Le titre de la page et celui de l'onglet disent le nom de l'Epic (`epicName`) : son identifiant quand elle n'a pas de titre, jamais un titre vide
@@ -111,6 +113,11 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
           </Link>
         </p>
       </div>
+
+      <section aria-labelledby="epic-target-outcome" className="flex flex-col gap-2">
+        <SectionTitle id="epic-target-outcome">{t.epics.targetOutcome.title}</SectionTitle>
+        <TargetOutcomeText outcome={epic.targetOutcome} />
+      </section>
 
       <ProgressSection progress={progress} groups={groups} />
       <TimeSection epic={epic} kids={children} now={now} />
