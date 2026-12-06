@@ -25,10 +25,24 @@ import { createDoltClient } from './client';
  *   o-7    {"outcome": "Fermée"}, fermée au jour 4      c-6, en cours au jour 2, fermé au jour 3  oui        « Fermée »
  *   o-8    NULL                                           —                                        non        —
  *   o-9    {"autre": "Réduire"}                           —                                        non        —
+ *   s-1    "{\"outcome\": \"Dans une chaîne\"}"           c-7, en cours au jour 2                  oui        — (une chaîne JSON, pas un objet)
+ *   s-2    {"outcome": ESCAPED}                           c-8, en cours au jour 2                  oui        ESCAPED, tel quel
+ *   s-3    [{"outcome": "Dans un tableau"}]               —                                        non        — (un tableau)
+ *   s-4    3                                              —                                        non        — (un nombre)
+ *   s-5    null (le JSON, non le NULL de SQL)             —                                        non        —
+ *   s-6    "Réduire"                                      —                                        non        — (une chaîne JSON)
+ *   s-7    {"outcome": null}                              —                                        non        — (pas un texte)
+ *   s-8    {"outcome": {"texte": "Réduire"}}              —                                        non        — (pas un texte)
+ *   s-9    {"outcome": ["Réduire"]}                       —                                        non        — (pas un texte)
+ *   s-10   {"outcome": true}                              —                                        non        — (pas un texte)
  *   t-1    {"outcome": "Pas une Epic"}, une tâche        —                                        —          — (pas une Epic)
  *
- * Six Epics démarrées, dont trois ont un Outcome visé : la moitié.
+ * Huit Epics démarrées, dont quatre ont un Outcome visé : la moitié. s-1 est le piège de la lecture des fichiers : `dolt sql -r json` y rend la chaîne JSON en chaîne,
+ * sous la même forme que le texte d'un objet derrière le serveur ; c'est Dolt qui doit dire que ce n'est pas un objet (`TARGET_OUTCOMES_SQL`).
  */
+
+/** Un Outcome visé que la sortie JSON doit échapper : saut de ligne, guillemets, tabulation, antislash, accent, emoji, U+2028 (un blanc pour `trim`, ici au milieu) et balises. */
+const ESCAPED = 'Ligne 1\nLigne "2"\t\\ é 😀   <b>gras</b>';
 
 const stamp = (n: number) => `2026-10-${String(n).padStart(2, '0')} 10:00:00`;
 const sqlText = (text: string) => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
@@ -81,13 +95,13 @@ async function build(env: NodeJS.ProcessEnv, dir: string, script: [n: number, st
 
 interface Reading {
   issues: IssuesResponse;
-  epic: IssueResponse;
-  task: IssueResponse;
+  /** La fiche de chaque ticket demandé, par identifiant. */
+  fiches: Record<string, IssueResponse['issue']>;
   metrics: MetricsResponse['decisions']['targetOutcomes'];
 }
 
-/** Ce que l'API répond, par une application neuve (aucun cache d'une lecture à l'autre) : les tickets, deux fiches et la part des Epics démarrées. */
-async function readThroughApi(root: string, project: string, ids: { epic: string; task: string }): Promise<Reading> {
+/** Ce que l'API répond, par une application neuve (aucun cache d'une lecture à l'autre) : les tickets, la fiche de chaque ticket de `ids` et la part des Epics démarrées. */
+async function readThroughApi(root: string, project: string, ids: string[]): Promise<Reading> {
   const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, live: { intervalMs: 3_600_000 } });
   try {
     const get = async <T>(url: string): Promise<T> => {
@@ -95,10 +109,12 @@ async function readThroughApi(root: string, project: string, ids: { epic: string
       expect(res.statusCode, url).toBe(200);
       return res.json<T>();
     };
+    const issues = await get<IssuesResponse>(`/api/projects/${project}/issues`);
+    const fiches: Reading['fiches'] = {};
+    for (const id of ids) fiches[id] = (await get<IssueResponse>(`/api/projects/${project}/issues/${id}`)).issue;
     return {
-      issues: await get<IssuesResponse>(`/api/projects/${project}/issues`),
-      epic: await get<IssueResponse>(`/api/projects/${project}/issues/${ids.epic}`),
-      task: await get<IssueResponse>(`/api/projects/${project}/issues/${ids.task}`),
+      issues,
+      fiches,
       metrics: (await get<MetricsResponse>(`/api/metrics?project=${project}&from=2026-10-01&to=2026-10-07`)).decisions.targetOutcomes,
     };
   } finally {
@@ -115,10 +131,13 @@ describe.skipIf(!hasBinary('dolt'))('Outcome visé : la clé outcome des métado
   let server: SqlServer | undefined;
   let direct: Reading;
   let served: Reading;
-  let rawDirect: unknown;
-  let rawServed: unknown;
+  let rawDirect: Record<string, unknown>;
+  let rawServed: Record<string, unknown>;
   const client = createDoltClient();
-  const rawMetadata = async () => (await client.open(database).query("select metadata from issues where id = 'o-1'"))[0]?.metadata;
+  /** Ce que `dolt sql -r json` rend de la colonne elle-même, lue telle quelle : la prémisse des deux lectures. */
+  const rawMetadata = async () =>
+    Object.fromEntries((await client.open(database).query("select id, metadata from issues where id in ('o-1', 's-1')")).map((row) => [row.id, row.metadata]));
+  const FICHES = ['o-1', 's-1', 't-1'];
 
   beforeAll(async () => {
     root = realpathSync(scratchDir('bdesk-target-outcome-'));
@@ -138,8 +157,18 @@ describe.skipIf(!hasBinary('dolt'))('Outcome visé : la clé outcome des métado
           create('o-7', 'epic', '{"outcome": "Fermée"}'),
           create('o-8', 'epic', null),
           create('o-9', 'epic', '{"autre": "Réduire"}'),
+          create('s-1', 'epic', JSON.stringify('{"outcome": "Dans une chaîne"}')),
+          create('s-2', 'epic', JSON.stringify({ outcome: ESCAPED })),
+          create('s-3', 'epic', '[{"outcome": "Dans un tableau"}]'),
+          create('s-4', 'epic', '3'),
+          create('s-5', 'epic', 'null'),
+          create('s-6', 'epic', '"Réduire"'),
+          create('s-7', 'epic', '{"outcome": null}'),
+          create('s-8', 'epic', '{"outcome": {"texte": "Réduire"}}'),
+          create('s-9', 'epic', '{"outcome": ["Réduire"]}'),
+          create('s-10', 'epic', '{"outcome": true}'),
           create('t-1', 'task', '{"outcome": "Pas une Epic"}'),
-          ...['c-1', 'c-2', 'c-3', 'c-4', 'c-5', 'c-6'].map((id) => create(id, 'task')),
+          ...['c-1', 'c-2', 'c-3', 'c-4', 'c-5', 'c-6', 'c-7', 'c-8'].map((id) => create(id, 'task')),
           childOf('c-1', 'o-1'),
           childOf('c-2', 'o-2'),
           childOf('c-3', 'o-3'),
@@ -147,26 +176,36 @@ describe.skipIf(!hasBinary('dolt'))('Outcome visé : la clé outcome des métado
           childOf('c-4', 'n-1'),
           childOf('c-5', 'o-5'),
           childOf('c-6', 'o-7'),
+          childOf('c-7', 's-1'),
+          childOf('c-8', 's-2'),
         ],
       ],
-      [2, [move('c-1', 'in_progress', 2), move('c-2', 'in_progress', 2), move('c-3', 'in_progress', 2), move('c-6', 'in_progress', 2)]],
+      [
+        2,
+        ['c-1', 'c-2', 'c-3', 'c-6', 'c-7', 'c-8'].map((id) => move(id, 'in_progress', 2)),
+      ],
       [3, [move('c-4', 'in_progress', 3), move('c-6', 'closed', 3)]],
       [4, [move('o-7', 'closed', 4)]],
     ]);
-    direct = await readThroughApi(root, 'projet', { epic: 'o-1', task: 't-1' });
+    direct = await readThroughApi(root, 'projet', FICHES);
     rawDirect = await rawMetadata();
 
     server = await startSqlServer(env, database);
     rawServed = await rawMetadata();
-    served = await readThroughApi(root, 'projet', { epic: 'o-1', task: 't-1' });
+    served = await readThroughApi(root, 'projet', FICHES);
   }, 180_000);
 
   afterAll(() => server?.stop(), 60_000);
 
   it('reçoit le JSON en objet en lisant les fichiers, en texte derrière le serveur : la prémisse des deux lectures', () => {
-    expect(rawDirect).toEqual({ outcome: '  Réduire le temps de chargement de la page d’accueil de 3 s à 1 s\n' });
-    expect(typeof rawServed).toBe('string');
-    expect(JSON.parse(rawServed as string)).toEqual(rawDirect);
+    expect(rawDirect['o-1']).toEqual({ outcome: '  Réduire le temps de chargement de la page d’accueil de 3 s à 1 s\n' });
+    expect(typeof rawServed['o-1']).toBe('string');
+    expect(JSON.parse(rawServed['o-1'] as string)).toEqual(rawDirect['o-1']);
+  });
+
+  it('reçoit une chaîne JSON en chaîne en lisant les fichiers, sous la forme du texte d’un objet derrière le serveur : le piège que Dolt seul démêle', () => {
+    expect(rawDirect['s-1']).toBe('{"outcome": "Dans une chaîne"}');
+    expect(JSON.parse(rawServed['s-1'] as string)).toBe(rawDirect['s-1']);
   });
 
   it('donne aux Epics qui en ont un leur Outcome visé, sans les blancs qui l’entourent ; rien aux autres, ni à ce qui n’est pas une Epic', () => {
@@ -175,16 +214,19 @@ describe.skipIf(!hasBinary('dolt'))('Outcome visé : la clé outcome des métado
       'o-4': 'Doubler le trafic',
       'o-5': 'Pas encore démarrée',
       'o-7': 'Fermée',
+      's-2': ESCAPED,
     });
   });
 
-  it('le donne à la fiche de l’Epic, pas à celle d’un ticket qui n’en est pas une', () => {
-    expect(direct.epic.issue.targetOutcome).toBe('Réduire le temps de chargement de la page d’accueil de 3 s à 1 s');
-    expect(direct.task.issue).not.toHaveProperty('targetOutcome');
+  it('le donne à la fiche de l’Epic, pas à celle d’une Epic dont les métadonnées sont une chaîne JSON, ni à celle d’un ticket qui n’est pas une Epic', () => {
+    expect(direct.fiches['o-1']?.targetOutcome).toBe('Réduire le temps de chargement de la page d’accueil de 3 s à 1 s');
+    expect(direct.fiches['s-1']).toMatchObject({ id: 's-1', type: 'epic' });
+    expect(direct.fiches['s-1']).not.toHaveProperty('targetOutcome');
+    expect(direct.fiches['t-1']).not.toHaveProperty('targetOutcome');
   });
 
   it('compte la part des Epics démarrées qui en ont un : celles dont un Enfant, à quelque niveau que ce soit, a été démarré', () => {
-    expect(direct.metrics).toEqual({ startedEpics: 6, withTargetOutcome: 3, share: 0.5 });
+    expect(direct.metrics).toEqual({ startedEpics: 8, withTargetOutcome: 4, share: 0.5 });
   });
 
   it('répond derrière le serveur comme sans lui : tickets, fiches et part des Epics', () => {
@@ -192,21 +234,32 @@ describe.skipIf(!hasBinary('dolt'))('Outcome visé : la clé outcome des métado
   });
 });
 
-/** Une base d'un bd d'avant la colonne des métadonnées (`buildLegacyDatabase`) : l'Epic t-3 n'a pas d'Outcome visé, et le Projet reste lisible. */
+/**
+ * Une base d'un bd d'avant la colonne des métadonnées (`buildLegacyDatabase`) : l'Epic t-3 n'a pas d'Outcome visé, et le Projet reste lisible, en lisant ses fichiers comme derrière
+ * un `dolt sql-server` (la jointure naturelle de `TARGET_OUTCOMES_SQL` y tient lieu de colonne), et dans le seul processus de toujours.
+ */
 describe.skipIf(!hasBinary('dolt'))('Outcome visé : une base dont les tickets n’ont pas de colonne de métadonnées', { timeout: 120_000 }, () => {
   let root: string;
-  let reading: Reading;
+  let server: SqlServer | undefined;
+  let direct: Reading;
+  let served: Reading;
   let columns: unknown[];
 
   beforeAll(async () => {
     root = realpathSync(scratchDir('bdesk-target-outcome-legacy-'));
     const database = projectDir(root, 'ancien');
+    const env = isolatedDoltEnv();
     await yieldToEventLoop();
-    buildLegacyDatabase(isolatedDoltEnv(), database);
+    buildLegacyDatabase(env, database);
     await yieldToEventLoop();
     columns = (await createDoltClient().open(database).query('show columns from issues')).map((row) => row.Field);
-    reading = await readThroughApi(root, 'ancien', { epic: 't-3', task: 't-1' });
-  }, 120_000);
+    direct = await readThroughApi(root, 'ancien', ['t-3']);
+
+    server = await startSqlServer(env, database);
+    served = await readThroughApi(root, 'ancien', ['t-3']);
+  }, 180_000);
+
+  afterAll(() => server?.stop(), 60_000);
 
   it('n’a pas la colonne : la prémisse', () => {
     expect(columns).toContain('issue_type');
@@ -214,11 +267,15 @@ describe.skipIf(!hasBinary('dolt'))('Outcome visé : une base dont les tickets n
   });
 
   it('lit les tickets et la fiche de l’Epic sans Outcome visé, et compte l’Epic démarrée parmi celles qui n’en ont pas', () => {
-    expect(reading.issues.issues.map((issue) => issue.id)).toEqual(['t-1', 't-2', 't-3', 't-4']);
-    expect(outcomesOf(reading.issues)).toEqual({});
-    expect(reading.epic.issue).toMatchObject({ id: 't-3', type: 'epic' });
-    expect(reading.epic.issue).not.toHaveProperty('targetOutcome');
+    expect(direct.issues.issues.map((issue) => issue.id)).toEqual(['t-1', 't-2', 't-3', 't-4']);
+    expect(outcomesOf(direct.issues)).toEqual({});
+    expect(direct.fiches['t-3']).toMatchObject({ id: 't-3', type: 'epic' });
+    expect(direct.fiches['t-3']).not.toHaveProperty('targetOutcome');
     // t-2, Enfant de t-3, est en cours au jour 6 : t-3 est démarrée.
-    expect(reading.metrics).toEqual({ startedEpics: 1, withTargetOutcome: 0, share: 0 });
+    expect(direct.metrics).toEqual({ startedEpics: 1, withTargetOutcome: 0, share: 0 });
+  });
+
+  it('répond derrière le serveur comme sans lui', () => {
+    expect(served).toEqual(direct);
   });
 });
