@@ -7,6 +7,7 @@ import type {
   MetricsEvidence,
   MetricsEvidencedDeliveries,
   MetricsResponse,
+  MetricsTargetOutcomes,
 } from '../../shared/api';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { ActivityPanel, DecisionMapPanel } from './ActivityMap';
@@ -28,7 +29,8 @@ import { MEASURES } from './trend';
  * 1. Décisions tenues : par semaine sur 12 semaines (l'indicateur principal), puis la période, ses Décisions par sens, ses Renoncements et l'Attente humaine ;
  * 2. Livraisons prouvées : leur part, la preuve qui manque le plus, et la liste des Livraisons sans Feu vert ;
  * 3. Coût d'attention, et sa tendance sur 12 semaines ;
- * 4. Intention : l'Acceptation au premier passage avec et sans Intention écrite (la part des Epics qui ont un Outcome visé viendra avec bdesk-3e9.9) ;
+ * 4. Intention : l'Acceptation au premier passage avec et sans Intention écrite, et la part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9), l'autre
+ *    forme d'intention, au Dernier commit plutôt que sur la période ;
  * 5. les deux horloges : la Carte d'activité des Transitions et la Carte des Décisions, côte à côte.
  *
  * Tout est déjà calculé par le serveur (`MetricsResponse.decisions`, `review`, `cycleTimeBreakdown`, `health`) : l'onglet ne fait qu'afficher.
@@ -78,9 +80,10 @@ export function DecisionsTab({
       </DecisionsSection>
 
       <DecisionsSection heading={texts.intentHeading} intro={texts.intentIntro}>
-        <div className="grid min-w-0 gap-3 @min-[36rem]:grid-cols-2">
+        <div className="grid min-w-0 gap-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
           <IntentAcceptanceTile which="withIntent" acceptance={byWrittenIntent.withIntent} minReviewed={minReviewed} />
           <IntentAcceptanceTile which="withoutIntent" acceptance={byWrittenIntent.withoutIntent} minReviewed={minReviewed} />
+          <TargetOutcomesTile targetOutcomes={decisions.targetOutcomes} className="@min-[36rem]:col-span-2 @min-[56rem]:col-span-1" />
         </div>
       </DecisionsSection>
 
@@ -493,6 +496,25 @@ function IntentAcceptanceTile({ which, acceptance, minReviewed }: { which: 'with
     <Tile {...frame}>
       {measure}
       <Value caption={chain.acceptedOf(formatCount(accepted), formatCount(reviewed))}>{formatPercent(rate, { precise: true })}</Value>
+    </Tile>
+  );
+}
+
+/**
+ * La part des Epics démarrées qui ont un Outcome visé, en grand, et ses deux termes dessous (« 3 sur 12 Epics démarrées »). Elle se lit au Dernier commit, non
+ * sur la période, et la tuile le dit : c'est la seule de l'onglet. Sans Epic démarrée, il n'y a pas de part.
+ */
+function TargetOutcomesTile({ targetOutcomes, className }: { targetOutcomes: MetricsTargetOutcomes; className?: string }) {
+  const t = useT();
+  const { formatCount, formatPercent } = useFormat();
+  const texts = t.metrics.targetOutcomes;
+  const { startedEpics, withTargetOutcome, share } = targetOutcomes;
+  return (
+    <Tile title={texts.title} help={t.metrics.metricHelp.targetOutcomes} className={className}>
+      <Value muted={share === null} caption={share === null ? texts.none : texts.withOf(formatCount(withTargetOutcome), formatCount(startedEpics), startedEpics)}>
+        {formatPercent(share, { precise: true })}
+      </Value>
+      <p className="border-t border-line pt-2 text-micro text-ink-3">{texts.now}</p>
     </Tile>
   );
 }

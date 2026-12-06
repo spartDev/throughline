@@ -13,7 +13,7 @@ const UNDATED = new Date(0);
  *
  * `abandon` marque un ticket fermé que ses liens déclarent doublon d'un autre ticket ou remplacé par lui, `declined` un ticket fermé qui
  * porte le label `declined` (un Renoncement, ADR 0008), sauf une Epic, qui n'est jamais une Livraison et donc ni un Abandon ni un
- * Renoncement. C'est la règle du domaine (`closureOf`), celle des métriques : ici sur les liens d'aujourd'hui, datés de leur pose
+ * Renoncement. `targetOutcome`, l'Outcome visé (ADR 0009), ne se garde que sur une Epic. La règle de clôture est celle du domaine (`closureOf`), celle des métriques : ici sur les liens d'aujourd'hui, datés de leur pose
  * (`createdAt`), quel que soit l'ordre des lignes, et sur les labels du dernier commit (`labels` : ceux que lit la règle, voir
  * `CLOSURE_LABELS_SQL`). Un lien compte même quand sa cible n'est pas un ticket du Projet.
  *
@@ -61,6 +61,7 @@ export function buildIssues(summaries: IssueSummary[], dependencies: DependencyR
       blockedBy: s.status === 'closed' ? [] : (blockers.get(s.id) ?? []).sort(),
       ...(closure?.kind === 'abandoned' ? { abandon: { cause: closure.cause, of: closure.of } } : {}),
       ...(closure?.kind === 'declined' ? { declined: true as const } : {}),
+      ...(s.type === 'epic' && s.targetOutcome !== undefined ? { targetOutcome: s.targetOutcome } : {}),
     };
   });
 }

@@ -2,9 +2,10 @@ import { SearchX, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigationType, useParams } from 'react-router';
 import { ApiError } from '../data/client';
-import { ticketTitle } from '../data/helpers';
+import { isEpic, ticketTitle } from '../data/helpers';
 import { useIssue } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
+import { TargetOutcomeText } from '../epics/TargetOutcome';
 import { useT } from '../i18n';
 import { focusCardOrZone, panelOpener } from '../kanban/boardFocus';
 import { focusElement, focusIsAdrift } from '../lib/focus';
@@ -23,6 +24,7 @@ import { Comments } from './Comments';
 import { IssueHeader } from './IssueHeader';
 import { keepFocusInPanel } from './panelFocus';
 import { Relations } from './Relations';
+import { Section } from './Section';
 import { TextSections } from './TextSections';
 import { useClosePanel } from './useClosePanel';
 
@@ -236,6 +238,12 @@ export function IssuePanel() {
           ) : issue ? (
             <>
               <IssueHeader issue={issue} projectId={project.id} />
+              {/* L'Outcome visé d'une Epic (ADR 0009), en tête comme sur sa page : ce que son travail doit changer, avant ce qu'il a fait. */}
+              {isEpic(issue) ? (
+                <Section title={t.epics.targetOutcome.title}>
+                  <TargetOutcomeText outcome={issue.targetOutcome} />
+                </Section>
+              ) : null}
               <Chronology projectId={project.id} issueId={issueId} />
               <TextSections issue={issue} />
               <Relations issue={issue} projectId={project.id} />

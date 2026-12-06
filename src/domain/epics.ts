@@ -1,4 +1,4 @@
-import type { DeclaredStatuses, Issue } from '../shared/api';
+import type { DeclaredStatuses, Issue, MetricsTargetOutcomes } from '../shared/api';
 import { ALL_COLUMNS, type Column, columnFor } from './columns';
 
 /**
@@ -54,6 +54,31 @@ export function epicOf<T extends Pick<Issue, 'id' | 'type' | 'parentId'>>(
     parentId = parent.parentId;
   }
   return null;
+}
+
+/** Les Epics démarrées d'un Projet et, parmi elles, celles qui ont un Outcome visé : ce que somme la part de l'onglet Décisions (`MetricsTargetOutcomes`). */
+export type TargetOutcomeTally = Pick<MetricsTargetOutcomes, 'startedEpics' | 'withTargetOutcome'>;
+
+/**
+ * Les Epics démarrées et celles qui ont un Outcome visé (ADR 0009), au Dernier commit. Une Epic est démarrée dès qu'un de ses Enfants l'a été (`started` : les
+ * identifiants des tickets passés au moins une fois par un Statut de travail), à quelque niveau que ce soit, Epics imbriquées comprises : l'Enfant démarré d'une
+ * Epic imbriquée démarre aussi celle qui la contient, comme il compte dans son Avancement. Une Epic n'est jamais démarrée par elle-même, ni par son statut :
+ * ouverte ou fermée, elle l'est par ses Enfants (rien ne la démarre si `started` la nomme).
+ *
+ * Chaque ticket démarré remonte ses Epics une à une (`epicOf`, la règle de l'Epic d'un ticket, à l'abri des boucles) : ce sont celles dont il est un Enfant, les
+ * mêmes que ses descendants pour `descendantIds`. Une Epic déjà comptée l'a été avec toutes celles au-dessus d'elle : la remontée s'arrête là, ce qui la garde
+ * aussi d'une boucle de parentés entre Epics. `tickets` : ceux du Projet, au Dernier commit (`parentId`, `targetOutcome`).
+ */
+export function targetOutcomeTally(tickets: readonly Pick<Issue, 'id' | 'type' | 'parentId' | 'targetOutcome'>[], started: ReadonlySet<string>): TargetOutcomeTally {
+  const byId = new Map(tickets.map((ticket) => [ticket.id, ticket]));
+  const startedEpics = new Set<string>();
+  for (const id of started) {
+    const ticket = byId.get(id);
+    if (!ticket || ticket.type === 'epic') continue;
+    for (let epic = epicOf(ticket, byId); epic !== null && !startedEpics.has(epic.id); epic = epicOf(epic, byId)) startedEpics.add(epic.id);
+  }
+  const withTargetOutcome = [...startedEpics].filter((id) => byId.get(id)?.targetOutcome !== undefined).length;
+  return { startedEpics: startedEpics.size, withTargetOutcome };
 }
 
 export interface EpicChildren<T> {

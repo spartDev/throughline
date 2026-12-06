@@ -1025,6 +1025,7 @@ describe('la page Epic : une page qui vit', () => {
 
     expect(headings.map((heading) => [Number(heading.tagName.slice(1)), heading.textContent])).toEqual([
       [1, 'Shell UI : thèmes, navigation et raccourcis'],
+      [2, 'Outcome visé'],
       [2, 'Avancement'],
       [2, 'Lead Time et prévision'],
       [2, 'Enfants'],

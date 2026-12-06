@@ -116,6 +116,15 @@ const fr = {
     seeOnKanban: 'Voir au kanban',
     children: 'Enfants',
   },
+  /** L'Outcome visé d'une Epic (ADR 0009) : en tête de sa page (`EpicView.tsx`) et de son panneau, et sur sa ligne de la liste des Epics (`EpicList.tsx`). */
+  targetOutcome: {
+    title: 'Outcome visé',
+    /** Devant la phrase, sur la ligne d'une Epic de la liste ; une Epic qui n'en a pas n'y dit rien. */
+    listLabel: 'Outcome visé :',
+    none: 'Aucun Outcome visé n’est écrit pour cette Epic.',
+    /** Sous `none` : où il s'écrit, sans nommer l'outil des tickets. */
+    noneHint: 'Il s’écrit avant qu’elle démarre, dans la clé « outcome » de ses métadonnées : ce que son travail doit changer, au-delà de ses Livraisons.',
+  },
   /** Les Enfants : leurs groupes (`ByColumn.tsx`), leurs lignes (`ChildRow.tsx`), l'arbre et le choix de l'affichage. */
   children: {
     /** Le groupe des Enfants qui ne sont dans aucune colonne du kanban. */
@@ -252,6 +261,12 @@ const en: typeof fr = {
     openTicket: 'Open the ticket',
     seeOnKanban: 'See on the kanban',
     children: 'Children',
+  },
+  targetOutcome: {
+    title: 'Target outcome',
+    listLabel: 'Target outcome:',
+    none: 'No Target outcome is written for this Epic.',
+    noneHint: 'It is written before the Epic starts, under the “outcome” key of its metadata: what its work must change, beyond its Deliveries.',
   },
   children: {
     paused: 'Paused',

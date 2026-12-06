@@ -523,3 +523,47 @@ describe('Carte des Décisions (bdesk-3e9.7)', () => {
     expect(decisionMap.cells.every((hours) => hours.length === 24 && hours.every((count) => count === 0))).toBe(true);
   });
 });
+
+/**
+ * La part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9, ADR 0009) : lue au Dernier commit (le parent et l'Outcome visé que le tableau donne à chaque
+ * ticket), une Epic démarrée dès qu'un de ses Enfants est passé par un Statut de travail. Ni la période ni l'heure n'y font rien.
+ */
+describe('la part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9)', () => {
+  const epicTicket = (id: string, extra: Partial<MetricsTicket> = {}) => ticket(id, [['open', ago(20)]], { type: 'epic', ...extra });
+  const tickets = [
+    epicTicket('avec', { targetOutcome: 'Réduire le temps de chargement de 3 s à 1 s' }),
+    daily('avec-1', ['open', 'in_progress', 'closed'], 1, { parentId: 'avec' }),
+    epicTicket('sans'),
+    daily('sans-1', ['open', 'in_progress'], 1, { parentId: 'sans' }),
+    // Un Outcome visé, mais aucun Enfant démarré : elle n'entre pas dans la part.
+    epicTicket('pas-demarree', { targetOutcome: 'Doubler le trafic' }),
+    daily('pas-demarree-1', ['open'], 1, { parentId: 'pas-demarree' }),
+    // Démarrée il y a longtemps, bien avant la période, puis rendue : démarrée quand même.
+    epicTicket('rendue', { targetOutcome: 'Une seule file de décisions' }),
+    ticket('rendue-1', [['open', ago(60)], ['in_progress', ago(50)], ['open', ago(49)]], { parentId: 'rendue' }),
+  ];
+
+  it('compte les Epics dont un Enfant a été démarré, et celles d’entre elles qui ont un Outcome visé', () => {
+    expect(decisionsIn([project(tickets)]).targetOutcomes).toEqual({ startedEpics: 3, withTargetOutcome: 2, share: 2 / 3 });
+  });
+
+  it('n’a pas de part sans Epic démarrée', () => {
+    const none = [epicTicket('pas-demarree', { targetOutcome: 'Doubler le trafic' }), daily('pas-demarree-1', ['open'], 1, { parentId: 'pas-demarree' })];
+
+    expect(decisionsIn([project(none)]).targetOutcomes).toEqual({ startedEpics: 0, withTargetOutcome: 0, share: null });
+    expect(decisionsIn([]).targetOutcomes).toEqual({ startedEpics: 0, withTargetOutcome: 0, share: null });
+  });
+
+  it('somme les Projets dans la Vue globale : leurs Epics démarrées, et celles qui ont un Outcome visé', () => {
+    const other = [epicTicket('autre', { targetOutcome: 'Livrer sans Retour' }), daily('autre-1', ['open', 'in_progress'], 1, { parentId: 'autre' })];
+
+    expect(decisionsIn([project(tickets), project(other, DECLARED, 'q')]).targetOutcomes).toEqual({ startedEpics: 4, withTargetOutcome: 3, share: 3 / 4 });
+  });
+
+  it('ne dépend pas de la période : la même part pour les 7 derniers jours, une période passée ou un Projet sans À valider', () => {
+    const recent = decisionsIn([project(tickets)]).targetOutcomes;
+
+    expect(decisionsIn([project(tickets)], { from: '2026-08-01', to: '2026-08-31' }).targetOutcomes).toEqual(recent);
+    expect(decisionsIn([project(tickets, NO_DECLARED_STATUSES)]).targetOutcomes).toEqual(recent);
+  });
+});

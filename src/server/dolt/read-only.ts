@@ -83,13 +83,14 @@ const FORBIDDEN_WORDS = new Set(['into', 'insert', 'update', 'delete', 'replace'
  */
 const COMMIT_COMPARISON_FUNCTIONS = ['dolt_log', 'dolt_schema_diff', 'dolt_diff_summary', 'dolt_diff_stat'] as const;
 /**
- * Les fonctions que le lecteur appelle (`reader.ts`, `history.ts`) : `hashof('HEAD')`, `database()`, `lag(…) over (…)`, et celles que les tests du vrai client appellent :
- * `count(*)`, `sleep(…)` (les lectures lentes qu'ils abandonnent). `lower(…)` : la vérification du SQL stocké (`stored-sql.ts`, bdesk-38k.74 round 3, R1) compare
- * `to_table_name` sans tenir compte de la casse. Tout autre appel est refusé, quel que soit son nom et que l'on écrive le mot nu ou l'identifiant entre accents graves.
- * N'y entrent jamais une fonction de table qui exécute du SQL ou touche des fichiers (`dolt_query_diff`, `load_file`…), ni une qui lit autre chose que le dernier commit
- * (`dolt_diff`…), hormis les quatre de `COMMIT_COMPARISON_FUNCTIONS`.
+ * Les fonctions que le lecteur appelle (`reader.ts`, `history.ts`) : `hashof('HEAD')`, `database()`, `lag(…) over (…)`, `json_extract`, `json_type` et `json_unquote`
+ * (l'Outcome visé des Epics, que Dolt lit dans le JSON des métadonnées : `TARGET_OUTCOMES_SQL` ; elles ne font que lire la valeur JSON qu'on leur passe), et celles que les
+ * tests du vrai client appellent : `count(*)`, `sleep(…)` (les lectures lentes qu'ils abandonnent). `lower(…)` : la vérification du SQL stocké (`stored-sql.ts`, bdesk-38k.74
+ * round 3, R1) compare `to_table_name` sans tenir compte de la casse. Tout autre appel est refusé, quel que soit son nom et que l'on écrive le mot nu ou l'identifiant entre
+ * accents graves. N'y entrent jamais une fonction de table qui exécute du SQL ou touche des fichiers (`dolt_query_diff`, `load_file`…), ni une qui lit autre chose que le
+ * dernier commit (`dolt_diff`…), hormis les quatre de `COMMIT_COMPARISON_FUNCTIONS`.
  */
-const FUNCTIONS = new Set(['database', 'hashof', 'lag', 'count', 'sleep', 'lower', ...COMMIT_COMPARISON_FUNCTIONS]);
+const FUNCTIONS = new Set(['database', 'hashof', 'lag', 'count', 'sleep', 'lower', 'json_extract', 'json_type', 'json_unquote', ...COMMIT_COMPARISON_FUNCTIONS]);
 /** Les mots qui précèdent une parenthèse sans être un appel : la structure d'une requête (`in (…)`, `as (…)`, `over (…)`, `and (…)`, `join (…)`…). Aucun n'est une fonction. */
 const STRUCTURE_WORDS = new Set([
   'select', 'from', 'where', 'having', 'and', 'or', 'not', 'xor', 'in', 'exists', 'any', 'some', 'all', 'distinct', 'as', 'on', 'using', 'join', 'union', 'intersect', 'except', 'case', 'when', 'then', 'else', 'between', 'by', 'over', 'partition',

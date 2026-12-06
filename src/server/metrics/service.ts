@@ -145,11 +145,15 @@ export function createMetricsService(
     if (historyReads.get(projectId)?.read === history) historyReads.delete(projectId); // l'historique est recueilli : seul le résultat de l'analyse reste en cache
     const current = new Map(issues.map((issue) => [issue.id, issue]));
     return analyzeProject(
+      // Ce que l'historique ne dit pas vient du tableau, au Dernier commit : titre et priorité, et le parent et l'Outcome visé d'où se tire la part des Epics
+      // démarrées qui en ont un.
       rows.flatMap((row) => {
         const issue = current.get(row.id);
-        return issue ? [{ ...row, title: issue.title, priority: issue.priority }] : [];
+        if (!issue) return [];
+        const { title, priority, parentId, targetOutcome } = issue;
+        return [{ ...row, title, priority, parentId, ...(targetOutcome === undefined ? {} : { targetOutcome }) }];
       }),
-      // Lus avec l'historique, dans le même état : les tickets du tableau (`issues`) ne donnent que titres et priorités. Absents : le Projet n'en déclare aucun.
+      // Lus avec l'historique, dans le même état : les tickets du tableau (`issues`) ne donnent que ce qui est joint plus haut. Absents : le Projet n'en déclare aucun.
       rows.declaredStatuses ?? NO_DECLARED_STATUSES,
     );
   }
