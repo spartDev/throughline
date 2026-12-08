@@ -2,6 +2,7 @@ import { useLanguage, useT } from '../i18n';
 import { languageOptions } from '../i18n/options';
 import { cx } from '../lib/cx';
 import { Tip } from '../ui/Tip';
+import { toggleButtonColors } from './toggleColors';
 
 /**
  * Trois boutons à bascule, sur le modèle de `ThemeToggle` : suivre la langue du navigateur, forcer le français ou l'anglais. Le choix
@@ -33,18 +34,7 @@ export function LanguageToggle({ className, tone = 'page' }: { className?: strin
               aria-pressed={active}
               lang={labelLanguage}
               onClick={() => setPreference(value)}
-              className={cx(
-                'grid h-7 min-w-7 place-items-center rounded-md px-1 text-xs font-semibold transition-colors',
-                // Couleurs exclusives : deux classes de couleur sur le même bouton, la feuille compilée choisit, pas l'ordre écrit ici
-                // (le choix fait, en encre claire sur le jaune, tomberait à 1,3:1).
-                active
-                  ? side
-                    ? 'bg-mark text-mark-ink'
-                    : 'bg-panel text-ink shadow-[0_0_0_1px_var(--line)]'
-                  : side
-                    ? 'text-side-ink-3 hover:text-side-ink'
-                    : 'text-ink-3 hover:text-ink',
-              )}
+              className={cx('grid h-7 min-w-7 place-items-center rounded-md px-1 text-xs font-semibold transition-colors', toggleButtonColors(active, side))}
             >
               {'icon' in mark ? (
                 <mark.icon size={15} strokeWidth={1.9} aria-hidden="true" />
