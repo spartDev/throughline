@@ -1,5 +1,6 @@
 import { ALL_COLUMNS, type Column, columnFor, columnsOf, HANDOFF_COLUMN } from '../../domain/columns';
 import { descendantIds } from '../../domain/epics';
+import { isMeasured } from '../../domain/measured';
 import { isDeclaredWip, isHandoffStatus, NO_DECLARED_STATUSES, visibleHandoffStatuses } from '../../domain/statuses';
 import type { DeclaredStatuses, Issue } from '../data/types';
 import { startOfLocalDay } from '../lib/localDay';
@@ -86,11 +87,11 @@ export function columnOf(issue: IssueFacts, { now, doneDays = DEFAULT_DONE_DAYS,
 /**
  * Les colonnes du tableau d'un Projet, dans l'ordre du flux (`columnsOf`) : celles de tout Projet et celles de ses Statuts de relais visibles
  * (`visibleHandoffStatuses`), ceux qu'il déclare, même vides, et ceux que porte une de ses cartes au Dernier commit, en Blocage ou non. Sans Statut
- * de relais, les cinq colonnes d'avant. Ce sont celles du Projet, pas du filtre Epic : choisir une Epic ne retire aucune colonne. Une Epic n'est
- * pas une carte (`isBoardCard`) : son statut n'en ajoute aucune, comme au CFD, qui ne la mesure pas.
+ * de relais, les cinq colonnes d'avant. Ce sont celles du Projet, pas du filtre Epic : choisir une Epic ne retire aucune colonne. Une Epic ou une
+ * Barrière n'est pas une carte (`isMeasured`) : son statut n'en ajoute aucune, comme au CFD, qui ne la mesure pas.
  */
 export function boardColumns(issues: readonly Pick<Issue, 'type' | 'status'>[], declared: DeclaredStatuses): ColumnId[] {
-  return columnsOf(visibleHandoffStatuses(declared.handoff, issues.filter(isBoardCard).map((issue) => issue.status)));
+  return columnsOf(visibleHandoffStatuses(declared.handoff, issues.filter(isMeasured).map((issue) => issue.status)));
 }
 
 /**
@@ -135,13 +136,6 @@ export function placeClosed(closedAt: string | null, { now, doneDays = DEFAULT_D
   // Une fenêtre de moins d'un jour (0, négative, NaN) ne garde rien.
   return days >= 1 && closed >= doneSince(now, days) ? 'done' : 'earlier';
 }
-
-/**
- * Une carte du tableau : tout ticket sauf une Epic. Une Epic regroupe des Enfants et n'est jamais une Livraison : elle
- * resterait ouverte dans Prêt ou En cours tant que dure son travail, et fausserait les comptes de colonnes que le CFD
- * exclut aussi. Elle se retrouve dans le filtre Epic et dans la pastille de ses Enfants.
- */
-export const isBoardCard = (issue: Pick<Issue, 'type'>): boolean => issue.type !== 'epic';
 
 const priorityRank = (priority: number): number => (Number.isFinite(priority) ? priority : Number.POSITIVE_INFINITY);
 const updatedMs = (issue: Pick<Issue, 'updatedAt'>): number => {
@@ -196,7 +190,12 @@ export interface BoardOptions extends PlacementOptions {
   epicId?: string | null;
 }
 
-/** Le tableau d'un Projet : chaque carte dans sa colonne, chaque colonne triée. */
+/**
+ * Le tableau d'un Projet : chaque carte dans sa colonne, chaque colonne triée. Une carte est un ticket mesuré (`isMeasured`), tout ticket sauf une Epic
+ * et une Barrière, comme au CFD. Une Epic regroupe des Enfants : elle resterait ouverte dans Prêt ou En cours tant que dure son travail, et se retrouve dans
+ * le filtre Epic et la pastille de ses Enfants. Une Barrière attend : elle resterait dans Prêt, et c'est la carte du ticket qu'elle retient qui dit ce
+ * qu'il attend.
+ */
 export function buildBoard(issues: readonly Issue[], { epicId, ...placement }: BoardOptions): Board {
   const scope = epicId ? descendantIds(epicId, issues) : null;
   const columns: Record<ColumnId, Issue[]> = {
@@ -214,7 +213,7 @@ export function buildBoard(issues: readonly Issue[], { epicId, ...placement }: B
   let closedUndated = 0;
 
   for (const issue of issues) {
-    if (!isBoardCard(issue) || (scope && !scope.has(issue.id))) continue;
+    if (!isMeasured(issue) || (scope && !scope.has(issue.id))) continue;
     const lane = columnOf(issue, placement);
     if (lane === 'paused') paused.push(issue);
     else if (lane !== null) columns[lane].push(issue);

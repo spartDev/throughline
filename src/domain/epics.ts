@@ -1,5 +1,6 @@
 import type { DeclaredStatuses, Issue, MetricsTargetOutcomes } from '../shared/api';
 import { ALL_COLUMNS, type Column, columnFor } from './columns';
+import { isGate, isMeasured } from './measured';
 
 /**
  * Une Epic et ses Enfants : ce qu'elle regroupe, son avancement, ses Enfants rangés par colonne, leur arborescence et la
@@ -83,8 +84,8 @@ export function targetOutcomeTally(tickets: readonly Pick<Issue, 'id' | 'type' |
 
 export interface EpicChildren<T> {
   /**
-   * Les Enfants de l'Epic hors Epics imbriquées, Abandons et Renoncements compris : ses descendants qui ne sont pas eux-mêmes des
-   * Epics, directs ou indirects, dans l'ordre des tickets reçus. Ce sont les cartes du kanban que filtre cette Epic. Les Enfants à
+   * Les Enfants de l'Epic hors Epics imbriquées et Barrières, Abandons et Renoncements compris : ses descendants mesurés (`isMeasured`),
+   * directs ou indirects, dans l'ordre des tickets reçus. Ce sont les cartes du kanban que filtre cette Epic. Les Enfants à
    * livrer (CONTEXT.md) sont ce qu'il en reste sans les Abandons ni les Renoncements (`epicProgress`).
    */
   children: T[];
@@ -95,7 +96,7 @@ export interface EpicChildren<T> {
 export function epicChildren<T extends EpicTicket>(epicId: string, issues: readonly T[]): EpicChildren<T> {
   const scope = descendantIds(epicId, issues);
   const inside = issues.filter((issue) => scope.has(issue.id));
-  return { children: inside.filter((issue) => issue.type !== 'epic'), epics: inside.filter((issue) => issue.type === 'epic') };
+  return { children: inside.filter(isMeasured), epics: inside.filter((issue) => issue.type === 'epic') };
 }
 
 export type ChildOutcome = 'open' | 'delivered' | 'abandoned' | 'declined';
@@ -177,15 +178,16 @@ export interface TreeNode<T> {
 }
 
 /**
- * L'arborescence de l'Epic : ses Enfants, puis les leurs, à tous les niveaux, Epics imbriquées comprises. Les frères sont
+ * L'arborescence de l'Epic : ses Enfants, puis les leurs, à tous les niveaux, Epics imbriquées comprises, sans les Barrières (ce ne sont pas des Enfants à
+ * livrer : `epicChildren`), ni ce qui descend d'une Barrière. Les frères sont
  * rangés par date de création (l'ordre où le travail a été découpé), puis par identifiant lu avec ses nombres (`.9` avant
  * `.10`) : le même ordre quel que soit celui des tickets reçus. À l'abri des boucles de parentés : un ticket n'y figure
  * qu'une fois.
  */
-export function epicTree<T extends Pick<EpicTicket, 'id' | 'parentId' | 'createdAt'>>(epicId: string, issues: readonly T[]): TreeNode<T>[] {
+export function epicTree<T extends Pick<EpicTicket, 'id' | 'type' | 'parentId' | 'createdAt'>>(epicId: string, issues: readonly T[]): TreeNode<T>[] {
   const byParent = new Map<string, T[]>();
   for (const issue of issues) {
-    if (issue.parentId !== null) byParent.set(issue.parentId, [...(byParent.get(issue.parentId) ?? []), issue]);
+    if (issue.parentId !== null && !isGate(issue)) byParent.set(issue.parentId, [...(byParent.get(issue.parentId) ?? []), issue]);
   }
   const seen = new Set<string>([epicId]);
   const created = (issue: T) => {

@@ -250,7 +250,7 @@ const fr = {
   /** La page « À regarder » : son titre est le nom de son onglet (`sections.signals`). */
   signalsPage: {
     globalDescription:
-      'Ce qui s’est passé depuis votre dernière visite, puis ce qui mérite d’être regardé maintenant, dans tous les Projets : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.',
+      'Ce qui s’est passé depuis votre dernière visite, ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans tous les Projets : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.',
     /** `project` : le Projet comme une phrase le nomme (`projectInSentence`). */
     projectDescription: (project: string) =>
       `Ce qui mérite d’être regardé maintenant dans ${project} : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.`,
@@ -261,6 +261,24 @@ const fr = {
       'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse, aucune Validation qui attend ni aucune Boucle de Retours en ce moment.',
     /** Entre le Projet d'un WIP inhabituel et ce qu'il dit : « bdesk : 7 tickets en cours… ». */
     separator: ' : ',
+  },
+  /**
+   * « Vous attendent », sur l'accueil (tous Projets) et sur la page « À regarder » d'un Projet : les Barrières humaines ouvertes (ADR 0010), chacune avec son Projet, sa
+   * raison, les tickets qu'elle retient et son âge. Ce ne sont ni des Signaux ni des tickets À valider.
+   */
+  humanGates: {
+    title: 'Vous attendent',
+    description: 'Les Barrières qui attendent l’utilisateur, de la plus ancienne à la plus récente : les tickets qu’elles retiennent restent en Blocage tant qu’elles ne sont pas levées.',
+    /** À la place de la raison, quand la Barrière n'en a pas. */
+    noReason: 'Sans raison donnée',
+    /** Devant les tickets qu'elle retient. */
+    holds: 'retient',
+    /** Une Barrière qui ne retient aucun ticket ouvert. */
+    holdsNothing: 'ne retient aucun ticket ouvert',
+    /** Son âge, depuis sa création : `age` est déjà écrit (« il y a 3 j » : `formatAge`). */
+    placed: (age: string) => `posée ${age}`,
+    /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
+    link: 'Barrière',
   },
   /** « Depuis votre dernière visite », en tête de l'accueil (voir « Dernière visite » dans CONTEXT.md). Les instants arrivent écrits (`formatInstant`). */
   sinceLastVisit: {
@@ -519,7 +537,7 @@ const en: typeof fr = {
   },
   signalsPage: {
     globalDescription:
-      'What happened since your last visit, then what deserves a look right now, across all projects: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.',
+      'What happened since your last visit, what awaits you, then what deserves a look right now, across all projects: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.',
     projectDescription: (project: string) =>
       `What deserves a look right now in ${project}: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.`,
     loadFailed: 'Could not read signals',
@@ -527,6 +545,15 @@ const en: typeof fr = {
     nothingTitle: 'Nothing to watch',
     nothing: 'No drift, long blockage, stale ready ticket, unusual WIP, stalled flow, rising inventory, waiting validation or send-back loop right now.',
     separator: ': ',
+  },
+  humanGates: {
+    title: 'Awaiting you',
+    description: 'Barriers that await the user, oldest first: the tickets they hold stay blocked until they are lifted.',
+    noReason: 'No reason given',
+    holds: 'holds',
+    holdsNothing: 'holds no open ticket',
+    placed: (age: string) => `placed ${age}`,
+    link: 'Barrier',
   },
   sinceLastVisit: {
     title: 'Since your last visit',

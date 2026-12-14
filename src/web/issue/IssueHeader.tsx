@@ -1,12 +1,14 @@
 import { ArchiveX, Ban, Layers, Lock } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'react-router';
+import { awaitedGates } from '../data/gates';
 import { isBlankTitle, ticketTitle } from '../data/helpers';
 import type { IssueDetail } from '../data/types';
 import { statusLabel } from '../design/issue-palette';
 import { useLanguage, useT } from '../i18n';
 import { epicName, epicShortName } from '../kanban/epics';
 import { paths } from '../paths';
+import { GateLinkLabel, GateWait } from '../ui/GateWait';
 import { AbandonBadge, DeclineBadge, PriorityBadge, TypeBadge, TypeGlyph } from '../ui/IssueBadges';
 import { IssueLink } from './IssueLink';
 
@@ -155,10 +157,23 @@ function Abandoned({ abandon, issue, projectId }: { abandon: NonNullable<IssueDe
   );
 }
 
-/** Ce qui retient le ticket : les tickets non fermés dont il dépend, ou le seul statut bloqué. Un ticket fermé n'est jamais retenu. */
+/**
+ * Ce qui retient le ticket : ce qu'attend chaque Barrière ouverte dont il dépend (ADR 0010, avec un lien vers elle), puis les autres tickets non fermés dont il
+ * dépend, ou le seul statut bloqué. Un ticket fermé n'est jamais retenu.
+ */
 function Blocking({ issue, projectId }: { issue: IssueDetail; projectId: string }) {
   const { header } = useT().kanban;
-  if (issue.blockedBy.length === 0) {
+  const gates = awaitedGates(issue.blockedBy, (id) => issue.linked[id]?.gate);
+  const others = issue.blockedBy.filter((id) => !gates.some((gate) => gate.id === id));
+  const waits = gates.map((gate) => (
+    <GateWait key={gate.id} gate={gate} className="text-ink-2">
+      <IssueLink projectId={projectId} id={gate.id} className="text-xs text-ink hover:underline">
+        <GateLinkLabel id={gate.id} />
+      </IssueLink>
+    </GateWait>
+  ));
+  if (others.length === 0) {
+    if (gates.length > 0) return <>{waits}</>;
     return issue.status === 'blocked' ? (
       <p className="flex items-start gap-1.5 text-ink-2">
         <Lock size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
@@ -167,23 +182,26 @@ function Blocking({ issue, projectId }: { issue: IssueDetail; projectId: string 
     ) : null;
   }
   return (
-    <p className="flex items-start gap-1.5 text-ink-2">
-      <Lock size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
-      <span className="min-w-0 wrap-anywhere">
-        {header.blockedWaitingOn}{' '}
-        {issue.blockedBy.map((id, index) => {
-          // Le titre du bloquant, en infobulle : jamais vide (`title=""`), « Sans titre » pour un bloquant qui n'en a pas. Hors du Projet, rien à dire.
-          const blocker = issue.linked[id];
-          return (
-            <Fragment key={id}>
-              {index > 0 ? ', ' : null}
-              <IssueLink projectId={projectId} id={id} title={blocker ? ticketTitle(blocker) : undefined} className="font-mono text-xs text-ink hover:underline">
-                {id}
-              </IssueLink>
-            </Fragment>
-          );
-        })}
-      </span>
-    </p>
+    <>
+      {waits}
+      <p className="flex items-start gap-1.5 text-ink-2">
+        <Lock size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
+        <span className="min-w-0 wrap-anywhere">
+          {header.blockedWaitingOn}{' '}
+          {others.map((id, index) => {
+            // Le titre du bloquant, en infobulle : jamais vide (`title=""`), « Sans titre » pour un bloquant qui n'en a pas. Hors du Projet, rien à dire.
+            const blocker = issue.linked[id];
+            return (
+              <Fragment key={id}>
+                {index > 0 ? ', ' : null}
+                <IssueLink projectId={projectId} id={id} title={blocker ? ticketTitle(blocker) : undefined} className="font-mono text-xs text-ink hover:underline">
+                  {id}
+                </IssueLink>
+              </Fragment>
+            );
+          })}
+        </span>
+      </p>
+    </>
   );
 }

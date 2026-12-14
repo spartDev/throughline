@@ -22,7 +22,7 @@ import { weekHourMap } from './weekHours';
  * est comptée de son début à `asOf`, la précédente de son début à `previousAsOf`, à durée écoulée égale.
  *
  * Un résultat appartient à la période de sa date, comme une Livraison : un Abandon ou un Renoncement à sa dernière clôture, une
- * clôture à son instant, une Transition au sien. Un Prêt est celui du ticket à `asOf`. Les Epics ne sont mesurées nulle part.
+ * clôture à son instant, une Transition au sien. Un Prêt est celui du ticket à `asOf`. Les Epics et les Barrières ne sont mesurées nulle part (`isMeasured`).
  *
  * Ce module est composé avec `computeMetrics` par le service de métriques (`MetricsResponse.health`), au lieu d'être appelé
  * par lui : il lit `durationStats`, `trend` et les types de `metrics.ts`, qui ne doit donc pas l'importer en retour.

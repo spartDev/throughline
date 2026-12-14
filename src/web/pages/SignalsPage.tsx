@@ -14,14 +14,15 @@ import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { NoProjects } from './GlobalPage';
+import { HumanGates } from './HumanGates';
 import { Page } from './Page';
 import { type NamedProject, ProjectName, useProjectNamer } from './ProjectName';
 import { useProject } from './ProjectGate';
 import { SinceLastVisit } from './SinceLastVisit';
 
 /**
- * L'accueil : « À regarder » tous Projets confondus. En tête, « Depuis votre dernière visite » (là seulement : la Dernière visite est unique), puis les
- * Signaux de tous les Projets suivis. Sans aucun Projet suivi, ni l'un ni l'autre : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
+ * L'accueil : « À regarder » tous Projets confondus. En tête, « Depuis votre dernière visite » (là seulement : la Dernière visite est unique), puis ce qui vous
+ * attend (les Barrières humaines ouvertes : `HumanGates`), puis les Signaux de tous les Projets suivis. Sans aucun Projet suivi, ni l'un ni l'autre : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
  * et l'accueil dit plutôt comment en faire suivre (`NoProjects`, l'avis de la Vue globale).
  */
 export function GlobalSignalsPage() {
@@ -35,10 +36,20 @@ export function GlobalSignalsPage() {
       </Page>
     );
   }
-  return <SignalsView description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} />;
+  return (
+    <SignalsView
+      description={t.shell.signalsPage.globalDescription}
+      lead={
+        <>
+          <SinceLastVisit />
+          <HumanGates projects={projects.data?.projects ?? []} />
+        </>
+      }
+    />
+  );
 }
 
-/** La page « À regarder » d'un Projet : ses seuls Signaux. */
+/** La page « À regarder » d'un Projet : ses Barrières humaines ouvertes (`HumanGates`), puis ses Signaux. */
 export function ProjectSignalsPage() {
   const project = useProject();
   const { language, t } = useLanguage();
@@ -48,6 +59,7 @@ export function ProjectSignalsPage() {
     <SignalsView
       project={project}
       description={text.projectDescription(projectInSentence(project, language))}
+      lead={<HumanGates projects={[project]} />}
     />
   );
 }

@@ -22,6 +22,7 @@ export const ISSUE_TYPES = [
   'spike',
   'story',
   'milestone',
+  'gate',
 ] as const;
 
 export type IssueType = (typeof ISSUE_TYPES)[number];

@@ -1,5 +1,6 @@
 import { type AbandonLink, closureOf } from '../../domain/abandon';
 import { epicOf } from '../../domain/epics';
+import { isGate, isMeasured } from '../../domain/measured';
 import type { Issue, IssueDetail, IssueRef } from '../../shared/api';
 import type { CommentRecord, DependencyRecord, IssueRecord, IssueSummary, LabelRecord } from '../dolt/reader';
 
@@ -12,8 +13,9 @@ const UNDATED = new Date(0);
  * être évaluée : elle n'y figure pas.
  *
  * `abandon` marque un ticket fermé que ses liens déclarent doublon d'un autre ticket ou remplacé par lui, `declined` un ticket fermé qui
- * porte le label `declined` (un Renoncement, ADR 0008), sauf une Epic, qui n'est jamais une Livraison et donc ni un Abandon ni un
- * Renoncement. `targetOutcome`, l'Outcome visé (ADR 0009), ne se garde que sur une Epic. La règle de clôture est celle du domaine (`closureOf`), celle des métriques : ici sur les liens d'aujourd'hui, datés de leur pose
+ * porte le label `declined` (un Renoncement, ADR 0008), sauf un ticket qui n'est pas mesuré (une Epic, une Barrière : `isMeasured`), qui n'est jamais
+ * une Livraison et donc ni un Abandon ni un Renoncement. `targetOutcome`, l'Outcome visé (ADR 0009), ne se garde que sur une Epic ; `gate`, ce qu'attend
+ * une Barrière (ADR 0010), que sur une Barrière. La règle de clôture est celle du domaine (`closureOf`), celle des métriques : ici sur les liens d'aujourd'hui, datés de leur pose
  * (`createdAt`), quel que soit l'ordre des lignes, et sur les labels du dernier commit (`labels` : ceux que lit la règle, voir
  * `CLOSURE_LABELS_SQL`). Un lien compte même quand sa cible n'est pas un ticket du Projet.
  *
@@ -46,7 +48,7 @@ export function buildIssues(summaries: IssueSummary[], dependencies: DependencyR
   }
 
   return summaries.map((s) => {
-    const closure = s.status === 'closed' && s.type !== 'epic' ? closureOf(links.get(s.id) ?? [], labelsById.get(s.id) ?? []) : undefined;
+    const closure = s.status === 'closed' && isMeasured(s) ? closureOf(links.get(s.id) ?? [], labelsById.get(s.id) ?? []) : undefined;
     return {
       id: s.id,
       title: s.title,
@@ -62,13 +64,14 @@ export function buildIssues(summaries: IssueSummary[], dependencies: DependencyR
       ...(closure?.kind === 'abandoned' ? { abandon: { cause: closure.cause, of: closure.of } } : {}),
       ...(closure?.kind === 'declined' ? { declined: true as const } : {}),
       ...(s.type === 'epic' && s.targetOutcome !== undefined ? { targetOutcome: s.targetOutcome } : {}),
+      ...(isGate(s) && s.gate !== undefined ? { gate: s.gate } : {}),
     };
   });
 }
 
 /**
  * La fiche d'un ticket. `known` donne les tickets du Projet par identifiant (ceux de `buildIssues`) : c'est d'eux que
- * `linked` tire les titres et les statuts des tickets que la fiche nomme, et `epic` l'Epic la plus proche au-dessus du ticket
+ * `linked` tire les titres et les statuts des tickets que la fiche nomme (et ce qu'attend celui qui est une Barrière), et `epic` l'Epic la plus proche au-dessus du ticket
  * (`epicOf`, la règle du domaine que suit aussi la pastille des cartes). Rien n'est lu de plus : les tickets sont déjà là.
  */
 export function buildIssueDetail(
@@ -85,7 +88,10 @@ export function buildIssueDetail(
   const linked: Record<string, IssueRef> = {};
   for (const id of [issue.parentId, ...outgoing.map((d) => d.to), ...incoming.map((d) => d.from)]) {
     const other = id === null || id === record.id ? undefined : known.get(id);
-    if (other) linked[other.id] = { id: other.id, title: other.title, type: other.type, status: other.status, priority: other.priority };
+    if (other) {
+      const { id: otherId, title, type, status, priority, gate } = other;
+      linked[otherId] = { id: otherId, title, type, status, priority, ...(gate === undefined ? {} : { gate }) };
+    }
   }
   const epic = epicOf(issue, known);
   return {

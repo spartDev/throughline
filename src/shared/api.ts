@@ -45,7 +45,7 @@ export interface ProjectsResponse {
 export interface Issue {
   id: string;
   title: string;
-  /** bug, feature, task, chore, epic, decision, spike… (beads accepte des types personnalisés). */
+  /** bug, feature, task, chore, epic, gate, decision, spike… (beads accepte des types personnalisés). */
   type: string;
   status: string;
   /** 0 (critique) à 4 (minimale). */
@@ -80,6 +80,26 @@ export interface Issue {
    * n'ont pas de colonne de métadonnées) et de tout ticket qui n'est pas une Epic. Rien ne dit s'il est atteint.
    */
   targetOutcome?: string;
+  /**
+   * Présent sur une Barrière (ticket de type `gate`, ADR 0010), et sur elle seule : ce qu'elle attend et sa raison. Un ticket qui en dépend (`blockedBy`) est en
+   * Blocage tant qu'elle n'est pas fermée, et c'est elle qui dit ce qu'il attend.
+   */
+  gate?: IssueGate;
+}
+
+/**
+ * Ce qu'attend une Barrière (CONTEXT.md) : l'utilisateur (`human`), un délai (`timer`), une PR (`pr`), un run de CI (`run`) ou un autre ticket (`ticket`).
+ * `unknown` quand le Projet ne le dit pas : une base d'avant la colonne qui le porte, ou une valeur que l'app ne connaît pas.
+ */
+export type GateAwait = 'human' | 'timer' | 'pr' | 'run' | 'ticket' | 'unknown';
+
+export interface IssueGate {
+  awaits: GateAwait;
+  /**
+   * La raison donnée à sa création, telle que le Projet l'écrit sur la ligne « Reason: » qu'il génère dans sa description (ADR 0010), sans les blancs qui
+   * l'entourent. Absente quand aucune raison n'a été donnée (pas de ligne, ou une ligne vide). Elle se montre, elle ne décide de rien.
+   */
+  reason?: string;
 }
 
 /** Pourquoi un ticket fermé est un Abandon : il double un autre ticket (`duplicate`), ou un autre le remplace (`superseded`). */
@@ -156,6 +176,8 @@ export interface IssueRef {
   status: string;
   /** 0 (critique) à 4 (minimale). */
   priority: number;
+  /** Ce qu'attend le ticket lié quand c'est une Barrière (`Issue.gate`) : de quoi dire ce que le ticket de la fiche attend, sans autre requête. */
+  gate?: IssueGate;
 }
 
 /** L'Epic d'un ticket, de quoi la nommer et ouvrir sa page sans autre requête. */
@@ -321,7 +343,7 @@ export type ApiSignal =
   /** Flux à l'arrêt : `ready` Prêts (au moins 3) et aucune Transition depuis `since`, plus de 12 heures de Durée écoulée (`duration`), dans un Projet qui n'est pas en sommeil. */
   | { kind: 'stalledFlow'; project: string; ready: number; since: string; duration: number }
   /**
-   * Stock en hausse : le Stock (tickets non fermés, hors Epics) a monté chacune des 3 dernières semaines pleines, d'au moins 25 % et d'au moins 3 tickets
+   * Stock en hausse : le Stock (tickets non fermés, hors Epics et Barrières) a monté chacune des 3 dernières semaines pleines, d'au moins 25 % et d'au moins 3 tickets
    * en tout, sans qu'une semaine porte plus de la moitié de la hausse. `stock` : le Stock au début de la première semaine, puis à la fin de chacune ;
    * `since` : le début de la première.
    */
@@ -441,8 +463,8 @@ export interface LiveChangeEvent {
  * les jours (`YYYY-MM-DD`) sont ceux du fuseau demandé (`timeZone`, celui du navigateur : le fuseau de l'utilisateur), à défaut
  * du fuseau local du serveur : c'est lui qui découpe les périodes, les buckets et la Carte d'activité, et la réponse le nomme.
  * Une semaine commence le lundi. Une Livraison, un Abandon, un Renoncement ou un échec appartient à la
- * période de sa date de Livraison, c'est-à-dire de sa dernière clôture. Les Epics ne sont mesurées nulle part : ce ne
- * sont pas des Livraisons, et elles resteraient ouvertes dans le WIP et le CFD. Un Renoncement (ADR 0008) n'est pas une Livraison :
+ * période de sa date de Livraison, c'est-à-dire de sa dernière clôture. Les Epics et les Barrières ne sont mesurées nulle part : ce ne
+ * sont pas des Livraisons, et elles resteraient ouvertes dans le WIP, le Stock et le CFD. Un Renoncement (ADR 0008) n'est pas une Livraison :
  * il ne compte dans aucune mesure des Livraisons, et `health.declines` les compte.
  *
  * Une période qui court jusqu'à aujourd'hui n'est pas finie : tout ce qui s'y compte (Livraisons, Arrivées, buckets, nuage
@@ -517,7 +539,7 @@ export interface MetricsDurationTile extends MetricsDurationStats {
 export interface MetricsCoverage {
   /** Bugs hors Abandon. */
   bugs: number;
-  /** Parmi eux, ceux reliés à un ticket du Projet hors Epic. */
+  /** Parmi eux, ceux reliés à un ticket mesuré du Projet (ni Epic ni Barrière). */
   linked: number;
   /** `linked / bugs`, de 0 à 1 ; null sans bug. */
   ratio: number | null;

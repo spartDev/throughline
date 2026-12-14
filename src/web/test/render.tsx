@@ -70,7 +70,8 @@ function respond<T>(reply: Reply<T>, wrap: (data: T) => unknown = (data) => data
 
 const notFound = (message: string) => json({ statusCode: 404, error: 'Not Found', message }, 404);
 
-const toRef = ({ id, title, type, status, priority }: Issue): IssueRef => ({ id, title, type, status, priority });
+/** Le ticket que nomme une fiche, comme le serveur le résume (`buildIssueDetail`) : ce qu'attend une Barrière compris. */
+const toRef = ({ id, title, type, status, priority, gate }: Issue): IssueRef => ({ id, title, type, status, priority, ...(gate === undefined ? {} : { gate }) });
 
 /** Les tickets que la fiche d'un ticket de la liste nomme : son parent et ceux qui le bloquent, comme `linked` côté serveur. */
 function linkedTo(listed: Issue, list: Issue[]): Record<string, IssueRef> {
