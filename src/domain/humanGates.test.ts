@@ -35,20 +35,39 @@ describe('humanGatesOf : les Barrières humaines ouvertes d’un Projet et ce qu
     ]);
   });
 
-  it('retient le travail qui attend derrière une Barrière ou une Epic qui en dépend, de proche en proche, sans nommer celles-ci', () => {
+  it('retient le travail qui attend derrière une autre Barrière qui en dépend, de proche en proche, sans nommer celle-ci', () => {
     const issues = [
       ticket('t-3', { blockedBy: ['g-5'] }),
       gate('g-1', 'human'),
       gate('g-5', 'timer', { blockedBy: ['g-1'] }),
-      ticket('e-1', { type: 'epic', blockedBy: ['g-1'] }),
-      ticket('t-2', { blockedBy: ['e-1'] }),
       ticket('t-1', { blockedBy: ['g-1'] }),
       gate('g-2', 'human'),
       gate('g-6', 'timer', { blockedBy: ['g-2'] }),
     ];
 
-    // Dans l'ordre du Projet ; g-2 ne retient qu'une Barrière, derrière laquelle aucun travail n'attend.
-    expect(holds(humanGatesOf('p', issues))).toEqual({ 'g-1': ['t-3', 't-2', 't-1'], 'g-2': [] });
+    // Dans l'ordre du Projet ; g-2 ne retient qu'une Barrière, derrière laquelle rien n'attend.
+    expect(holds(humanGatesOf('p', issues))).toEqual({ 'g-1': ['t-3', 't-1'], 'g-2': [] });
+  });
+
+  it('nomme une Epic qui en dépend, elle-même, sans aller jusqu’à ses Enfants ni aux tickets qui dépendent d’elle', () => {
+    const issues = [
+      gate('g-1', 'human'),
+      ticket('e-1', { type: 'epic', title: 'Refonte', blockedBy: ['g-1'] }),
+      ticket('e-1.1', { parentId: 'e-1' }),
+      ticket('t-2', { blockedBy: ['e-1'] }),
+      gate('g-5', 'timer', { blockedBy: ['g-1'] }),
+      ticket('e-2', { type: 'epic', title: 'Lancement', blockedBy: ['g-5'] }),
+      ticket('t-1', { blockedBy: ['g-1'] }),
+    ];
+
+    // t-2 attend que e-1 soit close, pas que g-1 soit levée ; e-2 est retenue à travers la Barrière g-5.
+    expect(humanGatesOf('p', issues).map((human) => human.holds)).toEqual([
+      [
+        { id: 'e-1', title: 'Refonte', epic: true },
+        { id: 'e-2', title: 'Lancement', epic: true },
+        { id: 't-1', title: 'Titre t-1' },
+      ],
+    ]);
   });
 
   it('s’arrête sur une boucle de dépendances entre Barrières', () => {

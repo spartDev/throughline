@@ -275,6 +275,8 @@ const fr = {
     noReason: 'Sans raison donnée',
     /** Devant les tickets qu'elle retient. */
     holds: 'retient',
+    /** Devant le titre d'une Epic qu'elle retient, dans le lien vers sa page, pour les lecteurs d'écran (le pictogramme le dit aux autres). */
+    epic: 'Epic',
     /** Une Barrière qui ne retient aucun ticket ouvert. */
     holdsNothing: 'ne retient aucun ticket ouvert',
     /**
@@ -557,6 +559,7 @@ const en: typeof fr = {
     description: 'Barriers that await the user, oldest first: the tickets they hold stay blocked until they are lifted.',
     noReason: 'No reason given',
     holds: 'holds',
+    epic: 'Epic',
     holdsNothing: 'holds no open ticket',
     placed: (age: string, dated: boolean) => (dated ? `placed on ${age}` : `placed ${age}`),
     link: 'Barrier',

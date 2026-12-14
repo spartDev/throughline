@@ -7,13 +7,14 @@ import { cx } from '../lib/cx';
 import { ageIsDate } from '../lib/relativeTime';
 import { useNow } from '../lib/useNow';
 import { paths } from '../paths';
+import { TypeGlyph } from '../ui/IssueBadges';
 import { SectionTitle } from './Page';
 import { type NamedProject, ProjectName } from './ProjectName';
 
 /**
  * « Vous attendent » : les Barrières humaines ouvertes (ADR 0010) que rend la réponse des Signaux (`SignalsResponse.humanGates`), celles de tous les Projets suivis
  * sur l'accueil, du seul Projet sur sa page « À regarder ». De la plus ancienne à la plus récente, chacune dit sa raison, son Projet, les tickets qu'elle retient
- * (des liens vers leur panneau) et son âge, et mène à son propre panneau. Elle se tient sur la page « À regarder », celle de ce qui attend l'utilisateur
+ * (des liens vers leur panneau, ou vers sa page pour une Epic) et son âge, et mène à son propre panneau. Elle se tient sur la page « À regarder », celle de ce qui attend l'utilisateur
  * maintenant : une Barrière humaine l'attend, lui, tant qu'elle est ouverte. Ce n'est pas un Signal (aucun seuil : elle compte dès qu'elle est posée), ni un
  * ticket À valider (elle ne compte pas dans la Capacité de décision), ni un événement de « Depuis votre dernière visite » (elle dure).
  *
@@ -69,7 +70,13 @@ function GateRow({ gate, projects, now }: { gate: HumanGate; projects: NamedProj
             {holds.map((held, index) => (
               <Fragment key={held.id}>
                 {index > 0 ? ', ' : null}
-                <Link to={paths.issue(project, held.id)} className="text-ink hover:underline">
+                <Link to={held.epic ? paths.epics(project, held.id) : paths.issue(project, held.id)} className="text-ink hover:underline">
+                  {held.epic ? (
+                    <>
+                      <TypeGlyph type="epic" size={12} className="inline align-[-0.125em]" />
+                      <span className="sr-only">{text.epic}</span>{' '}
+                    </>
+                  ) : null}
                   {ticketTitle(held, language)}
                 </Link>{' '}
                 <span className="font-mono text-ink-3">{held.id}</span>

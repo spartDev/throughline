@@ -39,6 +39,14 @@ const MPM: Issue[] = [
   issue({ id: 'mpm-2', title: 'Préparer la sortie', status: 'in_progress', blockedBy: ['mpm-g1'] }),
 ];
 
+/** Une Barrière humaine posée sur une Epic : ses Enfants s'y rattachent par leur parent, un ticket dépend de l'Epic. */
+const EPIC_HELD: Issue[] = [
+  human('bdesk-g1', 3, 'Valider le périmètre'),
+  issue({ id: 'bdesk-e1', title: 'Refonte de la page', type: 'epic', blockedBy: ['bdesk-g1'] }),
+  issue({ id: 'bdesk-e1.1', title: 'Maquette', parentId: 'bdesk-e1' }),
+  issue({ id: 'bdesk-2', title: 'Annoncer la refonte', blockedBy: ['bdesk-e1'] }),
+];
+
 const stubGates = (issues: Record<string, Issue[]> = { bdesk: BDESK, mpm: MPM }) => stubApi({ projects: projectsResponse, issues, signals: {} });
 const rows = (section: HTMLElement) => within(section).getAllByRole('listitem');
 
@@ -126,6 +134,21 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     expect(visible(section)).not.toMatch(/\bgate\b/i);
   });
 
+  it('nomme une Epic qui en dépend et mène à sa page, sans nommer ses Enfants ni le ticket qui dépend d’elle', async () => {
+    stubGates({ bdesk: EPIC_HELD, mpm: [] });
+    renderApp('/');
+
+    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const [row] = rows(section);
+    if (!row) throw new Error('une Barrière attendue');
+
+    expect(visible(row)).toContain('retient Epic Refonte de la page bdesk-e1');
+    expect(visible(row)).not.toContain('ne retient aucun ticket ouvert');
+    expect(within(row).getByRole('link', { name: 'Epic Refonte de la page' }).getAttribute('href')).toBe('/p/bdesk/epics?epic=bdesk-e1');
+    // Les Enfants se rattachent à l'Epic par leur parent ; le ticket qui dépend d'elle attend qu'elle soit close, pas que la Barrière soit levée.
+    expect(visible(row)).not.toMatch(/Maquette|Annoncer la refonte/);
+  });
+
   it('dit l’âge d’une Barrière de plus de 30 jours par sa date, dans une phrase (« posée le 30 oct. »), et garde la durée en deçà', async () => {
     stubGates({ bdesk: [human('bdesk-g1', 45, 'Ancienne'), human('bdesk-g2', 3, 'Récente')], mpm: [] });
     renderApp('/');
@@ -180,6 +203,16 @@ describe('“Awaiting you”, in English', () => {
     expect(visible(oldest)).toContain('holds no open ticket');
     expect(visible(section)).not.toMatch(/\bgate\b/i);
     expect(await screen.findByText('No signals')).toBeTruthy();
+  });
+
+  it('names an Epic that depends on the Barrier and leads to its page', async () => {
+    stubGates({ bdesk: EPIC_HELD, mpm: [] });
+    renderApp('/', { languageSwitch: true });
+
+    const section = await screen.findByRole('region', { name: 'Awaiting you' });
+
+    expect(visible(section)).toContain('holds Epic Refonte de la page bdesk-e1');
+    expect(within(section).getByRole('link', { name: 'Epic Refonte de la page' }).getAttribute('href')).toBe('/p/bdesk/epics?epic=bdesk-e1');
   });
 
   it('says the date of a Barrier older than 30 days in a sentence (“placed on Oct 30”)', async () => {

@@ -385,8 +385,11 @@ export interface HumanGate {
   createdAt: string;
   /** Sa raison, comme `IssueGate.reason` : absente quand elle n'en a pas. */
   reason?: string;
-  /** Les tickets qu'elle retient, dans l'ordre du Projet (`humanGatesOf`) : de quoi les nommer et ouvrir leur panneau. */
-  holds: Array<Pick<Issue, 'id' | 'title'>>;
+  /**
+   * Les tickets qu'elle retient, dans l'ordre du Projet (`humanGatesOf`) : de quoi les nommer et ouvrir leur panneau. `epic` : celui-ci est une Epic, qui
+   * s'ouvre sur sa page Epic ; absent pour un ticket mesuré.
+   */
+  holds: Array<Pick<Issue, 'id' | 'title'> & { epic?: true }>;
 }
 
 /* -------------------------------------------------------------------------------------------------------------------
