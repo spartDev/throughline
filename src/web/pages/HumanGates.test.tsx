@@ -10,7 +10,8 @@ import { withTimeZone } from '../test/timeZone';
 /**
  * « Vous attendent » (ADR 0010) : les Barrières humaines ouvertes, sur l'accueil (tous les Projets) et sur la page « À regarder » d'un Projet (les siennes). Chacune
  * dit sa raison, son Projet, les tickets qu'elle retient et son âge, de la plus ancienne à la plus récente. Ni une Barrière levée, ni une qui attend autre chose
- * que l'utilisateur n'y sont ; sans Barrière humaine ouverte, la section n'est pas là.
+ * que l'utilisateur n'y sont ; sans Barrière humaine ouverte, la section n'est pas là. Le faux serveur les tire des tickets de chaque Projet par la règle du
+ * serveur (`humanGatesOf`), dans la réponse des Signaux.
  */
 
 withAsyncTimeout(5_000);
@@ -92,6 +93,50 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     expect(await screen.findByText(/Rien à regarder/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Vous attendent' })).toBeNull();
   });
+
+  it('sans Signal, ne dit pas « Rien à regarder » sous les Barrières qui attendent : il n’y a alors aucun Signal', async () => {
+    stubGates();
+    renderApp('/');
+
+    await screen.findByRole('region', { name: 'Vous attendent' });
+    expect(await screen.findByText('Aucun Signal')).toBeTruthy();
+    expect(screen.queryByText('Rien à regarder')).toBeNull();
+  });
+
+  it('nomme le travail que retient une Barrière à travers une autre Barrière, jamais cette autre Barrière', async () => {
+    stubGates({
+      bdesk: [
+        human('bdesk-g1', 3, 'Relire la maquette'),
+        issue({ id: 'bdesk-g5', title: 'Gate: timer', type: 'gate', gate: { awaits: 'timer' }, blockedBy: ['bdesk-g1'] }),
+        issue({ id: 'bdesk-1', title: 'Publier la page', blockedBy: ['bdesk-g5'] }),
+        human('bdesk-g2', 2, 'Seule'),
+        issue({ id: 'bdesk-g6', title: 'Gate: timer', type: 'gate', gate: { awaits: 'timer' }, blockedBy: ['bdesk-g2'] }),
+      ],
+      mpm: [],
+    });
+    renderApp('/');
+
+    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const [held, alone] = rows(section);
+    if (!held || !alone) throw new Error('deux Barrières attendues');
+
+    expect(visible(held)).toContain('retient Publier la page bdesk-1');
+    expect(visible(held)).not.toContain('bdesk-g5');
+    expect(visible(alone)).toContain('ne retient aucun ticket ouvert');
+    expect(visible(section)).not.toMatch(/\bgate\b/i);
+  });
+
+  it('dit l’âge d’une Barrière de plus de 30 jours par sa date, dans une phrase (« posée le 30 oct. »), et garde la durée en deçà', async () => {
+    stubGates({ bdesk: [human('bdesk-g1', 45, 'Ancienne'), human('bdesk-g2', 3, 'Récente')], mpm: [] });
+    renderApp('/');
+
+    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const [old, recent] = rows(section);
+    if (!old || !recent) throw new Error('deux Barrières attendues');
+
+    expect(visible(old)).toMatch(/posée le \d{1,2} \S+/);
+    expect(visible(recent)).toContain('posée il y a 3 j');
+  });
 });
 
 describe('« Vous attendent » sur la page « À regarder » d’un Projet', () => {
@@ -102,6 +147,16 @@ describe('« Vous attendent » sur la page « À regarder » d’un Projet', () 
     const section = await screen.findByRole('region', { name: 'Vous attendent' });
 
     expect(rows(section).map((row) => row.getAttribute('data-human-gate'))).toEqual(['mpm-g1']);
+  });
+
+  it('sans Signal, dit « Aucun Signal » sous ses Barrières, et sa description dit ce qui vous attend', async () => {
+    stubGates();
+    renderApp('/p/mpm/signals');
+
+    await screen.findByRole('region', { name: 'Vous attendent' });
+    expect(await screen.findByText('Aucun Signal')).toBeTruthy();
+    expect(screen.queryByText('Rien à regarder')).toBeNull();
+    expect(screen.getByText(/^Ce qui vous attend, puis ce qui mérite d’être regardé maintenant/)).toBeTruthy();
   });
 });
 
@@ -124,5 +179,15 @@ describe('“Awaiting you”, in English', () => {
     expect(visible(oldest)).toContain('No reason given');
     expect(visible(oldest)).toContain('holds no open ticket');
     expect(visible(section)).not.toMatch(/\bgate\b/i);
+    expect(await screen.findByText('No signals')).toBeTruthy();
+  });
+
+  it('says the date of a Barrier older than 30 days in a sentence (“placed on Oct 30”)', async () => {
+    stubGates({ bdesk: [human('bdesk-g1', 45, 'Old')], mpm: [] });
+    renderApp('/', { languageSwitch: true });
+
+    const section = await screen.findByRole('region', { name: 'Awaiting you' });
+
+    expect(visible(section)).toMatch(/placed on [A-Z][a-z]{2} \d{1,2}/);
   });
 });

@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { vi } from 'vitest';
 import { createMemoryRouter, type InitialEntry, RouterProvider } from 'react-router';
 import { epicOf } from '../../domain/epics';
+import { compareHumanGates, humanGatesOf } from '../../domain/humanGates';
 import type {
   ApiSignal,
   DeclaredStatuses,
@@ -146,7 +147,8 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
 
   /**
    * `/api/signals` : les Signaux des Projets demandés, ou de tous, comme le serveur. Un Projet dont les Signaux sont une réponse d'erreur (`httpFailure`) y est
-   * listé illisible, avec le message de cette réponse ; une `Error` fait échouer toute la requête (500), comme un serveur en panne.
+   * listé illisible, avec le message de cette réponse ; une `Error` fait échouer toute la requête (500), comme un serveur en panne. Les Barrières humaines
+   * ouvertes (« Vous attendent ») se tirent des tickets de chaque Projet mesuré (`issues`), par la règle du serveur (`humanGatesOf`).
    */
   function signalsReply(params: URLSearchParams): Response {
     if (projects instanceof Error || isFailure(projects)) return respond(projects);
@@ -173,6 +175,12 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
       projects: measured.map(({ id, name }) => ({ id, name })),
       unreadable,
       signals: measured.flatMap((project) => (signals[project.id] as ApiSignal[] | undefined) ?? []),
+      humanGates: measured
+        .flatMap((project) => {
+          const list = issues[project.id];
+          return Array.isArray(list) ? humanGatesOf(project.id, list) : [];
+        })
+        .sort(compareHumanGates),
     });
   }
 }

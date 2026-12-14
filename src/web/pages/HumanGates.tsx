@@ -1,39 +1,32 @@
-import { useQueries } from '@tanstack/react-query';
 import { Fragment, useId } from 'react';
 import { Link } from 'react-router';
-import { type HumanGate, openHumanGates } from '../data/gates';
-import { isReadable, ticketTitle } from '../data/helpers';
-import { issuesQuery } from '../data/hooks';
-import type { Project } from '../data/types';
+import { ticketTitle } from '../data/helpers';
+import type { HumanGate } from '../data/types';
 import { useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
+import { ageIsDate } from '../lib/relativeTime';
 import { useNow } from '../lib/useNow';
 import { paths } from '../paths';
 import { SectionTitle } from './Page';
-import { type NamedProject, ProjectName, useProjectNamer } from './ProjectName';
+import { type NamedProject, ProjectName } from './ProjectName';
 
 /**
- * « Vous attendent » : les Barrières humaines ouvertes (ADR 0010) de `projects`, tous les Projets suivis sur l'accueil, le seul Projet sur sa page « À regarder ».
- * De la plus ancienne à la plus récente, chacune dit sa raison, son Projet, les tickets qu'elle retient (des liens vers leur panneau) et son âge, et mène à son propre
- * panneau. Elle se tient sur la page « À regarder », celle de ce qui attend l'utilisateur maintenant : une Barrière humaine l'attend, lui, tant qu'elle est ouverte. Ce
- * n'est pas un Signal (aucun seuil : elle compte dès qu'elle est posée), ni un ticket À valider (elle ne compte pas dans la Capacité de décision), ni un événement de
- * « Depuis votre dernière visite » (elle dure).
+ * « Vous attendent » : les Barrières humaines ouvertes (ADR 0010) que rend la réponse des Signaux (`SignalsResponse.humanGates`), celles de tous les Projets suivis
+ * sur l'accueil, du seul Projet sur sa page « À regarder ». De la plus ancienne à la plus récente, chacune dit sa raison, son Projet, les tickets qu'elle retient
+ * (des liens vers leur panneau) et son âge, et mène à son propre panneau. Elle se tient sur la page « À regarder », celle de ce qui attend l'utilisateur
+ * maintenant : une Barrière humaine l'attend, lui, tant qu'elle est ouverte. Ce n'est pas un Signal (aucun seuil : elle compte dès qu'elle est posée), ni un
+ * ticket À valider (elle ne compte pas dans la Capacité de décision), ni un événement de « Depuis votre dernière visite » (elle dure).
  *
- * Elle se lit dans les tickets de chaque Projet lisible, la requête du tableau, que la palette lit aussi : rien de plus à demander au serveur. Tant que ces tickets ne
- * sont pas lus, ou qu'aucune Barrière humaine n'est ouverte, la section n'est pas là : elle ne dit que ce qui attend. Un Projet illisible, ou dont les tickets ne se
- * lisent pas, n'y apporte rien : la page le dit déjà (`UnreadableProjects`).
+ * Le serveur la tire des tickets que l'analyse de chaque Projet lit déjà pour ses Signaux (`humanGatesOf`) : la page ne lit pas les tickets de chaque Projet pour
+ * elle. Sans Barrière humaine ouverte, la section n'est pas là : elle ne dit que ce qui attend. Un Projet illisible n'y apporte rien : la page le dit déjà
+ * (`UnreadableProjects`). `projects` : les Projets mesurés de la réponse, nommés (`useProjectNamer`).
  */
-export function HumanGates({ projects }: { projects: readonly Project[] }) {
-  const readable = projects.filter(isReadable);
-  const results = useQueries({ queries: readable.map((project) => issuesQuery(project.id)) });
-  const named = useProjectNamer();
+export function HumanGates({ gates, projects }: { gates: readonly HumanGate[]; projects: NamedProject[] }) {
   const { t } = useLanguage();
   const text = t.shell.humanGates;
   const titleId = useId();
   const now = useNow();
-  const gates = openHumanGates(readable.map((project, index) => ({ project: project.id, issues: results[index]?.data?.issues ?? [] })));
   if (gates.length === 0) return null;
-  const names = readable.map(named);
 
   return (
     <section aria-labelledby={titleId} data-human-gates="" className="flex flex-col gap-3">
@@ -43,8 +36,8 @@ export function HumanGates({ projects }: { projects: readonly Project[] }) {
       </div>
       <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
         {gates.map((gate) => (
-          <li key={`${gate.project}/${gate.gate.id}`} data-human-gate={gate.gate.id} className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
-            <GateRow gate={gate} projects={names} now={now} />
+          <li key={`${gate.project}/${gate.id}`} data-human-gate={gate.id} className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+            <GateRow gate={gate} projects={projects} now={now} />
           </li>
         ))}
       </ul>
@@ -53,11 +46,11 @@ export function HumanGates({ projects }: { projects: readonly Project[] }) {
 }
 
 /** Une Barrière humaine : sa raison et le lien qui l'ouvre, puis son Projet, les tickets qu'elle retient et son âge à `now`. */
-function GateRow({ gate: { project, gate, holds }, projects, now }: { gate: HumanGate; projects: NamedProject[]; now: number }) {
+function GateRow({ gate, projects, now }: { gate: HumanGate; projects: NamedProject[]; now: number }) {
   const { language, t } = useLanguage();
   const format = useFormat();
   const text = t.shell.humanGates;
-  const { reason } = gate.gate;
+  const { project, reason, holds } = gate;
   return (
     <>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -86,7 +79,7 @@ function GateRow({ gate: { project, gate, holds }, projects, now }: { gate: Huma
         )}{' '}
         ·{' '}
         <time dateTime={gate.createdAt} title={format.formatDateTime(gate.createdAt)}>
-          {text.placed(format.formatAge(gate.createdAt, now))}
+          {text.placed(format.formatAge(gate.createdAt, now), ageIsDate(gate.createdAt, now))}
         </time>
       </p>
     </>

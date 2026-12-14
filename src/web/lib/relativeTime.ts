@@ -4,6 +4,8 @@ import { calendarDaysAgo, localDateFormat } from './localDay';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** À partir de ce nombre de jours calendaires, l'âge est une date (« 5 sept. ») et non plus une durée. */
+const DATED_FROM_DAYS = 30;
 
 /** Une durée (« il y a 3 h ») ne dépend d'aucun fuseau. */
 const relative = new Intl.RelativeTimeFormat('fr', { numeric: 'auto', style: 'short' });
@@ -32,6 +34,15 @@ export function formatAge(iso: string, now: number, language: Language = 'fr'): 
   return AGE_WRITERS[language](then, now);
 }
 
+/**
+ * Vrai quand `formatAge` écrit une date (« 5 sept. », « Sep 5 ») plutôt qu'une durée (« il y a 3 j », « hier ») : une phrase qui cite l'âge ne se tourne pas de
+ * la même façon (« posée le 5 sept. », « posée il y a 3 j »). Même seuil, dans toutes les langues ; une date illisible n'en est pas une.
+ */
+export function ageIsDate(iso: string, now: number): boolean {
+  const then = Date.parse(iso);
+  return !Number.isNaN(then) && calendarDaysAgo(then, now) >= DATED_FROM_DAYS;
+}
+
 function frenchAge(then: number, now: number): string {
   const age = now - then;
   if (age < MINUTE) return 'à l’instant';
@@ -39,7 +50,7 @@ function frenchAge(then: number, now: number): string {
   if (age < DAY) return relative.format(-Math.floor(age / HOUR), 'hour');
   const days = calendarDaysAgo(then, now);
   if (days < 14) return relative.format(-days, 'day');
-  if (days < 30) return relative.format(-Math.floor(days / 7), 'week');
+  if (days < DATED_FROM_DAYS) return relative.format(-Math.floor(days / 7), 'week');
   const date = new Date(then);
   return (date.getFullYear() === new Date(now).getFullYear() ? sameYear : otherYear)(date);
 }
@@ -81,7 +92,7 @@ function englishAge(then: number, now: number): string {
   if (days === 0) return 'today';
   if (days === 1) return 'yesterday';
   if (days < 14) return `${days} days ago`;
-  if (days < 30) return `${Math.floor(days / 7)} wk ago`;
+  if (days < DATED_FROM_DAYS) return `${Math.floor(days / 7)} wk ago`;
   const date = new Date(then);
   const day = `${ENGLISH_MONTHS[date.getMonth()]?.slice(0, 3) ?? ''} ${date.getDate()}`;
   return date.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${date.getFullYear()}`;

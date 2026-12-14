@@ -96,8 +96,9 @@ export type GateAwait = 'human' | 'timer' | 'pr' | 'run' | 'ticket' | 'unknown';
 export interface IssueGate {
   awaits: GateAwait;
   /**
-   * La raison donnée à sa création, telle que le Projet l'écrit sur la ligne « Reason: » qu'il génère dans sa description (ADR 0010), sans les blancs qui
-   * l'entourent. Absente quand aucune raison n'a été donnée (pas de ligne, ou une ligne vide). Elle se montre, elle ne décide de rien.
+   * La raison donnée à sa création, telle que le Projet l'écrit sur la ligne « Reason: » qu'il génère dans sa description (ADR 0010) : cette seule ligne, sans
+   * les blancs qui l'entourent ; ce qui la suit dans la description n'en fait pas partie. Absente quand aucune raison n'a été donnée (pas de ligne, ou une ligne
+   * vide), et d'une base dont les tickets n'ont pas de description. Elle se montre, elle ne décide de rien.
    */
   reason?: string;
 }
@@ -366,6 +367,26 @@ export interface SignalsResponse {
    * plus en excès d'abord.
    */
   signals: ApiSignal[];
+  /**
+   * « Vous attendent » : les Barrières humaines ouvertes des Projets mesurés (`projects`), de la plus ancienne à la plus récente (`compareHumanGates`). Ce ne
+   * sont pas des Signaux : elles viennent avec eux parce qu'elles se tirent des tickets que l'analyse de chaque Projet lit déjà à son HEAD (`humanGatesOf`), sans
+   * autre lecture.
+   */
+  humanGates: HumanGate[];
+}
+
+/** Une Barrière humaine ouverte (ADR 0010), une Barrière qui attend l'utilisateur, telle que « Vous attendent » la montre. */
+export interface HumanGate {
+  /** L'identifiant de son Projet. */
+  project: string;
+  /** L'identifiant de la Barrière, qui ouvre son panneau. */
+  id: string;
+  /** Sa création (ISO 8601, en UTC) : son âge. */
+  createdAt: string;
+  /** Sa raison, comme `IssueGate.reason` : absente quand elle n'en a pas. */
+  reason?: string;
+  /** Les tickets qu'elle retient, dans l'ordre du Projet (`humanGatesOf`) : de quoi les nommer et ouvrir leur panneau. */
+  holds: Array<Pick<Issue, 'id' | 'title'>>;
 }
 
 /* -------------------------------------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { IssueResponse, IssuesResponse, MetricsResponse } from '../../shared/api';
+import type { IssueResponse, IssuesResponse, MetricsResponse, SignalsResponse } from '../../shared/api';
 import { yieldToEventLoop } from '../../testing/event-loop';
 import { buildServer } from '../server';
 import { createDatabase, hasBinary, isolatedDoltEnv } from '../testing/dolt-fixture';
@@ -12,7 +12,8 @@ import { createDoltClient } from './client';
 /**
  * Les Barrières (ADR 0010) sur de vraies bases Dolt, lues par l'API de l'app : un ticket de type `gate`, ce qu'il attend dans la colonne `await_type`, sa raison
  * sur la ligne « Reason: » de sa description, et le ticket qu'il retient, qui dépend de lui (`blocks`). La même base est lue en lisant ses fichiers, puis derrière
- * un `dolt sql-server` : les deux lectures disent la même chose. Puis la même base sans les colonnes `await_*`, celle d'un bd d'avant elles, qui reste lisible.
+ * un `dolt sql-server` : les deux lectures disent la même chose. Puis la même base sans les colonnes `await_*`, celle d'un bd d'avant elles, qui reste lisible, et
+ * une base dont les tickets n'ont pas de colonne `description`, dont le tableau se lit aussi.
  *
  *   ticket  type   await_type  description                                         retient       au jour 4
  *   g-1     gate   human       « Ad-hoc … t-1 » + « Reason: Relire la maquette »    t-1           ouverte
@@ -31,10 +32,10 @@ import { createDoltClient } from './client';
 const stamp = (n: number) => `2026-10-${String(n).padStart(2, '0')} 10:00:00`;
 const sqlText = (text: string) => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
 
-/** Le schéma des tickets de bd, avec les colonnes des Barrières (`withAwait`) ou d'une version d'avant elles. */
-const schema = (withAwait: boolean) => `
+/** Le schéma des tickets de bd, avec les colonnes des Barrières (`withAwait`) ou d'une version d'avant elles, et sans colonne `description` si `withDescription` est faux. */
+const schema = (withAwait: boolean, withDescription = true) => `
   create table issues (
-    id varchar(255) primary key, title varchar(500) not null, description text not null, design text not null,
+    id varchar(255) primary key, title varchar(500) not null, ${withDescription ? 'description text not null, ' : ''}design text not null,
     acceptance_criteria text not null, notes text not null, status varchar(32) not null default 'open',
     priority int not null default 2, issue_type varchar(32) not null default 'task', assignee varchar(255),
     created_at datetime not null, updated_at datetime not null, closed_at datetime, close_reason text not null
@@ -109,11 +110,16 @@ interface Reading {
   /** La fiche de chaque ticket demandé, par identifiant. */
   fiches: Record<string, IssueResponse['issue']>;
   metrics: Pick<MetricsResponse, 'tiles' | 'slices'> & { lastCfd: MetricsResponse['cfd'][number] | undefined };
+  /** « Vous attendent », tel que la réponse des Signaux du Projet le porte. */
+  humanGates: SignalsResponse['humanGates'];
 }
 
 const FICHES = ['t-1', 't-2', 't-3', 't-4', 'g-1', 'g-7'];
 
-/** Ce que l'API répond, par une application neuve (aucun cache d'une lecture à l'autre) : les tickets, la fiche de chaque ticket de `FICHES` et les métriques de la semaine. */
+/**
+ * Ce que l'API répond, par une application neuve (aucun cache d'une lecture à l'autre) : les tickets, la fiche de chaque ticket de `FICHES`, les métriques de la
+ * semaine et les Barrières humaines ouvertes de la réponse des Signaux.
+ */
 async function readThroughApi(root: string, project: string): Promise<Reading> {
   const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, live: { intervalMs: 3_600_000 } });
   try {
@@ -126,7 +132,8 @@ async function readThroughApi(root: string, project: string): Promise<Reading> {
     const fiches: Reading['fiches'] = {};
     for (const id of FICHES) fiches[id] = (await get<IssueResponse>(`/api/projects/${project}/issues/${id}`)).issue;
     const { tiles, slices, cfd } = await get<MetricsResponse>(`/api/metrics?project=${project}&from=2026-10-01&to=2026-10-07`);
-    return { issues, fiches, metrics: { tiles, slices, lastCfd: cfd.at(-1) } };
+    const { humanGates } = await get<SignalsResponse>(`/api/signals?project=${project}&timeZone=Europe%2FParis`);
+    return { issues, fiches, metrics: { tiles, slices, lastCfd: cfd.at(-1) }, humanGates };
   } finally {
     await app.close();
   }
@@ -202,6 +209,13 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : ce qu’elles attendent et leu
     expectGatesApart(direct);
   });
 
+  it('rend sous « Vous attendent » les Barrières humaines ouvertes, avec ce qu’elles retiennent, et aucune autre', () => {
+    expect(direct.humanGates).toEqual([
+      { project: 'projet', id: 'g-1', createdAt: '2026-10-01T10:00:00.000Z', reason: 'Relire la maquette', holds: [{ id: 't-1', title: 'Titre t-1' }] },
+      { project: 'projet', id: 'g-2', createdAt: '2026-10-01T10:00:00.000Z', holds: [{ id: 't-2', title: 'Titre t-2' }] },
+    ]);
+  });
+
   it('répond derrière le serveur comme sans lui', () => {
     expect(served).toEqual(direct);
   });
@@ -235,6 +249,10 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : une base dont les tickets n’
     expect(columns).not.toContain('await_id');
   });
 
+  it('ne rend aucune Barrière sous « Vous attendent » : aucune ne dit attendre l’utilisateur', () => {
+    expect(direct.humanGates).toEqual([]);
+  });
+
   it('lit chaque Barrière sans savoir ce qu’elle attend, mais avec sa raison', () => {
     expect(gatesOf(direct.issues)).toEqual({
       'g-1': { awaits: 'unknown', reason: 'Relire la maquette' },
@@ -254,5 +272,49 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : une base dont les tickets n’
 
   it('répond derrière le serveur comme sans lui', () => {
     expect(served).toEqual(direct);
+  });
+});
+
+/**
+ * Une base dont les tickets n'ont pas de colonne `description` : rien ne dit qu'un bd l'ait toujours écrite, et la lecture des Barrières la nomme. La même jointure
+ * naturelle que pour `await_type` la remplace par NULL (`GATES_SQL`) : le tableau se lit, ses Barrières disent ce qu'elles attendent, sans raison.
+ */
+describe.skipIf(!hasBinary('dolt'))('Barrières : une base dont les tickets n’ont pas de colonne description', { timeout: 120_000 }, () => {
+  let columns: unknown[];
+  let board: { status: number; body: IssuesResponse };
+
+  beforeAll(async () => {
+    const root = realpathSync(scratchDir('bdesk-gates-nodesc-'));
+    const database = projectDir(root, 'sobre');
+    const base = createDatabase(isolatedDoltEnv(), database);
+    await yieldToEventLoop();
+    base.sql(schema(true, false));
+    await yieldToEventLoop();
+    const insert = (id: string, type: string, awaitType: string | null) =>
+      `insert into issues (id, title, design, acceptance_criteria, notes, issue_type, created_at, updated_at, close_reason, await_type, await_id)
+       values ('${id}', 'Titre ${id}', '', '', '', '${type}', '${stamp(1)}', '${stamp(1)}', '', ${awaitType === null ? 'null' : sqlText(awaitType)}, '')`;
+    base.sql([insert('g-1', 'gate', 'human'), insert('t-1', 'task', null), waitsOn('t-1', 'g-1')].join(';\n'));
+    base.commit(1, 'jour 1');
+    await yieldToEventLoop();
+    columns = (await createDoltClient().open(database).query('show columns from issues')).map((row) => row.Field);
+
+    const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, live: { intervalMs: 3_600_000 } });
+    try {
+      const res = await app.inject({ url: '/api/projects/sobre/issues' });
+      board = { status: res.statusCode, body: res.json<IssuesResponse>() };
+    } finally {
+      await app.close();
+    }
+  }, 180_000);
+
+  it('n’a pas la colonne : la prémisse', () => {
+    expect(columns).toContain('await_type');
+    expect(columns).not.toContain('description');
+  });
+
+  it('lit le tableau du Projet, et ce qu’attend sa Barrière, sans raison', () => {
+    expect(board.status).toBe(200);
+    expect(gatesOf(board.body)).toEqual({ 'g-1': { awaits: 'human' } });
+    expect(board.body.issues.find((issue) => issue.id === 't-1')?.blockedBy).toEqual(['g-1']);
   });
 });

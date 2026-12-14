@@ -253,10 +253,12 @@ const fr = {
       'Ce qui s’est passé depuis votre dernière visite, ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans tous les Projets : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.',
     /** `project` : le Projet comme une phrase le nomme (`projectInSentence`). */
     projectDescription: (project: string) =>
-      `Ce qui mérite d’être regardé maintenant dans ${project} : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.`,
+      `Ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans ${project} : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.`,
     loadFailed: 'Impossible de lire les Signaux',
     loading: 'Chargement des Signaux',
     nothingTitle: 'Rien à regarder',
+    /** À la place de `nothingTitle` quand « Vous attendent » liste des Barrières : il y a quelque chose à regarder, mais aucun Signal. */
+    noSignalsTitle: 'Aucun Signal',
     nothing:
       'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse, aucune Validation qui attend ni aucune Boucle de Retours en ce moment.',
     /** Entre le Projet d'un WIP inhabituel et ce qu'il dit : « bdesk : 7 tickets en cours… ». */
@@ -275,8 +277,11 @@ const fr = {
     holds: 'retient',
     /** Une Barrière qui ne retient aucun ticket ouvert. */
     holdsNothing: 'ne retient aucun ticket ouvert',
-    /** Son âge, depuis sa création : `age` est déjà écrit (« il y a 3 j » : `formatAge`). */
-    placed: (age: string) => `posée ${age}`,
+    /**
+     * Son âge, depuis sa création : `age` est déjà écrit (`formatAge`), une durée (« il y a 3 j », « hier ») ou, au-delà de 30 jours, une date (« 30 oct. » :
+     * `dated`, qui demande « le »).
+     */
+    placed: (age: string, dated: boolean) => (dated ? `posée le ${age}` : `posée ${age}`),
     /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
     link: 'Barrière',
   },
@@ -539,10 +544,11 @@ const en: typeof fr = {
     globalDescription:
       'What happened since your last visit, what awaits you, then what deserves a look right now, across all projects: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.',
     projectDescription: (project: string) =>
-      `What deserves a look right now in ${project}: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.`,
+      `What awaits you, then what deserves a look right now, in ${project}: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.`,
     loadFailed: 'Could not read signals',
     loading: 'Loading signals',
     nothingTitle: 'Nothing to watch',
+    noSignalsTitle: 'No signals',
     nothing: 'No drift, long blockage, stale ready ticket, unusual WIP, stalled flow, rising inventory, waiting validation or send-back loop right now.',
     separator: ': ',
   },
@@ -552,7 +558,7 @@ const en: typeof fr = {
     noReason: 'No reason given',
     holds: 'holds',
     holdsNothing: 'holds no open ticket',
-    placed: (age: string) => `placed ${age}`,
+    placed: (age: string, dated: boolean) => (dated ? `placed on ${age}` : `placed ${age}`),
     link: 'Barrier',
   },
   sinceLastVisit: {

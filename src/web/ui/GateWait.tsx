@@ -7,15 +7,17 @@ import { cx } from '../lib/cx';
 /**
  * Ce qu'attend un ticket qu'une Barrière ouverte retient (ADR 0010) : « Attend l’utilisateur », avec la raison de la Barrière quand elle en a une, ou « Attend une PR »,
  * « Attend un délai »… Son Blocage reste un Blocage : la ligne dit seulement ce qui le lèvera. `children` : le lien qui ouvre la Barrière (`GateLinkLabel` dedans),
- * celui du tableau sur une carte, celui du panneau dans une fiche. Une Barrière humaine se distingue : c'est l'utilisateur qu'elle attend.
+ * celui du tableau sur une carte, celui du panneau dans une fiche ; rien là où un lien n'a pas sa place : sur une ligne de la page Epic, qui est elle-même un lien,
+ * et dans le panneau de la Barrière, qui dit ce qu'elle attend elle-même. Une Barrière humaine se distingue : c'est l'utilisateur qu'elle attend. `as` : `span`
+ * dans une ligne qui n'admet pas de paragraphe (celle de la page Epic).
  */
-export function GateWait({ gate, className, children }: { gate: AwaitedGate; className?: string; children: ReactNode }) {
+export function GateWait({ gate, className, as: Box = 'p', children }: { gate: AwaitedGate; className?: string; as?: 'p' | 'span'; children?: ReactNode }) {
   const text = useT().kanban.gate;
   const human = gate.awaits === 'human';
   const Icon = human ? UserRound : Fence;
   const awaits = text.awaits[gate.awaits];
   return (
-    <p data-gate-wait={gate.awaits} className={cx('flex items-start gap-1', className)}>
+    <Box data-gate-wait={gate.awaits} className={cx('flex items-start gap-1', className)}>
       <Icon size={12} aria-hidden="true" className={cx('mt-1 shrink-0', human ? 'text-accent' : 'text-ink-3')} />
       <span className="min-w-0 wrap-anywhere">
         <span className={human ? 'font-medium text-ink' : undefined}>{awaits}</span>
@@ -24,10 +26,10 @@ export function GateWait({ gate, className, children }: { gate: AwaitedGate; cla
             {text.reasonSeparator}
             {gate.reason}
           </>
-        ) : null}{' '}
-        · {children}
+        ) : null}
+        {children === undefined ? null : <> · {children}</>}
       </span>
-    </p>
+    </Box>
   );
 }
 

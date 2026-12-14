@@ -8,7 +8,8 @@ import { renderApp, stubApi } from '../test/render';
 
 /**
  * Le ticket qu'une Barrière ouverte retient (ADR 0010), sur le tableau et dans son panneau : il reste en Blocage, et dit ce qu'il attend (l'utilisateur, avec la
- * raison de la Barrière, ou une PR, un run de CI…), avec un lien qui ouvre le panneau de la Barrière. Elle-même n'est la carte d'aucune colonne.
+ * raison de la Barrière, ou une PR, un run de CI…), avec un lien qui ouvre le panneau de la Barrière. Elle-même n'est la carte d'aucune colonne ; son panneau dit
+ * ce qu'elle attend.
  */
 
 // Monter toute l'application prend plus d'une seconde quand la machine est chargée : voir `withAsyncTimeout`.
@@ -116,6 +117,27 @@ describe('le panneau du ticket qu’une Barrière retient', () => {
   });
 });
 
+describe('le panneau de la Barrière', () => {
+  it('dit ce qu’elle attend, avec sa raison, sans lien vers elle-même', async () => {
+    stubApi({ projects: projectsResponse, issues: { bdesk: ISSUES } });
+    renderApp('/p/bdesk/t/bdesk-g1');
+
+    const dialog = await screen.findByRole('dialog', { name: /Gate: human/ });
+    const wait = await within(dialog).findByText((_, element) => element?.hasAttribute('data-gate-wait') ?? false);
+    expect(visible(wait)).toBe('Attend l’utilisateur : Relire la maquette');
+    expect(within(wait).queryByRole('link')).toBeNull();
+  });
+
+  it('ne le dit plus quand elle est levée : elle n’attend plus rien', async () => {
+    stubApi({ projects: projectsResponse, issues: { bdesk: ISSUES } });
+    renderApp('/p/bdesk/t/bdesk-g3');
+
+    const dialog = await screen.findByRole('dialog', { name: /Gate: human/ });
+    await within(dialog).findAllByText('bdesk-g3');
+    expect(dialog.querySelector('[data-gate-wait]')).toBeNull();
+  });
+});
+
 describe('the ticket a Barrier holds, in English', () => {
   beforeEach(() => {
     setBrowserLanguages(['en-US']);
@@ -137,5 +159,14 @@ describe('the ticket a Barrier holds, in English', () => {
     const dialog = await screen.findByRole('dialog', { name: /Fusionner la branche/ });
     await within(dialog).findByText('Awaits a PR');
     expect(within(dialog).getByRole('link', { name: 'Barrier bdesk-g2' })).toBeTruthy();
+  });
+
+  it('says what the Barrier awaits in its own panel', async () => {
+    stubApi({ projects: projectsResponse, issues: { bdesk: ISSUES } });
+    renderApp('/p/bdesk/t/bdesk-g1', { languageSwitch: true });
+
+    const dialog = await screen.findByRole('dialog', { name: /Gate: human/ });
+    const wait = await within(dialog).findByText((_, element) => element?.hasAttribute('data-gate-wait') ?? false);
+    expect(visible(wait)).toBe('Awaits the user: Relire la maquette');
   });
 });

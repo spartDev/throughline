@@ -13,7 +13,8 @@ import { AbandonBadge, DeclineBadge, PriorityBadge, TypeBadge, TypeGlyph } from 
 import { IssueLink } from './IssueLink';
 
 /**
- * Sous le titre : type, priorité, statut, assigné, Parent, la page de l'Epic, et ce qui retient le ticket. Tout vient de la fiche, y
+ * Sous le titre : type, priorité, statut, assigné, Parent, la page de l'Epic, ce qu'attend le ticket quand c'est une Barrière ouverte (ADR 0010 : ce qu'elle
+ * attend et sa raison, sans lien, puisque c'est elle), et ce qui retient le ticket. Tout vient de la fiche, y
  * compris le titre du Parent (`linked`) et l'Epic (`epic`) : la ligne du Parent et le lien de l'Epic sont là dès que le titre l'est,
  * la page ne se recompose pas.
  */
@@ -98,6 +99,7 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
       </dl>
       {issue.abandon ? <Abandoned abandon={issue.abandon} issue={issue} projectId={projectId} /> : null}
       {issue.declined ? <Declined /> : null}
+      {issue.gate && issue.status !== 'closed' ? <GateWait gate={{ id: issue.id, ...issue.gate }} className="text-ink-2" /> : null}
       <Blocking issue={issue} projectId={projectId} />
       {issue.labels.length > 0 ? (
         <ul aria-label={header.labels} className="flex flex-wrap gap-1.5">

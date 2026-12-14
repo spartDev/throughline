@@ -403,10 +403,15 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
 });
 
 describe('gateReasonOf : la raison d’une Barrière (ADR 0010)', () => {
-  it('prend ce qui suit « Reason: » sur la première ligne qui commence ainsi, jusqu’à la fin de la description', () => {
+  it('prend ce qui suit « Reason: » sur la première ligne qui commence ainsi, et sur elle seule', () => {
     expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Valider le texte')).toBe('Valider le texte');
-    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Première ligne\nseconde ligne\n')).toBe('Première ligne\nseconde ligne');
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Première ligne\nseconde ligne\n')).toBe('Première ligne');
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Relire la maquette\n\n## Notes\n- compte rendu\n- autre chose')).toBe('Relire la maquette');
     expect(gateReasonOf('Reason:sans espace')).toBe('sans espace');
+  });
+
+  it('lit la même raison avec des fins de ligne CRLF', () => {
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\r\n\r\nReason: Relire la maquette\r\n\r\nNotes')).toBe('Relire la maquette');
   });
 
   it('n’en trouve aucune sans ligne « Reason: », vide, ou quand le mot n’ouvre pas la ligne', () => {
@@ -415,6 +420,11 @@ describe('gateReasonOf : la raison d’une Barrière (ADR 0010)', () => {
     expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason:')).toBeUndefined();
     expect(gateReasonOf('The Reason: is not at the start of the line')).toBeUndefined();
     expect(gateReasonOf('reason: en minuscules')).toBeUndefined();
+  });
+
+  it('ne prend jamais la ligne qui suit une ligne « Reason: » vide', () => {
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason:\n\nNotes libres, pas une raison')).toBeUndefined();
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\r\n\r\nReason:  \r\nNotes libres')).toBeUndefined();
   });
 
   /**

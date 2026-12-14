@@ -179,7 +179,8 @@ export interface TreeNode<T> {
 
 /**
  * L'arborescence de l'Epic : ses Enfants, puis les leurs, à tous les niveaux, Epics imbriquées comprises, sans les Barrières (ce ne sont pas des Enfants à
- * livrer : `epicChildren`), ni ce qui descend d'une Barrière. Les frères sont
+ * livrer : `epicChildren`). Une Barrière s'efface de l'arbre, pas ce qui descend d'elle : ses enfants prennent sa place, sous son parent. L'arbre montre ainsi
+ * les mêmes tickets qu'`epicChildren`, `descendantIds` et `epicOf`, pour qui un ticket dont le parent est une Barrière reste un Enfant de l'Epic. Les frères sont
  * rangés par date de création (l'ordre où le travail a été découpé), puis par identifiant lu avec ses nombres (`.9` avant
  * `.10`) : le même ordre quel que soit celui des tickets reçus. À l'abri des boucles de parentés : un ticket n'y figure
  * qu'une fois.
@@ -187,7 +188,7 @@ export interface TreeNode<T> {
 export function epicTree<T extends Pick<EpicTicket, 'id' | 'type' | 'parentId' | 'createdAt'>>(epicId: string, issues: readonly T[]): TreeNode<T>[] {
   const byParent = new Map<string, T[]>();
   for (const issue of issues) {
-    if (issue.parentId !== null && !isGate(issue)) byParent.set(issue.parentId, [...(byParent.get(issue.parentId) ?? []), issue]);
+    if (issue.parentId !== null) byParent.set(issue.parentId, [...(byParent.get(issue.parentId) ?? []), issue]);
   }
   const seen = new Set<string>([epicId]);
   const created = (issue: T) => {
@@ -196,8 +197,16 @@ export function epicTree<T extends Pick<EpicTicket, 'id' | 'type' | 'parentId' |
   };
   const sorted = (siblings: T[]) =>
     [...siblings].sort((a, b) => created(a) - created(b) || a.id.localeCompare(b.id, 'fr', { numeric: true }));
+  /** Les enfants d'un ticket dans l'arbre : ceux d'une Barrière remontent à sa place, à tous les niveaux (une Barrière sous une Barrière). */
+  const childrenOf = (parentId: string): T[] =>
+    (byParent.get(parentId) ?? []).flatMap((issue) => {
+      if (!isGate(issue)) return [issue];
+      if (seen.has(issue.id)) return [];
+      seen.add(issue.id);
+      return childrenOf(issue.id);
+    });
   const build = (parentId: string): TreeNode<T>[] =>
-    sorted(byParent.get(parentId) ?? []).flatMap((issue) => {
+    sorted(childrenOf(parentId)).flatMap((issue) => {
       if (seen.has(issue.id)) return [];
       seen.add(issue.id);
       return [{ ticket: issue, children: build(issue.id) }];

@@ -9,6 +9,7 @@ export type {
   ApiSignal,
   DeclaredStatuses,
   GateAwait,
+  HumanGate,
   IgnoredFolder,
   Issue,
   IssueAbandon,
