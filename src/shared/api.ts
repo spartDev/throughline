@@ -74,6 +74,12 @@ export interface Issue {
    * fermeture. Absent d'une Livraison, d'un ticket qui n'est pas fermé (rouvert, il garde son label mais n'est plus rien) et d'une Epic.
    */
   declined?: true;
+  /**
+   * L'Outcome visé d'une Epic (ADR 0009) : le texte de la clé `outcome` de ses métadonnées au Dernier commit, sans les blancs qui l'entourent. Absent d'une Epic
+   * qui n'en a pas (métadonnées vides ou nulles, sans clé `outcome`, une valeur qui n'est pas un texte ou qui n'est faite que de blancs, une base dont les tickets
+   * n'ont pas de colonne de métadonnées) et de tout ticket qui n'est pas une Epic. Rien ne dit s'il est atteint.
+   */
+  targetOutcome?: string;
 }
 
 /** Pourquoi un ticket fermé est un Abandon : il double un autre ticket (`duplicate`), ou un autre le remplace (`superseded`). */
@@ -1136,6 +1142,20 @@ export interface MetricsEvidencedDeliveries {
   withoutGreenLight: MetricsDeliveryWithoutGreenLight[];
 }
 
+/**
+ * La part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9, ADR 0009) : au Dernier commit, non sur une période. Une Epic est démarrée dès qu'un de ses
+ * Enfants, à quelque niveau que ce soit, a été démarré (passé au moins une fois par un Statut de travail), qu'elle soit ouverte ou fermée ; une Epic sans Enfant
+ * démarré n'y entre pas. Un Outcome visé écrit après le démarrage compte comme un autre : on lit l'état présent, pas le moment où il a été écrit.
+ */
+export interface MetricsTargetOutcomes {
+  /** Les Epics démarrées : le dénominateur. */
+  startedEpics: number;
+  /** Parmi elles, celles qui ont un Outcome visé (`Issue.targetOutcome`). */
+  withTargetOutcome: number;
+  /** `withTargetOutcome / startedEpics`, de 0 à 1 ; null sans Epic démarrée. */
+  share: number | null;
+}
+
 /** Une semaine de la tendance des Décisions : les mêmes 12 semaines que la Tendance longue, la semaine en cours comptée jusqu'à `asOf`. */
 export interface MetricsDecisionsWeek extends MetricsDecisionTally, Pick<MetricsLongTrendWeek, 'from' | 'to' | 'start' | 'end' | 'partial'> {
   attentionCost: MetricsAttentionCost;
@@ -1144,7 +1164,8 @@ export interface MetricsDecisionsWeek extends MetricsDecisionTally, Pick<Metrics
 /**
  * Les Décisions de la période (bdesk-3e9.3) : celles que l'utilisateur a prises À valider, par sens, ce que l'historique dit des Feux verts et des Refus
  * (Décision tenue), le Coût d'attention, et les uns et les autres semaine par semaine sur 12 semaines ; les Livraisons prouvées de la période (bdesk-3e9.5).
- * Tout se lit dans les Transitions, et l'Intention écrite dans les critères d'acceptation de l'historique.
+ * Tout se lit dans les Transitions, et l'Intention écrite dans les critères d'acceptation de l'historique. À côté, hors période, la part des Epics démarrées qui
+ * ont un Outcome visé (bdesk-3e9.9), lu dans leurs métadonnées au Dernier commit.
  */
 export interface MetricsDecisions extends MetricsDecisionTally {
   /**
@@ -1155,6 +1176,8 @@ export interface MetricsDecisions extends MetricsDecisionTally {
   attentionCost: MetricsAttentionCost;
   /** Les Livraisons prouvées de la période, et ses Livraisons sans Feu vert (bdesk-3e9.5) : sur la période seule, pas semaine par semaine. */
   evidencedDeliveries: MetricsEvidencedDeliveries;
+  /** La part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9) : au Dernier commit, quelle que soit la période ; sommée sur les Projets dans la Vue globale. */
+  targetOutcomes: MetricsTargetOutcomes;
   /** Les 12 semaines qui finissent par la semaine en cours, quelle que soit la période, sans lissage. */
   weeks: MetricsDecisionsWeek[];
   /**

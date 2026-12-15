@@ -23,6 +23,7 @@ import type {
 import { type Closure, closureOf } from './abandon';
 import { addDays, type BucketSpan, bucketsOf, daysOf, type Period, type PeriodSpec, resolvePeriod, startOfDay } from './calendar';
 import { type Column, COLUMNS, columnsOf, HANDOFF_COLUMNS } from './columns';
+import { type TargetOutcomeTally, targetOutcomeTally } from './epics';
 import { analyzeFailures } from './failures';
 import { type AbandonCause, analyzeFlow, isWork, type TicketHistory } from './flow';
 import { isSoundDelivery } from './sound';
@@ -49,6 +50,13 @@ export interface MetricsTicket extends TicketHistory {
   title: string;
   /** Priorité courante, de 0 (critique) à 4 (minimale). */
   priority: number;
+  /**
+   * Son parent au Dernier commit (`Issue.parentId`) ; absent ou null, il n'en a pas. Seule la part des Epics démarrées qui ont un Outcome visé le lit
+   * (`ProjectAnalysis.targetOutcomes`) : les mesures du flux lisent les liens de l'historique.
+   */
+  parentId?: string | null;
+  /** L'Outcome visé d'une Epic, au Dernier commit (`Issue.targetOutcome`) ; absent si elle n'en a pas. */
+  targetOutcome?: string;
 }
 
 /** Un ticket mesuré (hors Epic, avec un historique) et tout ce qu'il faut pour l'agréger. Dates en ms epoch. */
@@ -109,6 +117,11 @@ export interface ProjectAnalysis {
    * portés, à quelque moment que ce soit de son historique. Vide pour un Projet qui n'en a ni déclaré ni porté : son CFD garde ses cinq colonnes.
    */
   handoff: HandoffStatus[];
+  /**
+   * Ses Epics démarrées (au moins un Enfant démarré : `startedAt`) et celles d'entre elles qui ont un Outcome visé, au Dernier commit (`targetOutcomeTally`) : ni
+   * la période ni l'heure n'y font rien. Zéro et zéro quand ses tickets ne disent ni parent ni Outcome visé (`MetricsTicket`).
+   */
+  targetOutcomes: TargetOutcomeTally;
 }
 
 export interface MetricsInput {
@@ -206,6 +219,10 @@ export function analyzeProject(tickets: MetricsTicket[], declared: DeclaredStatu
     handoff: visibleHandoffStatuses(
       declared.handoff,
       tracked.flatMap(({ timeline }) => timeline.steps.map((step) => step.status)),
+    ),
+    targetOutcomes: targetOutcomeTally(
+      tickets.map(({ id, type, parentId = null, targetOutcome }) => ({ id, type, parentId, targetOutcome })),
+      new Set(tracked.flatMap(({ id, startedAt }) => (startedAt === null ? [] : [id]))),
     ),
   };
 }

@@ -163,8 +163,42 @@ describe('avec les Statuts de relais : les onglets Décisions et Flux', () => {
     expect(plain(withIntent.textContent)).toContain('87,5 %');
     expect(withoutIntent.hasAttribute('data-indicative')).toBe(true);
     expect(plain(withoutIntent.textContent)).toContain('4 Livraisons relues');
-    // La part des Epics qui ont un Outcome visé n'est pas là (bdesk-3e9.9).
-    expect(plain(panel().textContent)).not.toMatch(/Outcome/);
+  });
+
+  it('Intention : la part des Epics démarrées qui ont un Outcome visé, à cet instant, après les deux tuiles de l’Intention écrite (bdesk-3e9.9)', async () => {
+    api(agentChainFixture({ projects: ONE_PROJECT }));
+    await loaded('/p/bdesk/metrics');
+
+    const intent = within(panel()).getByRole('region', { name: 'Intention' });
+    expect(within(intent).getAllByRole('article').map((article) => within(article).getByRole('heading', { level: 3 }).textContent)).toEqual([
+      'Avec Intention écrite',
+      'Sans Intention écrite',
+      'Epics avec Outcome visé',
+    ]);
+    const outcomes = tile('Epics avec Outcome visé');
+    expect(plain(outcomes.querySelector('[data-value]')?.textContent)).toBe('75 %');
+    expect(within(outcomes).getByText('3 sur 4 Epics démarrées')).toBeTruthy();
+    // Lue au Dernier commit : la tuile dit que la période n'y fait rien, et son aide aussi.
+    expect(within(outcomes).getByText('À cet instant, quelle que soit la période choisie.')).toBeTruthy();
+    expect(within(outcomes).getByRole('button', { name: 'À propos de Epics avec Outcome visé' })).toBeTruthy();
+  });
+
+  it('Intention : accorde la part des Epics au singulier, et la dit absente sans Epic démarrée', async () => {
+    const base = heldDecisionsFixture();
+    api(agentChainFixture({ projects: ONE_PROJECT, decisions: { ...base, targetOutcomes: { startedEpics: 1, withTargetOutcome: 1, share: 1 } } }));
+    const { unmount } = await loaded('/p/bdesk/metrics');
+
+    expect(within(tile('Epics avec Outcome visé')).getByText('1 sur 1 Epic démarrée')).toBeTruthy();
+    expect(plain(tile('Epics avec Outcome visé').querySelector('[data-value]')?.textContent)).toBe('100 %');
+    unmount();
+
+    api(agentChainFixture({ projects: ONE_PROJECT, decisions: { ...base, targetOutcomes: { startedEpics: 0, withTargetOutcome: 0, share: null } } }));
+    await loaded('/p/bdesk/metrics');
+
+    const none = tile('Epics avec Outcome visé');
+    expect(within(none).getByText('Aucune Epic démarrée.')).toBeTruthy();
+    expect(plain(none.querySelector('[data-value]')?.textContent)).toBe('—');
+    expect(plain(none.textContent)).not.toMatch(/sur 0/);
   });
 
   it('les deux horloges : la Carte d’activité et la Carte des Décisions, côte à côte', async () => {
@@ -181,11 +215,12 @@ describe('avec les Statuts de relais : les onglets Décisions et Flux', () => {
     await loaded('/p/bdesk/metrics');
 
     // Chaque tuile et chaque carte titre sa mesure d'un intertitre de niveau 3 (les sections, de niveau 2) : une mesure ajoutée entre d'elle-même dans la liste.
-    // Le compte (8 tuiles et 5 cartes) garde le test de passer à vide si ces intertitres changeaient de niveau.
+    // Le compte (9 tuiles et 5 cartes) garde le test de passer à vide si ces intertitres changeaient de niveau.
     const measures = within(panel())
       .getAllByRole('heading', { level: 3 })
       .map((heading) => heading.textContent ?? '');
-    expect(measures).toHaveLength(13);
+    expect(measures).toHaveLength(14);
+    expect(measures).toContain('Epics avec Outcome visé');
     expect(measures).toContain('Carte d’activité');
     expect(measures.filter((name) => within(panel()).queryByRole('button', { name: `À propos de ${name}` }) === null)).toEqual([]);
   });
@@ -369,9 +404,12 @@ describe('en anglais', () => {
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent);
     expect(headings.slice(1)).toEqual(['Held decisions', 'Evidenced deliveries', 'Attention cost', 'Intent', 'The two clocks']);
-    for (const name of ['Held decisions', 'Decisions by direction', 'Declines', 'Human wait', 'Evidenced deliveries', 'Attention cost', 'With Written intent', 'Without Written intent']) {
+    for (const name of ['Held decisions', 'Decisions by direction', 'Declines', 'Human wait', 'Evidenced deliveries', 'Attention cost', 'With Written intent', 'Without Written intent', 'Epics with Target outcome']) {
       expect(within(panel()).getByRole('article', { name })).toBeTruthy();
     }
+    const outcomes = within(panel()).getByRole('article', { name: 'Epics with Target outcome' });
+    expect(within(outcomes).getByText('3 of 4 started Epics')).toBeTruthy();
+    expect(within(outcomes).getByText('As things stand now, whatever the chosen period.')).toBeTruthy();
     expect(within(panel()).getByRole('region', { name: 'Deliveries without green light' })).toBeTruthy();
     expect(within(panel()).getByRole('region', { name: 'Decision map' })).toBeTruthy();
     expect(plain(spokenText(within(panel()).getByRole('region', { name: 'Held decisions per week' })))).toContain(

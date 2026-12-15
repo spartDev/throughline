@@ -29,8 +29,10 @@ export { DoltNotFoundError, DoltQueryError, DoltTextError };
  * la base (bdesk-38k.44) : quand un `dolt sql-server` tourne pour elle, le CLI s'y connecte de lui-même et toutes les valeurs non NULL arrivent en
  * chaînes (entiers `"0"`, booléens `"1"`, nombres à virgule, `time`, et une colonne JSON, rendue par son texte), là où la lecture directe des fichiers
  * les rend en nombres, et le JSON en objet. Les textes, les dates et les décimaux sont les mêmes chaînes des deux côtés. Une colonne entière se lit donc
- * par `parseDoltInteger`, jamais par `typeof … === 'number'` ni par `=== 1` ; qui lira une colonne JSON (aucune ne l'est : `dependencies.metadata` n'est
- * pas utilisée) devra accepter l'objet comme le texte.
+ * par `parseDoltInteger`, jamais par `typeof … === 'number'` ni par `=== 1`. Une colonne JSON ne s'interprète jamais telle qu'elle arrive (`dependencies.metadata`,
+ * que rend `select *`, ne sert à rien) : en lisant les fichiers, une valeur
+ * qui est une chaîne JSON arrive en chaîne, sous la même forme que le texte d'un objet derrière le serveur, et rien ne les distingue. C'est Dolt qui lit le JSON
+ * (`json_extract`, `json_type`, `json_unquote`) et rend un texte, le même dans les deux modes : ainsi de l'Outcome visé des Epics (`TARGET_OUTCOMES_SQL`, `reader.ts`).
  */
 export type Row = Record<string, unknown>;
 

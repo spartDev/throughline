@@ -14,6 +14,8 @@ export interface IssueSummary {
   createdAt: Date;
   updatedAt: Date;
   closedAt: Date | null;
+  /** L'Outcome visé d'une Epic qui en a un : seule `readIssueBase` le lit (`TARGET_OUTCOMES_SQL`). */
+  targetOutcome?: string;
 }
 
 /** État d'un ticket au dernier commit, champs texte compris : ce qu'il faut au détail. */
@@ -121,6 +123,36 @@ const DEPENDENCIES_SQL = `select * from dependencies ${AT_HEAD}`;
  */
 export const CLOSURE_LABELS_SQL = `select issue_id, label from labels ${AT_HEAD} where label = ${sqlString(DECLINED_LABEL)} order by issue_id`;
 
+/** La valeur de la clé `outcome` des métadonnées d'un ticket, où bd écrit l'Outcome visé d'une Epic (`bd update <epic> --set-metadata outcome=…`, ADR 0009). */
+const OUTCOME = "json_extract(metadata, '$.outcome')";
+
+/**
+ * L'Outcome visé de chaque Epic qui en a un (ADR 0009), au dernier commit comme tout le reste : la clé `outcome` de la colonne JSON `metadata` de `issues`, quand c'est un texte JSON.
+ * C'est Dolt qui lit le JSON, jamais l'app : `dolt sql -r json` rend une colonne JSON en objet quand il lit les fichiers et par son texte quand un `dolt sql-server` tourne pour la
+ * base (voir `Row`). Une métadonnée qui est une chaîne JSON (`"{\"outcome\": …}"`) arrive donc, en lisant les fichiers, sous la même forme que le texte d'un objet derrière le
+ * serveur, et l'app ne peut pas les distinguer. Dolt, lui, extrait la clé et en dit le type (`json_type`) dans le même moteur quel que soit le mode, et ne rend qu'un texte
+ * (`json_unquote`) : mesuré avec Dolt 2.5.0, les mêmes lignes dans les deux modes pour un objet, une chaîne JSON, NULL, un tableau, un
+ * nombre, des échappements, U+2028 et 300 000 caractères. Aucune ligne pour une Epic dont les métadonnées sont NULL ou ne sont pas un objet JSON, n'ont pas la clé, ou dont la
+ * valeur n'est pas un texte. Le texte rendu, vide ou fait de blancs, vaut absence (`toTargetOutcomes`). Une requête de plus dans le groupe du tableau (`readIssueBase`), pas un
+ * processus de plus.
+ *
+ * Un bd d'avant la colonne a écrit des bases qui ne l'ont pas, et une lecture qui la nomme y échouerait, rendant le Projet illisible pour une information facultative (ADR 0009).
+ * D'où la jointure naturelle avec une ligne d'une seule colonne, `metadata`, NULL : quand `issues` a la colonne, c'est leur colonne commune, qui ne joint rien (rien n'est égal à
+ * NULL) et que la jointure à gauche garde telle que `issues` la porte ; sans elle, il n'y a pas de colonne commune, et `metadata` est le NULL de cette ligne. La même requête lit
+ * donc les deux schémas, sans erreur ni lecture de plus : sans la colonne, aucune Epic n'a d'Outcome visé (mesuré avec Dolt 2.5.0, dans les deux modes).
+ */
+export const TARGET_OUTCOMES_SQL = `select id, json_unquote(${OUTCOME}) as outcome from issues ${AT_HEAD} natural left join (select null as metadata) as absent
+     where issue_type = 'epic' and json_type(${OUTCOME}) = 'STRING'`;
+
+/** Les lignes de `TARGET_OUTCOMES_SQL` : l'Outcome visé de chaque Epic, par identifiant, sans les blancs qui l'entourent ; vide ou fait de blancs, il vaut absence (ADR 0009). */
+const toTargetOutcomes = (rows: Row[]): Map<string, string> =>
+  new Map(
+    rows.flatMap((row) => {
+      const outcome = asText(row.outcome).trim();
+      return outcome === '' ? [] : [[asText(row.id), outcome] as const];
+    }),
+  );
+
 /** La clé de la table `config` où bd écrit les statuts personnalisés du Projet (`bd config set status.custom …`, ADR 0007). */
 const CUSTOM_STATUSES_KEY = 'status.custom';
 
@@ -213,9 +245,9 @@ export async function readDeclaredStatuses(db: DoltDatabase): Promise<DeclaredSt
 }
 
 /**
- * Ce que le kanban et la fiche de n'importe quel ticket du Projet ont en commun : tous les tickets, résumés, toutes les dépendances, les
- * labels qui décident de ce qu'est un ticket fermé (`CLOSURE_LABELS_SQL`) et les statuts personnalisés que le Projet déclare
- * (`CUSTOM_STATUSES_SQL`), que seul le kanban rend (`ProjectService.board`).
+ * Ce que le kanban et la fiche de n'importe quel ticket du Projet ont en commun : tous les tickets, résumés (l'Outcome visé des Epics compris,
+ * `TARGET_OUTCOMES_SQL`), toutes les dépendances, les labels qui décident de ce qu'est un ticket fermé (`CLOSURE_LABELS_SQL`) et les statuts
+ * personnalisés que le Projet déclare (`CUSTOM_STATUSES_SQL`), que seul le kanban rend (`ProjectService.board`).
  */
 export interface IssueBase {
   summaries: IssueSummary[];
@@ -226,13 +258,24 @@ export interface IssueBase {
 
 /**
  * Les résumés des tickets, les dépendances, les labels de clôture et les statuts déclarés du Projet, lus dans UN processus `dolt` (et une seule
- * transaction : un seul état de la base) au lieu de quatre. Mêmes requêtes que `readIssueSummaries`, `readDependencies`, `readClosureLabels` et
- * `readDeclaredStatuses`.
+ * transaction : un seul état de la base) au lieu de cinq. Mêmes requêtes que `readIssueSummaries`, `readDependencies`, `readClosureLabels` et
+ * `readDeclaredStatuses`, plus l'Outcome visé des Epics (`TARGET_OUTCOMES_SQL`), que portent leurs résumés.
  */
 export async function readIssueBase(db: DoltDatabase): Promise<IssueBase> {
-  const [summaries, dependencies, labels, declared] = await queryAll(db, [SUMMARIES_SQL, DEPENDENCIES_SQL, CLOSURE_LABELS_SQL, CUSTOM_STATUSES_SQL]);
+  const [summaries, dependencies, labels, declared, epics] = await queryAll(db, [
+    SUMMARIES_SQL,
+    DEPENDENCIES_SQL,
+    CLOSURE_LABELS_SQL,
+    CUSTOM_STATUSES_SQL,
+    TARGET_OUTCOMES_SQL,
+  ]);
+  const outcomes = toTargetOutcomes(epics ?? []);
   return {
-    summaries: (summaries ?? []).map(toSummary),
+    summaries: (summaries ?? []).map((row) => {
+      const summary = toSummary(row);
+      const targetOutcome = outcomes.get(summary.id);
+      return targetOutcome === undefined ? summary : { ...summary, targetOutcome };
+    }),
     dependencies: toDependencies(dependencies ?? []),
     labels: toLabelRecords(labels ?? []),
     declaredStatuses: toDeclaredStatuses(declared ?? []),

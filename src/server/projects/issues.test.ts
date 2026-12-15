@@ -234,6 +234,25 @@ describe('buildIssues : le Renoncement d’un ticket fermé', () => {
   });
 });
 
+describe('buildIssues : l’Outcome visé d’une Epic (ADR 0009)', () => {
+  it('le garde sur une Epic, dans la liste comme dans sa fiche ; une Epic qui n’en a pas n’a pas la propriété', () => {
+    const issues = buildIssues([summary('p-1', 'open', { type: 'epic', targetOutcome: 'Doubler le trafic' }), summary('p-2', 'open', { type: 'epic' })], []);
+    const [epic] = issues;
+    if (!epic) throw new Error('ticket attendu');
+
+    expect(epic.targetOutcome).toBe('Doubler le trafic');
+    expect(issues[1]).not.toHaveProperty('targetOutcome');
+    const record = { ...summary('p-1', 'open', { type: 'epic' }), description: '', design: '', acceptanceCriteria: '', notes: '', closeReason: '' };
+    expect(buildIssueDetail(epic, record, [], [], [], new Map([[epic.id, epic]])).targetOutcome).toBe('Doubler le trafic');
+  });
+
+  it('ne le donne à aucun ticket qui n’est pas une Epic', () => {
+    const [task] = buildIssues([summary('p-1', 'open', { type: 'task', targetOutcome: 'Pas une Epic' })], []);
+
+    expect(task).not.toHaveProperty('targetOutcome');
+  });
+});
+
 describe('buildIssueDetail', () => {
   const record: IssueRecord = {
     ...summary('p-2', 'open', { assignee: 'tom' }),

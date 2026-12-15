@@ -359,8 +359,8 @@ export function longTrendFixture(
 
 /**
  * Les Décisions des fixtures (bdesk-3e9.3) : aucune, comme sur un Projet qui n'a pas À valider. Le Coût d'attention est indéfini, faute de Livraison passée
- * par la chaîne, comme la part des Livraisons prouvées (bdesk-3e9.5) ; les semaines sont celles de la Tendance longue des fixtures, et la période, qui court,
- * est provisoire.
+ * par la chaîne, comme la part des Livraisons prouvées (bdesk-3e9.5) et celle des Epics qui ont un Outcome visé, faute d'Epic démarrée (bdesk-3e9.9) ; les
+ * semaines sont celles de la Tendance longue des fixtures, et la période, qui court, est provisoire.
  */
 export function decisionsFixture(): MetricsDecisions {
   const evidencedDeliveries: MetricsEvidencedDeliveries = {
@@ -381,14 +381,14 @@ export function decisionsFixture(): MetricsDecisions {
   });
   const weeks = longTrendFixture().weeks.map(({ from, to, start, end, partial }) => ({ from, to, start, end, partial, ...none() }));
   const decisionMap = { cells: Array.from({ length: 7 }, () => new Array<number>(24).fill(0)), total: 0 };
-  return { ...none(), provisional: true, evidencedDeliveries, weeks, decisionMap };
+  return { ...none(), provisional: true, evidencedDeliveries, targetOutcomes: { startedEpics: 0, withTargetOutcome: 0, share: null }, weeks, decisionMap };
 }
 
 /**
  * Les Décisions d'un Projet qui a les Statuts de relais (bdesk-3e9.7), sur la période des fixtures qui court : 9 Décisions (6 Feux verts dont 5 tenus, 2 Refus
  * tenus, 1 Relance, aucun Report), 6 Livraisons passées par la chaîne pour 9 Décisions (Coût d'attention de 1,5), dont 4 prouvées ; l'Intention écrite manque
  * le plus souvent (2), puis le passage En intégration et le Feu vert (1 chacun) : la Livraison sans Feu vert est `bdesk-b7q`, du 28 octobre. Sur 12 semaines,
- * des Décisions dans 3 semaines, la dernière en cours. La Carte des Décisions en a 9, dont 5 le lundi à 9 h.
+ * des Décisions dans 3 semaines, la dernière en cours. La Carte des Décisions en a 9, dont 5 le lundi à 9 h. 4 Epics démarrées, dont 3 ont un Outcome visé (bdesk-3e9.9).
  */
 export function heldDecisionsFixture(): MetricsDecisions {
   const base = decisionsFixture();
@@ -425,6 +425,7 @@ export function heldDecisionsFixture(): MetricsDecisions {
       mostMissing: 'writtenIntent',
       withoutGreenLight: [{ id: 'bdesk-b7q', title: 'Le graphique du Débit se décale après minuit', type: 'bug', priority: 0, project: 'bdesk', deliveredAt: '2026-10-28T10:00:00.000Z' }],
     },
+    targetOutcomes: { startedEpics: 4, withTargetOutcome: 3, share: 3 / 4 },
     weeks: base.weeks.map((week, index) => ({ ...week, ...(byWeek.get(index) ?? {}) })),
     decisionMap: { cells, total: 9 },
   };

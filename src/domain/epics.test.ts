@@ -14,6 +14,7 @@ import {
   outcomeOf,
   RECENT_DAYS,
   recentWindow,
+  targetOutcomeTally,
   type TreeNode,
   youngEpicAge,
 } from './epics';
@@ -142,6 +143,59 @@ describe('epicOf : l’Epic d’un ticket', () => {
         expect(descendantIds(other, issues).has(own), `${own} dans ${other}`).toBe(true);
       }
     }
+  });
+});
+
+/**
+ * La part des Epics démarrées qui ont un Outcome visé (bdesk-3e9.9, ADR 0009) : une Epic est démarrée dès qu'un de ses Enfants l'a été, à tous les niveaux.
+ * `started` : les tickets passés au moins une fois par un Statut de travail, ce que l'analyse du Projet en dit (`TrackedTicket.startedAt`).
+ */
+describe('targetOutcomeTally : les Epics démarrées, et celles qui ont un Outcome visé', () => {
+  const issues = [
+    epic('with', { targetOutcome: 'Réduire le temps de chargement de 3 s à 1 s' }),
+    ticket('with-1', { parentId: 'with' }),
+    ticket('with-2', { parentId: 'with' }),
+    epic('without'),
+    ticket('without-1', { parentId: 'without' }),
+    ticket('without-1a', { parentId: 'without-1' }),
+    epic('not-started', { targetOutcome: 'Doubler le trafic' }),
+    ticket('not-started-1', { parentId: 'not-started' }),
+    epic('outer', { targetOutcome: 'Un seul tableau pour tous les Projets' }),
+    epic('nested', { parentId: 'outer' }),
+    ticket('nested-1', { parentId: 'nested' }),
+    epic('closed', { status: 'closed', closedAt: ago(2), targetOutcome: 'Fermée, et démarrée' }),
+    ticket('closed-1', { parentId: 'closed', status: 'closed', closedAt: ago(3) }),
+    epic('empty', { targetOutcome: 'Sans Enfant' }),
+    ticket('lonely'),
+  ];
+  const started = new Set(['with-2', 'without-1a', 'nested-1', 'closed-1', 'lonely']);
+
+  it('compte les Epics dont un Enfant, à quelque niveau que ce soit, a été démarré, ouvertes comme fermées, et celles d’entre elles qui ont un Outcome visé', () => {
+    // with, without (par un petit-enfant), nested et outer (par l’Enfant de l’Epic imbriquée), closed ; pas not-started, ni empty
+    expect(targetOutcomeTally(issues, started)).toEqual({ startedEpics: 5, withTargetOutcome: 3 });
+  });
+
+  it('laisse de côté une Epic dont aucun Enfant n’a été démarré, même avec un Outcome visé', () => {
+    expect(targetOutcomeTally(issues, new Set(['with-1']))).toEqual({ startedEpics: 1, withTargetOutcome: 1 });
+    expect(targetOutcomeTally(issues, new Set())).toEqual({ startedEpics: 0, withTargetOutcome: 0 });
+  });
+
+  it('ne démarre pas une Epic par elle-même : seul un Enfant la démarre', () => {
+    expect(targetOutcomeTally(issues, new Set(['not-started', 'nested', 'empty']))).toEqual({ startedEpics: 0, withTargetOutcome: 0 });
+  });
+
+  it('s’accorde avec les Enfants d’une Epic (`epicChildren`) : démarrée si et seulement si l’un d’eux l’a été', () => {
+    for (const subject of issues) {
+      const alone = new Set([subject.id]);
+      const expected = issues.filter((candidate) => candidate.type === 'epic' && epicChildren(candidate.id, issues).children.some((c) => alone.has(c.id)));
+      expect(targetOutcomeTally(issues, alone).startedEpics, `démarré : ${subject.id}`).toBe(expected.length);
+    }
+  });
+
+  it('termine malgré une boucle de parentés entre Epics', () => {
+    const loop = [epic('a', { parentId: 'b', targetOutcome: 'A' }), epic('b', { parentId: 'a' }), ticket('t', { parentId: 'a' })];
+
+    expect(targetOutcomeTally(loop, new Set(['t']))).toEqual({ startedEpics: 2, withTargetOutcome: 1 });
   });
 });
 

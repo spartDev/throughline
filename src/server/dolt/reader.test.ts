@@ -15,6 +15,7 @@ import {
   readIssuePrefix,
   readIssueSummaries,
   readLabels,
+  TARGET_OUTCOMES_SQL,
   toDependency,
 } from './reader';
 
@@ -197,7 +198,7 @@ describe('l’état des tickets est celui du dernier commit (bdesk-38k.36)', () 
 
     const sqls = grouped.groups.flat();
     expect(readsOutsideHead(sqls)).toEqual([]);
-    expect(sqls.map((sql) => tableReads(sql).map(({ table }) => table))).toEqual([['issues'], ['dependencies'], ['labels'], ['config'], ['issues'], ['labels'], ['comments']]);
+    expect(sqls.map((sql) => tableReads(sql).map(({ table }) => table))).toEqual([['issues'], ['dependencies'], ['labels'], ['config'], ['issues'], ['issues'], ['labels'], ['comments']]);
   });
 });
 
@@ -325,7 +326,7 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     expect(base.declaredStatuses).toEqual({ handoff: ['in_review', 'in_integration', 'awaiting_human'], others: [] });
   });
 
-  it('envoie les mêmes requêtes que readIssueSummaries, readDependencies, readClosureLabels et readDeclaredStatuses', async () => {
+  it('envoie les mêmes requêtes que readIssueSummaries, readDependencies, readClosureLabels et readDeclaredStatuses, puis celle des métadonnées des Epics', async () => {
     const grouped = groupedDb(answer);
     const single = fakeDb();
 
@@ -335,14 +336,35 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     await readClosureLabels(single);
     await readDeclaredStatuses(single);
 
-    expect(grouped.groups[0]).toEqual(single.queries);
+    expect(grouped.groups[0]).toEqual([...single.queries, TARGET_OUTCOMES_SQL]);
   });
 
   it('se replie sur une lecture par requête avec une base qui ne sait pas grouper', async () => {
     const db = fakeDb([]);
 
     expect(await readIssueBase(db)).toEqual({ summaries: [], dependencies: [], labels: [], declaredStatuses: { handoff: [], others: [] } });
-    expect(db.queries).toHaveLength(4);
+    expect(db.queries).toHaveLength(5);
+  });
+
+  /**
+   * L'Outcome visé des Epics (ADR 0009). Dolt extrait la clé `outcome` et ne rend que les Epics dont elle est un texte JSON (`TARGET_OUTCOMES_SQL`) : ce qu'il rend de chaque forme
+   * de métadonnées, en lisant les fichiers comme derrière un serveur, se juge sur une vraie base (`target-outcome.integration.test.ts`). Ici, ce que l'app fait des lignes.
+   */
+  describe('l’Outcome visé des Epics (ADR 0009)', () => {
+    const ticket = (id: string, type: string): Row => ({ id, title: id, issue_type: type, status: 'open', priority: 2, created_at: '2026-10-19 16:46:38', updated_at: '2026-10-19 16:46:38' });
+    const tickets = [ticket('xx-1', 'epic'), ticket('xx-2', 'epic'), ticket('xx-3', 'task')];
+    const answer = (outcomes: Row[]) => (sql: string) => (sql === TARGET_OUTCOMES_SQL ? outcomes : sql.includes('from issues') ? tickets : []);
+    const outcomes = async (rows: Row[]) => Object.fromEntries((await readIssueBase(groupedDb(answer(rows)).db)).summaries.map((s) => [s.id, s.targetOutcome]));
+
+    it('donne à chaque Epic le texte que Dolt extrait, sans les blancs qui l’entourent, ses lignes gardées ; vide ou fait de blancs, il vaut absence', async () => {
+      expect(
+        await outcomes([
+          { id: 'xx-1', outcome: '  Réduire le temps de chargement.\nSans perdre de trafic.\n' },
+          { id: 'xx-2', outcome: ' \n\t ' },
+        ]),
+      ).toEqual({ 'xx-1': 'Réduire le temps de chargement.\nSans perdre de trafic.', 'xx-2': undefined, 'xx-3': undefined });
+      expect(await outcomes([{ id: 'xx-1', outcome: '' }, { id: 'xx-2' }])).toEqual({ 'xx-1': undefined, 'xx-2': undefined, 'xx-3': undefined });
+    });
   });
 
   // ADR 0008 : le seul label que lit la règle de clôture, au dernier commit ; une ligne par ticket qui le porte, pas tous les labels du Projet.

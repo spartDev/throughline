@@ -397,6 +397,37 @@ describe('service de métriques', () => {
       expect(response.tiles.recoveryTime.n).toBe(1); // P0 et bug : un bug critique livré
     });
 
+    it('joint aussi le parent et l’Outcome visé du Dernier commit : la part des Epics démarrées qui en ont un, dans chaque Projet et dans la Vue globale (bdesk-3e9.9)', async () => {
+      const epicHistory = (id: string): TicketHistory => ({ id, type: 'epic', statusSnapshots: [{ status: 'open', at: at('2026-10-01T12:00') }], dependencies: [] });
+      const epicIssue = (id: string, targetOutcome?: string): Issue => ({ ...issueOf(id), type: 'epic', status: 'open', ...(targetOutcome ? { targetOutcome } : {}) });
+      const child = (id: string, parentId: string): Issue => ({ ...issueOf(id), parentId });
+      /** Un ticket démarré : passé en cours. L'historique ne dit rien de son parent, seul le tableau le dit. */
+      const started = (id: string): TicketHistory => ({
+        id,
+        type: 'task',
+        statusSnapshots: [
+          { status: 'open', at: at('2026-10-18T12:00') },
+          { status: 'in_progress', at: at('2026-10-19T12:00') },
+        ],
+        dependencies: [],
+      });
+      const { service } = fakeProjects({
+        a: {
+          histories: [epicHistory('a-e1'), epicHistory('a-e2'), epicHistory('a-e3'), started('a-1'), started('a-2'), delivered('a-3', '2026-10-18T12:00', '2026-10-20T12:00')],
+          // a-e3 a un Outcome visé, mais son seul Enfant a été fermé sans jamais être démarré : elle n'est pas démarrée.
+          issues: [epicIssue('a-e1', 'Réduire le temps de chargement'), epicIssue('a-e2'), epicIssue('a-e3', 'Pas démarrée'), child('a-1', 'a-e1'), child('a-2', 'a-e2'), child('a-3', 'a-e3')],
+        },
+        b: {
+          histories: [epicHistory('b-e1'), started('b-1')],
+          issues: [epicIssue('b-e1', 'Doubler le trafic'), child('b-1', 'b-e1')],
+        },
+      });
+      const metrics = createMetricsService(service, options);
+
+      expect((await metrics.compute({ projects: ['a'], ...week })).decisions.targetOutcomes).toEqual({ startedEpics: 2, withTargetOutcome: 1, share: 0.5 });
+      expect((await metrics.compute({ projects: [], ...week })).decisions.targetOutcomes).toEqual({ startedEpics: 3, withTargetOutcome: 2, share: 2 / 3 });
+    });
+
     it('ignore un ticket de l’historique que les tickets courants ne connaissent plus', async () => {
       const { service } = fakeProjects({
         a: { histories: [delivered('a-1', '2026-10-18T12:00', '2026-10-20T12:00'), delivered('a-fantome', '2026-10-18T12:00', '2026-10-20T12:00')], issues: [issueOf('a-1')] },
