@@ -46,7 +46,7 @@ const fr = {
     horizonRule: 'Parmi les choix de changer avec 168 h de recul depuis l’observation, y compris les choix tardifs et les applications en attente.',
     insufficient: 'Pas encore 7 jours de recul pour les choix de changer.',
     none: 'Aucun choix de changer exploitable sur cette période.',
-    split: (verified: string, declared: string) => `Vérifiés · ${verified} / Déclarés · ${declared}`,
+    byOrigin: (verified: string, declared: string) => `Vérifiés · ${verified} / Déclarés · ${declared}`,
     outside: 'Hors du calcul',
     recent: 'Recul inférieur à 7 jours',
     within: 'En 7 jours ou moins',
@@ -92,7 +92,10 @@ const en: typeof fr = {
     justOver: 'just over 7 days',
     changed: (count, n) => n === 0 ? 'No measurable plan changes.' : `The plan changed in ${count} ${n === 1 ? 'case' : 'cases'}.`,
     waiting: (count) => `${count} waiting`,
-    maintained: (count) => `${count} maintained`,
+    maintained: (count, n) => {
+      void n;
+      return `${count} maintained`;
+    },
     uncertain: (count) => `${count} to check`,
     open: 'Still waiting',
     oldest: 'Longest wait',
@@ -114,7 +117,7 @@ const en: typeof fr = {
     horizonRule: 'Among decisions to change with 168 hours of follow-up since the observation, including late decisions and changes still waiting for implementation.',
     insufficient: 'Decisions to change have less than 7 days of follow-up.',
     none: 'No usable decisions to change in this period.',
-    split: (verified, declared) => `Verified · ${verified} / Reported · ${declared}`,
+    byOrigin: (verified, declared) => `Verified · ${verified} / Reported · ${declared}`,
     outside: 'Excluded from this calculation',
     recent: 'Less than 7 days of follow-up',
     within: 'Within 7 days',

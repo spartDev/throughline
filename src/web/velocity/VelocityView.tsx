@@ -147,7 +147,7 @@ function SevenDays({ counts }: { counts: LearningVelocity['sevenDays'] }) {
         <>
           <p className="tnum flex flex-wrap items-baseline gap-x-4">
             <strong className="text-xl">{words.eligible(formatCount(verified + declared), formatCount(eligible))}</strong>
-            <span className="text-ui font-semibold text-accent">{words.split(formatCount(verified), formatCount(declared))}</span>
+            <span className="text-ui font-semibold text-accent">{words.byOrigin(formatCount(verified), formatCount(declared))}</span>
           </p>
           {late || waiting ? <p className="text-ui">{words.late} · {formatCount(late)} / {words.pending} · {formatCount(waiting)}</p> : null}
         </>
