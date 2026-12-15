@@ -35,7 +35,7 @@ import { type CreateTableProblem, createTableProblems } from './create-table';
  * session, le contrôle des branches…) font ou ne font pas.
  *
  * Ce n'est pas « aucune vue » : bd crée lui-même `ready_issues` et `blocked_issues` dans toutes ses bases, que l'app ne lit jamais. Ce qui compte, ce sont les noms que
- * l'app lit (`reader.ts`, `history.ts`) : `STORED_SQL_NAMES`. Un test (`stored-sql.test.ts`) refait chaque lecture de l'app et vérifie que chaque table qu'elle nomme est
+ * l'app lit (`reader.ts`, `history.ts`, `learning.ts`) : `STORED_SQL_NAMES`. Un test (`stored-sql.test.ts`) refait chaque lecture de l'app et vérifie que chaque table qu'elle nomme est
  * dans la liste.
  *
  * **Une règle pour les noms : jamais comparés en JavaScript.** Dolt lit un nom à sa façon, que JavaScript ne reproduit pas : `Issues` est `issues` ; une vue `issueſ`
@@ -47,7 +47,7 @@ import { type CreateTableProblem, createTableProblems } from './create-table';
  */
 export const STORED_SQL_TABLES = ['issues', 'dependencies', 'labels', 'comments', 'config'] as const;
 /** Les tables système que l'app lit : une vue du même nom les masque (mesuré : `create view dolt_log …` est admis, et `select … from dolt_log` lit la vue). */
-export const STORED_SQL_SYSTEM_TABLES = ['dolt_history_issues', 'dolt_history_dependencies', 'dolt_log', 'dolt_commit_ancestors'] as const;
+export const STORED_SQL_SYSTEM_TABLES = ['dolt_history_issues', 'dolt_history_dependencies', 'dolt_history_labels', 'dolt_log', 'dolt_commit_ancestors'] as const;
 export const STORED_SQL_NAMES = [...STORED_SQL_TABLES, ...STORED_SQL_SYSTEM_TABLES] as const;
 
 const inList = (names: readonly string[]) => names.map(sqlString).join(', ');

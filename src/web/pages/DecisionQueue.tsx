@@ -7,7 +7,7 @@ import { typeMeta } from '../design/issue-palette';
 import { useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
 import { useVisits } from '../issue/HistoryTrail';
-import { focusContainer, focusElement, focusIsAdrift } from '../lib/focus';
+import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { titleOf, watchContent, zoneOf } from '../lib/zoneFocus';
 import { MetricHelp } from '../metrics/MetricHelp';
 import { SpokenText } from '../metrics/SpokenText';
@@ -80,15 +80,6 @@ function rowLeftFrom(state: unknown): string | null {
 const opensHere = (event: MouseEvent<HTMLAnchorElement>) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 const rowKey = ({ project, ticket }: Pick<DecisionQueueItem, 'project' | 'ticket'>) => `${project}/${ticket.id}`;
-
-/** Lors d'un Retour, le navigateur peut encore rétablir le défilement après le changement de focus. Respecter un focus déplacé entre-temps. */
-function revealOnReturn(target: Element, block: ScrollLogicalPosition) {
-  const focused = document.activeElement;
-  target.scrollIntoView?.({ block });
-  requestAnimationFrame(() => {
-    if (document.activeElement === focused && target.isConnected) target.scrollIntoView?.({ block });
-  });
-}
 
 /** Le lien de la carte ou de la ligne rend le focus à la demande entière, même quand elle a changé de place. */
 function focusRequest(slot: HTMLElement | null, row: string) {

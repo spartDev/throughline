@@ -16,6 +16,8 @@ export interface IssueSummary {
   closedAt: Date | null;
   /** L'Outcome visé d'une Epic qui en a un : seule `readIssueBase` le lit (`TARGET_OUTCOMES_SQL`). */
   targetOutcome?: string;
+  /** L'Epic porte la clé d'apprentissage (ADR 0012). Le tableau n'en lit jamais le contenu. */
+  hasLearning?: true;
   /** Ce qu'attend une Barrière, et sa raison : seule `readIssueBase` le lit (`GATES_SQL`), pour les seules Barrières. */
   gate?: IssueGate;
 }
@@ -127,6 +129,9 @@ export const CLOSURE_LABELS_SQL = `select issue_id, label from labels ${AT_HEAD}
 
 /** La valeur de la clé `outcome` des métadonnées d'un ticket, où bd écrit l'Outcome visé d'une Epic (`bd update <epic> --set-metadata outcome=…`, ADR 0009). */
 const OUTCOME = "json_extract(metadata, '$.outcome')";
+export const LEARNING = "json_extract(metadata, '$.throughline_learning')";
+export const LEARNING_KIND = `case when ${LEARNING} is not null then json_type(${LEARNING}) end`;
+export const ISSUES_WITH_METADATA = `issues ${AT_HEAD} natural left join (select null as metadata) as absent`;
 
 /**
  * L'Outcome visé de chaque Epic qui en a un (ADR 0009), au dernier commit comme tout le reste : la clé `outcome` de la colonne JSON `metadata` de `issues`, quand c'est un texte JSON.
@@ -134,7 +139,7 @@ const OUTCOME = "json_extract(metadata, '$.outcome')";
  * base (voir `Row`). Une métadonnée qui est une chaîne JSON (`"{\"outcome\": …}"`) arrive donc, en lisant les fichiers, sous la même forme que le texte d'un objet derrière le
  * serveur, et l'app ne peut pas les distinguer. Dolt, lui, extrait la clé et en dit le type (`json_type`) dans le même moteur quel que soit le mode, et ne rend qu'un texte
  * (`json_unquote`) : mesuré avec Dolt 2.5.0, les mêmes lignes dans les deux modes pour un objet, une chaîne JSON, NULL, un tableau, un
- * nombre, des échappements, U+2028 et 300 000 caractères. Aucune ligne pour une Epic dont les métadonnées sont NULL ou ne sont pas un objet JSON, n'ont pas la clé, ou dont la
+ * nombre, des échappements, U+2028 et 300 000 caractères. En dehors des Epics portant un apprentissage (ADR 0012, dont seul le type de la clé est lu ici), aucune ligne pour une Epic dont les métadonnées sont NULL ou ne sont pas un objet JSON, n'ont pas la clé, ou dont la
  * valeur n'est pas un texte. Le texte rendu, vide ou fait de blancs, vaut absence (`toTargetOutcomes`). Une requête de plus dans le groupe du tableau (`readIssueBase`), pas un
  * processus de plus.
  *
@@ -143,8 +148,9 @@ const OUTCOME = "json_extract(metadata, '$.outcome')";
  * NULL) et que la jointure à gauche garde telle que `issues` la porte ; sans elle, il n'y a pas de colonne commune, et `metadata` est le NULL de cette ligne. La même requête lit
  * donc les deux schémas, sans erreur ni lecture de plus : sans la colonne, aucune Epic n'a d'Outcome visé (mesuré avec Dolt 2.5.0, dans les deux modes).
  */
-export const TARGET_OUTCOMES_SQL = `select id, json_unquote(${OUTCOME}) as outcome from issues ${AT_HEAD} natural left join (select null as metadata) as absent
-     where issue_type = 'epic' and json_type(${OUTCOME}) = 'STRING'`;
+export const TARGET_OUTCOMES_SQL = `select id, case when json_type(${OUTCOME}) = 'STRING' then json_unquote(${OUTCOME}) end as outcome,
+       ${LEARNING_KIND} as learning_kind from ${ISSUES_WITH_METADATA}
+     where issue_type = 'epic' and (json_type(${OUTCOME}) = 'STRING' or ${LEARNING} is not null)`;
 
 /** Les lignes de `TARGET_OUTCOMES_SQL` : l'Outcome visé de chaque Epic, par identifiant, sans les blancs qui l'entourent ; vide ou fait de blancs, il vaut absence (ADR 0009). */
 const toTargetOutcomes = (rows: Row[]): Map<string, string> =>
@@ -318,6 +324,7 @@ export async function readIssueBase(db: DoltDatabase): Promise<IssueBase> {
     GATES_SQL,
   ]);
   const outcomes = toTargetOutcomes(epics ?? []);
+  const withLearning = new Set((epics ?? []).filter((row) => row.learning_kind != null).map((row) => asText(row.id)));
   const gates = toGates(gateRows ?? []);
   return {
     summaries: (summaries ?? []).map((row) => {
@@ -327,6 +334,7 @@ export async function readIssueBase(db: DoltDatabase): Promise<IssueBase> {
       return {
         ...summary,
         ...(targetOutcome === undefined ? {} : { targetOutcome }),
+        ...(withLearning.has(summary.id) ? { hasLearning: true as const } : {}),
         ...(gate === undefined ? {} : { gate }),
       };
     }),

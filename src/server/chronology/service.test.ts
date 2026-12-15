@@ -44,6 +44,7 @@ function fakeProjects(overrides: Partial<ProjectService> = {}) {
     issue: async () => {
       throw new Error('inutile');
     },
+    learning: async () => null,
     board: async () => {
       throw new Error('inutile');
     },

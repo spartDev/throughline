@@ -8,6 +8,7 @@ import { fakeDolt, fakeDoltRoot } from '../testing/fake-dolt';
 import { tableReads } from '../testing/reads-at-head';
 import { createDoltClient, type DoltClient, type DoltDatabase, DoltQueryError, DoltTextError, type QueryOptions, type Row } from './client';
 import { readTicketHistories } from './history';
+import { learningHistorySql } from './learning';
 import { assertReadOnly } from './read-only';
 import { readHead, readIssueBase, readIssueParts, readIssuePrefix } from './reader';
 import {
@@ -227,10 +228,11 @@ describe('les tables que l’app lit', () => {
     await readIssuePrefix(db).catch(() => undefined);
     await readHead(db).catch(() => undefined);
     await readTicketHistories(db);
+    db.sqls.push(...learningHistorySql('a-1', ['a-2']));
 
     // Toutes les tables, celles de l'historique de Dolt comprises (`tablesRead` n'en rend pas).
     const read = new Set(db.sqls.flatMap((sql) => tableReads(sql).map(({ table }) => table)));
-    expect([...read].sort()).toEqual(['comments', 'config', 'dependencies', 'dolt_commit_ancestors', 'dolt_history_dependencies', 'dolt_history_issues', 'dolt_log', 'issues', 'labels']);
+    expect([...read].sort()).toEqual(['comments', 'config', 'dependencies', 'dolt_commit_ancestors', 'dolt_history_dependencies', 'dolt_history_issues', 'dolt_history_labels', 'dolt_log', 'issues', 'labels']);
     expect([...read].filter((table) => !(STORED_SQL_NAMES as readonly string[]).includes(table))).toEqual([]);
   });
 });

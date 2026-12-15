@@ -423,9 +423,22 @@ _English_: Decline
 _Avoid_: won't fix, rejet
 
 **Outcome visé**:
-Le résultat qu'une Epic doit produire, au-delà de ses Livraisons : « réduire le temps de chargement de la page d'accueil de 3 s à 1 s ». Il s'écrit avant qu'elle démarre, dans la clé `outcome` de ses métadonnées. Ses critères d'acceptation disent quand son travail est fini, son Outcome visé ce que ce travail doit changer. Throughline le montre sans dire s'il est atteint : cela se mesure hors de l'historique des Projets.
+Le résultat qu'une Epic doit produire, au-delà de ses Livraisons : « réduire le temps de chargement de la page d'accueil de 3 s à 1 s ». Il s'écrit avant qu'elle démarre, dans la clé `outcome` de ses métadonnées. Ses critères d'acceptation disent quand son travail est fini, son Outcome visé ce que ce travail doit changer. Son atteinte se mesure hors de l’historique des Projets. Un Épisode d’apprentissage peut rapporter ce qu’une personne a observé.
 _English_: Target outcome
 _Avoid_: objectif, output, critères d'acceptation
+
+**Épisode d’apprentissage**:
+Sur une Epic, une hypothèse et ce qu’on en apprend. Chaque observation peut étayer un Arbitrage. Le bilan humain sur l’Outcome visé est distinct du verdict sur l’hypothèse. Une question indique ce qui reste à vérifier (ADR 0012).
+_English_: Learning episode
+
+**Arbitrage**:
+Le choix déclaré du plan à la lumière d’une observation déterminante et, éventuellement, d’autres observations. On peut généraliser, ajuster, arrêter, approfondir ou maintenir le plan. La raison et le lien avec une action sont déclarés, même si l’historique du Projet atteste cette action.
+_English_: Plan decision
+_Avoid_: Décision (sortie du statut À valider)
+
+**Délai d’adaptation**:
+Durée écoulée entre la disponibilité de l’observation déterminante et le premier changement effectif du plan. Elle additionne le temps pour décider et le temps pour appliquer. Un changement déclaré se distingue d’un changement vérifié dans l’historique. Un plan maintenu n’a pas de Délai d’adaptation.
+_English_: Time to adapt
 
 ## Relationships
 
@@ -451,6 +464,7 @@ _Avoid_: objectif, output, critères d'acceptation
 - Les métriques ont un onglet Décisions (les **Décisions tenues**, les **Livraisons prouvées**, le **Coût d'attention**, l'**Acceptation au premier passage** selon l'**Intention écrite**, la part des **Epics** démarrées qui ont un **Outcome visé**, l'**Attente humaine** et la **Carte des Décisions**) dès qu'un **Projet** de la vue a les **Statuts de relais**, déclarés ou portés ; sinon, elles n'ont que le Flux
 - Un **Renoncement** n'est ni une **Livraison** ni un **Abandon** ; fermé depuis À valider, c'est un **Refus**
 - Un **Report** depuis À valider n'est pas une **Prise rendue**, donc pas du **Retravail**
+- Une **Epic** peut porter plusieurs **Épisodes d’apprentissage**. Le **Délai d’adaptation** se mesure par **Arbitrage**
 - Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint ; l'onglet Décisions compte, au **Dernier commit** et quelle que soit la période, la part des **Epics** démarrées (un **Enfant** au moins l'a été) qui en portent un
 - La **Porte humaine saturée** compare les tickets À valider de tous les **Projets** à la **Capacité de décision**
 - Le **Brief du matin** présente la **File de décisions** de tous les **Projets** et distingue les **Barrières** humaines des tickets À valider

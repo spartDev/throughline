@@ -80,3 +80,12 @@ export function watchRemoval(element: Element, fallback: () => void, ms = 2000):
   document.addEventListener('keydown', stop, true);
   document.addEventListener('pointerdown', stop, true);
 }
+
+/** Lors d'un Retour, le navigateur peut encore rétablir le défilement après le changement de focus. Respecter un focus déplacé entre-temps. */
+export function revealOnReturn(target: Element, block: ScrollLogicalPosition) {
+  const focused = document.activeElement;
+  target.scrollIntoView?.({ block });
+  requestAnimationFrame(() => {
+    if (document.activeElement === focused && target.isConnected) target.scrollIntoView?.({ block });
+  });
+}

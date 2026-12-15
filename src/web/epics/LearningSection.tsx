@@ -1,0 +1,236 @@
+import { useEffect, useRef } from 'react';
+import { Link, useLocation, useNavigationType } from 'react-router';
+import type { LearningEpisode, LearningStep } from '../../domain/learning';
+import type { Evidence } from '../../domain/learning-input';
+import { useLearning } from '../data/hooks';
+import { useFormat, useT } from '../i18n';
+import { useVisits } from '../issue/HistoryTrail';
+import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
+import { watchContent } from '../lib/zoneFocus';
+import { useRetryFocus } from '../lib/useRetryFocus';
+import { SectionTitle } from '../pages/Page';
+import { paths } from '../paths';
+import { ErrorNotice, Skeleton } from '../ui/states';
+import { Duration } from './Figure';
+
+/** Au-delà de 24 h, garder aussi les heures et minutes : 5 h pour décider puis 20 h pour appliquer font 25 h. */
+function Elapsed({ ms }: { ms: number }) {
+  const { formatCount } = useFormat();
+  const words = useT().epics.learning;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 24 * 60) return <Duration ms={ms} />;
+  const hours = formatCount(Math.floor(minutes / 60));
+  return (
+    <>
+      <span aria-hidden="true">{words.hours(hours)}</span>
+      <span className="sr-only">{words.hoursSpoken(hours)}</span>
+      {minutes % 60 ? <> <Duration ms={(minutes % 60) * 60_000} /></> : null}
+    </>
+  );
+}
+
+function Instant({ date }: { date: string | null | undefined }) {
+  const { formatInstant } = useFormat();
+  const words = useT().epics.learning;
+  return date ? <time dateTime={date}>{formatInstant(date)}</time> : <>{words.missing}</>;
+}
+
+function ObservationSource({ evidence }: { evidence: Evidence }) {
+  const words = useT().epics.learning;
+  const { sourceKind, reference, availableAt } = evidence;
+  const sources = new Map([
+    ['user_observation', words.userObservation], ['metric', words.metric],
+    ['test_result', words.testResult], ['interview', words.interview],
+  ]);
+  const source = sourceKind && (sources.get(sourceKind) ?? sourceKind);
+  return (
+    <p>
+      <strong>{words.available}</strong> · {words.declared} <Instant date={availableAt} /> · {source ?? words.missing} · {reference ?? words.missing}
+    </p>
+  );
+}
+
+/** Seule une référence confirmée par l'historique du Projet devient un lien. Les autres restent du texte. */
+function Action({ projectId, episodeId, change, label }: { projectId: string; episodeId: string; label: boolean; change: LearningStep['changes'][number] }) {
+  const words = useT().epics.learning;
+  const { kind, reference, effectiveAt, status } = change;
+  const target = `${episodeId}/${change.id}/${reference}`;
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-ink-2">
+      <span className="font-semibold text-ink">{kind ? words.change[kind] : words.missing}</span>
+      {status === 'verified' && reference ? (
+        <Link
+          className="inline-flex min-h-[44px] min-w-[44px] max-w-full scroll-mt-14 scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] items-center justify-center rounded-md px-1 font-mono font-medium text-accent underline underline-offset-2 hover:bg-hover md:scroll-mb-2"
+          to={paths.issue(projectId, reference)}
+          state={{ returnTarget: target }}
+          data-learning-link={target}
+        >
+          {reference}
+        </Link>
+      ) : <span>{reference ?? words.missing}</span>}
+      <Instant date={effectiveAt} />
+      {label ? <span>{words.state[status]}</span> : null}
+    </p>
+  );
+}
+
+function Step({ step, evidence, episode, projectId }: { step: LearningStep; evidence: Evidence; episode: LearningEpisode; projectId: string }) {
+  const words = useT().epics.learning;
+  const { arbitration, state, changes } = step;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 p-3 sm:px-4">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs font-medium text-ink-2">
+        <span className="rounded-md bg-accent-soft px-2 py-1 font-semibold text-accent">{words.state[state]}</span>
+        {'ageMs' in step ? <span>{words.waiting} <Elapsed ms={step.ageMs} /></span> : null}
+        {'adaptationMs' in step ? (
+          <span>{words.elapsed} <strong className="tnum ml-1 text-base text-ink"><Elapsed ms={step.adaptationMs} /></strong></span>
+        ) : null}
+      </div>
+      <h3 className="whitespace-pre-line text-base font-bold leading-snug">{evidence.observation ?? words.evidence.missing}</h3>
+      <p className="text-ink-2">
+        <strong className="font-semibold text-ink">{words.evidence[evidence.verdict ?? 'pending']}</strong> · {episode.hypothesis ?? words.missing}
+      </p>
+      {arbitration ? (
+        <>
+          <p><strong>{words.choice[arbitration.choice]}</strong> · {arbitration.reason ?? words.reasonMissing}</p>
+          {arbitration.planBefore || arbitration.planAfter ? (
+            <dl className="grid gap-2 rounded-lg bg-well px-3 py-2 sm:grid-cols-2 sm:gap-4">
+              <div className="min-w-0">
+                <dt className="text-xs text-ink-2">{words.before}</dt>
+                <dd>{arbitration.planBefore ?? words.missing}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs text-ink-2">{state === 'maintained' ? words.state.maintained : words.after}</dt>
+                <dd className="font-semibold">{arbitration.planAfter ?? words.missing}</dd>
+              </div>
+            </dl>
+          ) : null}
+        </>
+      ) : null}
+      {changes.map((change) => <Action key={change.id} change={change} projectId={projectId} episodeId={episode.id} label={changes.length > 1 || state !== change.status} />)}
+      {'decisionMs' in step ? (
+        <p className="tnum text-xs text-ink-2">
+          <Elapsed ms={step.decisionMs} /> {words.deciding}
+          {'applicationMs' in step ? <> + <Elapsed ms={step.applicationMs} /> {words.applying}</> : null}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Effect({ check, initial }: { check: LearningEpisode['followUp']; initial?: string }) {
+  const { followUp: words, initial: initialLabel } = useT().epics.learning;
+  if (!check) return <p className="px-3 py-2 text-ink-2 sm:px-4">{words.unknown}</p>;
+  const observed = check.state === 'observed';
+  return (
+    <div className="flex flex-col gap-1 px-3 py-3 sm:px-4">
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <strong>{observed ? words[check.verdict] : words.pending}</strong>
+        <span className="text-ink-2">{check.question}</span>
+      </p>
+      {initial ? <p className="text-xs text-ink-2">{initialLabel} · <span>{initial}</span></p> : null}
+      {observed ? (
+        <>
+          <p>{check.observation}</p>
+          <p className="text-xs text-ink-2">{words.reported} · <Instant date={check.observedAt} /> · {check.reference}</p>
+        </>
+      ) : check.state === 'invalid' ? <p className="text-ink-2">{words.invalid}</p> : null}
+    </div>
+  );
+}
+
+function Sources({ episode, recorded }: { episode: LearningEpisode; recorded?: string }) {
+  const { formatCount } = useFormat();
+  const words = useT().epics.learning;
+  const { steps, targetAtStart, decisionRule, experiment, evidence } = episode;
+  const days = experiment?.observeAfterDays;
+  return (
+    <details className="min-w-0 px-3 text-xs text-ink-2 sm:px-4">
+      <summary className="min-h-10 w-full cursor-pointer py-2.5 font-medium text-accent hover:underline">{words.details}</summary>
+      <div className="flex flex-col gap-1 pb-3">
+        {targetAtStart && !episode.followUp ? <p><strong>{words.initial}</strong> · {targetAtStart}</p> : null}
+        {decisionRule ? <p><strong>{words.rule}</strong> · {decisionRule}</p> : null}
+        {experiment?.description ? <p><strong>{words.experiment}</strong> · {experiment.description}</p> : null}
+        {experiment?.startedAt !== undefined ? <p>{words.started} · <Instant date={experiment.startedAt} /></p> : null}
+        {experiment?.observationAnchorAt !== undefined ? <p>{words.anchor} · <Instant date={experiment.observationAnchorAt} /></p> : null}
+        {days !== undefined ? <p>{words.observeAfter(days, formatCount(days))}</p> : null}
+        {steps.map(({ evidenceId, arbitration }) => (
+          <div key={evidenceId} className="flex flex-col gap-1">
+            <ObservationSource evidence={evidence.find((item) => item.id === evidenceId)!} />
+            {evidence.filter((item) => item.id !== evidenceId && arbitration?.evidenceIds.includes(item.id)).map((item) => (
+              <div key={item.id} className="border-l-2 border-line-strong pl-2">
+                <p>{words.context} · {item.observation ?? words.missing}</p>
+                <ObservationSource evidence={item} />
+              </div>
+            ))}
+            {arbitration ? <p><strong>{words.decided}</strong> · {words.choice[arbitration.choice]} · {words.declared} <Instant date={arbitration.decidedAt} /></p> : null}
+          </div>
+        ))}
+        {steps.some((step) => step.changes.some((change) => change.status === 'verified')) ? <p>{words.attribution}</p> : null}
+        {recorded ? <p>{words.recorded} · <Instant date={recorded} /></p> : null}
+      </div>
+    </details>
+  );
+}
+
+/** Comme au retour vers la File de décisions, le Panneau a rendu le focus au contenu principal. Un autre focus reste intact. */
+function useReturnToChange(loading: boolean) {
+  const section = useRef<HTMLElement>(null);
+  const served = useRef<string | null>(null);
+  const { key } = useLocation();
+  const target = useVisits()?.get(key)?.returnTarget;
+  const navigation = useNavigationType();
+  useEffect(() => {
+    const area = section.current;
+    if (!area || loading) return;
+    const stop = watchContent(area, () => focusContainer(area.querySelector('h2')));
+    if (served.current !== key && navigation === 'POP' && target) {
+      served.current = key;
+      if (focusIsAdrift() || document.activeElement === document.querySelector('main')) {
+        const link = area.querySelector(`[data-learning-link="${CSS.escape(target)}"]`);
+        if (link && focusElement(link)) revealOnReturn(link, 'center');
+        else focusContainer(area.querySelector('h2'));
+      }
+    }
+    return stop;
+  }, [key, loading, navigation, target]);
+  return section;
+}
+
+/** Une Epic sans clé ne monte pas la section. Les requêtes du tableau et de ses Enfants ne dépendent jamais de cette lecture. */
+export function LearningSection({ projectId, epicId }: { projectId: string; epicId: string }) {
+  const words = useT().epics.learning;
+  const query = useLearning(projectId, epicId);
+  const retry = useRetryFocus(query);
+  const section = useReturnToChange(query.isPending);
+  const data = query.data;
+  if (data === null || (data && !data.invalid && data.episodes.length === 0)) return null;
+  return (
+    <section ref={section} aria-labelledby="epic-learning" data-focus-zone="" className="flex min-w-0 flex-col gap-3 wrap-anywhere">
+      <SectionTitle id="epic-learning">{words.title}</SectionTitle>
+      {data ? (
+        <>
+          {data.invalid ? <p className="text-ink-2">{words.invalid}</p> : null}
+          {data.episodes.map((episode, index) => (
+            <article key={episode.id} className="min-w-0 divide-y divide-line rounded-xl border border-line bg-panel shadow-panel">
+              {episode.steps.length ? episode.steps.map((step) => (
+                <Step key={step.evidenceId} step={step} episode={episode} evidence={episode.evidence.find((item) => item.id === step.evidenceId)!} projectId={projectId} />
+              )) : (
+                <div className="p-3 sm:px-4">
+                  <h3 className="font-semibold">{words.noEvidence}</h3>
+                  {episode.hypothesis ? <p>{words.evidence.hypothesis} · {episode.hypothesis}</p> : null}
+                </div>
+              )}
+              <Effect check={episode.followUp} initial={episode.targetAtStart} />
+              <Sources episode={episode} recorded={index === 0 ? data.firstRecordedAt : undefined} />
+            </article>
+          ))}
+        </>
+      ) : query.isError ? (
+        <ErrorNotice error={query.error} title={words.error} onRetry={retry} />
+      ) : (
+        <div role="status" aria-busy="true" aria-label={words.loading}><Skeleton className="h-24 w-full" /></div>
+      )}
+    </section>
+  );
+}

@@ -7,6 +7,8 @@ interface Visit {
   pathname: string;
   /** La clé de l'entrée d'avant ; nulle quand on l'ignore (adresse collée, page rechargée : rien de l'application ne la précède). */
   before: string | null;
+  /** Lien à retrouver au retour sur cette entrée. Un autre départ de la même page oublie le précédent. */
+  returnTarget?: string;
 }
 
 /** Les entrées d'historique vues par l'application, par clé de lieu (`location.key`, propre à chaque entrée). */
@@ -28,13 +30,17 @@ const MAX_VISITS = 500;
  * c'est idempotent (un rendu répété, en `StrictMode`, ne change rien).
  */
 export function HistoryTrail({ children }: { children: ReactNode }) {
-  const { key, pathname } = useLocation();
+  const { key, pathname, state } = useLocation();
   const type = useNavigationType();
   const [visits] = useState(() => new Map<string, Visit>());
   const last = useRef<string | null>(null);
 
   if (!visits.has(key)) {
     const before = last.current === null ? null : type === 'PUSH' ? last.current : type === 'REPLACE' ? (visits.get(last.current)?.before ?? null) : null;
+    // Un lien vers un panneau peut préciser sa place (la trace d'une Epic). L'identifiant du ticket ne suffit pas :
+    // on peut ouvrir le même ticket depuis une autre ligne. La place n'est conservée que pour cette entrée de cet onglet.
+    const origin = type === 'PUSH' && before !== null ? visits.get(before) : undefined;
+    if (origin) origin.returnTarget = typeof state?.returnTarget === 'string' ? state.returnTarget : undefined;
     visits.set(key, { pathname, before });
     if (visits.size > MAX_VISITS) visits.delete(visits.keys().next().value as string);
   }

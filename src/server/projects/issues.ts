@@ -64,6 +64,7 @@ export function buildIssues(summaries: IssueSummary[], dependencies: DependencyR
       ...(closure?.kind === 'abandoned' ? { abandon: { cause: closure.cause, of: closure.of } } : {}),
       ...(closure?.kind === 'declined' ? { declined: true as const } : {}),
       ...(s.type === 'epic' && s.targetOutcome !== undefined ? { targetOutcome: s.targetOutcome } : {}),
+      ...(s.type === 'epic' && s.hasLearning ? { hasLearning: true as const } : {}),
       ...(isGate(s) && s.gate !== undefined ? { gate: s.gate } : {}),
     };
   });
