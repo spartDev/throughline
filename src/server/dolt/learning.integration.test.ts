@@ -4,10 +4,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { IssuesResponse, LearningResponse } from '../../shared/api';
 import { yieldToEventLoop } from '../../testing/event-loop';
 import { buildServer } from '../server';
-import { createDatabase, hasBinary, isolatedDoltEnv } from '../testing/dolt-fixture';
+import { createDatabase, day, hasBinary, isolatedDoltEnv } from '../testing/dolt-fixture';
 import { startSqlServer } from '../testing/dolt-server';
 import { scratchDir } from '../testing/scratch';
 import { sqlString } from './client';
+import { readLearning } from './learning';
+import { createCheckedDoltClient } from './stored-sql';
 
 const effectiveAt = '2026-10-02T10:00:00Z';
 const proof = { id: 'p', observation: 'Des « A »\nà relire', sourceKind: 'user_observation', reference: 'fiche 19', availableAt: '2026-10-01T09:00:00Z' };
@@ -16,6 +18,8 @@ function episode(id: string, reference: string, kind = 'delivered_ticket', date 
   const change = { id: 'c', kind, basis: 'history', effectiveAt: date, reference, arbitrationId: 'd' };
   return { id, evidence: [proof], arbitrations: [decision], changes: [change], champInconnu: 'secret' };
 }
+const followUp = { question: 'Moins de coquilles ?', observedAt: day(5), observation: 'Aucune erreur.', reference: 'fiche 20', verdict: 'achieved' };
+const delivery = { id: 'saisie', arbitrationId: 'd', kind: 'delivered_ticket', basis: 'history', reference: 'f-1', effectiveAt };
 const learning = {
   version: 1,
   episodes: [
@@ -23,6 +27,11 @@ const learning = {
     episode('doublon', 'f-4'), episode('remplacé', 'f-5'), episode('rouvert', 'f-6'), episode('supprimé', 'f-7'),
     episode('barrière', 'f-8'), episode('introuvable', 'x-1'), episode('autreDate', 'f-1', 'delivered_ticket', '2026-10-02T10:00:00.001Z'),
     episode('néFermé', 'f-9'), episode('autreCause', 'f-1', 'declined_ticket'),
+    { ...episode('bilan', 'f-13'), followUp: { ...followUp, observedAt: '2026-10-02T18:00:00Z' } },
+    { ...episode('ordre', 'f-13'), changes: [
+      { ...delivery, id: 'impression', reference: 'f-13', effectiveAt: day(3) }, { ...delivery, effectiveAt: day(4) },
+    ] },
+    { ...episode('ensemble', 'f-1'), changes: [delivery, { ...delivery, id: 'papier', reference: 'f-2', kind: 'declined_ticket' }], followUp },
   ],
 };
 const metadata = (value: unknown) => sqlString(JSON.stringify({ throughline_learning: value, autre: 'secret', outcome: '  Réduire le délai  ' }));
@@ -47,6 +56,7 @@ async function build(root: string, env: NodeJS.ProcessEnv) {
     insert into config values ('issue_prefix', 'f');
     insert into issues (id, title, issue_type, created_at, updated_at) values
       ${Array.from({ length: 13 }, (_, i) => `('f-${i}', 'Fiche ${i}', '${i === 8 ? 'gate' : i === 0 || i >= 10 ? 'epic' : 'task'}', '2026-10-01 09:00:00', '2026-10-01 09:00:00')`).join(', ')};
+    insert into issues (id, title, created_at, updated_at) values ('f-13','Imprimer','2026-10-01 09:00:00','2026-10-01 09:00:00');
     update issues set status = 'closed' where id = 'f-9';`);
   base.commit(1, 'création');
   await yieldToEventLoop();
@@ -58,6 +68,7 @@ async function build(root: string, env: NodeJS.ProcessEnv) {
   await yieldToEventLoop();
   base.sql(`
     update issues set status = 'open' where id = 'f-6';
+    update issues set status = 'closed' where id = 'f-13';
     delete from issues where id = 'f-7';
     insert into labels values ('f-3', 'declined');`);
   base.commit(3, 'label tardif et réouverture');
@@ -111,17 +122,87 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     expect(JSON.stringify(direct.board)).not.toContain('fiche 19');
   });
 
-  it('ne confirme que les deux vraies Transitions sur le bon ticket, à la bonne date et avec le label dès la clôture', () => {
-    expect(direct.record?.episodes.map((row) => row.steps[0]?.state)).toEqual(['verified', 'verified', ...Array(10).fill('unverified')]);
+  it('ne confirme que les vraies Transitions sur le bon ticket, à la bonne date et avec le label dès la clôture', () => {
+    expect(direct.record?.episodes.map((row) => row.steps[0]?.state)).toEqual([
+      'verified', 'verified', ...Array(10).fill('unverified'), 'unverified', 'uncertain', 'uncertain',
+    ]);
     expect(direct.record?.episodes[1]?.steps[0]).toMatchObject({ adaptationMs: 25 * 3_600_000 });
     expect(direct.record?.episodes[0]?.evidence[0]?.observation).toBe(proof.observation);
     expect(direct.record?.firstRecordedAt).toBe('2026-10-04T10:00:00.000Z');
+  });
+
+  it('confronte les dates du bilan et du premier changement à toutes les clôtures de la lignée', () => {
+    const byId = new Map(direct.record?.episodes.map((item) => [item.id, item]));
+    // Livraison déclarée le 2 au matin, relevé le 2 au soir, livraison réelle le 3.
+    expect(byId.get('bilan')?.followUp).toEqual({ state: 'invalid', question: followUp.question });
+    // La Livraison dite du 4 a eu lieu le 2, avant celle du 3.
+    const step = byId.get('ordre')?.steps[0];
+    expect(step?.changes.map((change) => change.status)).toEqual(['verified', 'unverified']);
+    expect(step).not.toHaveProperty('adaptationMs');
+    expect(byId.get('ensemble')?.followUp).toMatchObject({ state: 'observed', verdict: 'achieved' });
   });
 
   it('distingue une chaîne JSON et une version inconnue d’une absence', () => {
     expect(direct.string).toEqual({ episodes: [], invalid: true });
     expect(direct.unknown).toEqual(direct.string);
     expect(direct.absent).toBeNull();
+  });
+
+  it('ne confond pas une cause de clôture illisible après migration avec une Livraison', async () => {
+    const path = scratchDir('bdesk-learning-migration-');
+    const base = createDatabase(env, path);
+    const db = createCheckedDoltClient().open(path);
+    const read = () => readLearning(db, 'e', Date.parse(day(8)));
+    base.sql(`
+      create table issues (id varchar(255) primary key, status varchar(32), issue_type varchar(32));
+      create table comments (id int primary key);
+      create table config (k varchar(255) primary key);
+      create table labels (issue_id varchar(255), label varchar(64), primary key(issue_id, label));
+      create table dependencies (issue_id varchar(255), depends_on_id varchar(255), type varchar(32), primary key(issue_id, depends_on_id));
+      insert into issues values ('e','open','epic'), ('a','open','task'), ('b','open','task'), ('c','open','task'), ('d','open','task');`);
+    base.commit(1, 'création');
+    await yieldToEventLoop();
+    base.sql(`
+      update issues set status = 'closed' where id in ('a','b','c');
+      insert into labels values ('a','declined');
+      insert into dependencies values ('b','c','duplicates');`);
+    base.commit(2, 'Renoncement, Abandon et Livraison');
+    await yieldToEventLoop();
+    const episodes = [episode('a', 'a'), episode('b', 'b'), episode('c', 'c'), episode('d', 'd', 'delivered_ticket', day(3))];
+    base.sql(`
+      alter table issues add column metadata json;
+      alter table labels modify column label varchar(255);
+      alter table dependencies modify column type varchar(64);
+      delete from labels;
+      delete from dependencies;
+      update issues set status = 'closed' where id = 'd';
+      update issues set metadata = ${metadata({ version: 1, episodes })} where id = 'e';`);
+    base.commit(3, 'anciennes causes illisibles');
+    const known = await read();
+    expect(known?.episodes.map((item) => item.steps[0]?.state)).toEqual(['unverified', 'unverified', 'verified', 'verified']);
+    base.sql(`
+      alter table labels modify column issue_id varchar(256);
+      alter table dependencies modify column issue_id varchar(256);`);
+    base.commit(4, 'anciens identifiants illisibles');
+    const unknown = await read();
+    expect(unknown?.episodes.map((item) => item.steps[0]?.state)).toEqual(['unverified', 'unverified', 'unverified', 'verified']);
+    expect(unknown?.firstRecordedAt).toBe('2026-10-03T10:00:00.000Z');
+  });
+
+  it('réserve la lecture au type exact epic, même si la base ignore la casse et les accents', async () => {
+    const path = scratchDir('bdesk-learning-type-');
+    const base = createDatabase(env, path);
+    base.sql(`
+      create table issues (id varchar(255) primary key, issue_type varchar(32) collate utf8mb4_0900_ai_ci, metadata json);
+      create table comments (id int primary key);
+      create table config (k varchar(255) primary key);
+      create table labels (issue_id varchar(255), label varchar(64), primary key(issue_id, label));
+      create table dependencies (issue_id varchar(255), depends_on_id varchar(255), type varchar(32), primary key(issue_id, depends_on_id));
+      insert into issues values ('a','EPIC', null), ('b','épic', null), ('c','epic', null);`);
+    base.commit(1, 'types voisins');
+    const db = createCheckedDoltClient().open(path);
+    for (const id of ['a', 'b']) expect(await readLearning(db, id)).toBeUndefined();
+    expect(await readLearning(db, 'c')).toBeNull();
   });
 
   it('donne les mêmes lectures dans les fichiers et derrière un serveur', async () => {

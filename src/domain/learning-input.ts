@@ -112,7 +112,14 @@ function episodeOf(value: unknown) {
     if (!evidenceIds.includes(decisiveEvidenceId) || new Set(evidenceIds).size !== evidenceIds.length
       || evidenceIds.some((key) => !proofs.has(key))) throw new InvalidEpisode();
   }
-  if (changes.some(({ arbitrationId }) => !decisions.has(arbitrationId))) throw new InvalidEpisode();
+  // La lignée atteste une seule dernière clôture par ticket. Deux identifiants de changement ne la dédoublent pas.
+  const tickets = new Set<string>();
+  for (const { arbitrationId, basis, reference } of changes) {
+    if (!decisions.has(arbitrationId)) throw new InvalidEpisode();
+    if (basis !== 'history' || !reference) continue;
+    if (tickets.has(reference)) throw new InvalidEpisode();
+    tickets.add(reference);
+  }
   return {
     id: id(row.id), targetAtStart: text(row.targetAtStart), hypothesis: text(row.hypothesis), decisionRule: text(row.decisionRule),
     experiment: row.experiment === undefined ? undefined : experiment(fields(row.experiment)),

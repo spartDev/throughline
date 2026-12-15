@@ -8,7 +8,7 @@ import { COMMITS_SQL, LINEAGE } from './history';
 import { asText, ISSUES_WITH_METADATA, LEARNING, LEARNING_KIND } from './reader';
 
 const episodeSql = (id: string) => `
-  select id, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
+  select id, issue_type, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
          case when json_type(${LEARNING}) = 'OBJECT' then ${LEARNING} end as learning
     from ${ISSUES_WITH_METADATA} where issue_type = 'epic' and id = ${sqlString(id)}`;
 
@@ -27,13 +27,14 @@ export function learningHistorySql(epicId: string, references: string[]): string
        from dolt_history_issues h join lineage ln on ln.commit_hash = h.commit_hash
       where h.id in (${[epic, ...references.map(sqlString)].join(', ')}) order by ln.seq`,
   ];
+  // Une migration peut rendre une colonne de l'ancien schéma NULL dans dolt_history_*. Garder ces lignes pour repérer les trous.
   if (tickets) sqls.push(
     `${LINEAGE}
      select h.issue_id, h.label, ln.seq from dolt_history_labels h join lineage ln on ln.commit_hash = h.commit_hash
-      where h.issue_id in (${tickets}) and h.label = ${sqlString(DECLINED_LABEL)}`,
+      where (h.issue_id in (${tickets}) or h.issue_id is null) and (h.label = ${sqlString(DECLINED_LABEL)} or h.label is null)`,
     `${LINEAGE}
      select h.issue_id, h.type, ln.seq from dolt_history_dependencies h join lineage ln on ln.commit_hash = h.commit_hash
-      where h.issue_id in (${tickets}) and h.type in (${ABANDON_LINK_TYPES.map(sqlString).join(', ')})`,
+      where (h.issue_id in (${tickets}) or h.issue_id is null) and (h.type in (${ABANDON_LINK_TYPES.map(sqlString).join(', ')}) or h.type is null)`,
   );
   return sqls;
 }
@@ -44,13 +45,14 @@ interface Snapshot {
   hasLearning: boolean;
   declined: boolean;
   dropped: boolean;
+  unknownCause?: boolean;
 }
 
 /**
  * Plus exigeant que la règle au Dernier commit (ADR 0008) : la même cause doit être attestée depuis la clôture.
  * Un label arrivé après coup suffit au tableau, mais ne date pas un Renoncement. Au moindre trou, on ne peut rien attester.
  */
-function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[]): TicketTrace | undefined {
+function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[], unknownIds: ReadonlySet<number>): TicketTrace | undefined {
   const head = rows[0];
   if (!head || head.status !== 'closed') return;
   for (const [index, row] of rows.entries()) {
@@ -60,7 +62,7 @@ function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[]): 
       if (at) return { id, kind: head.declined ? 'declined_ticket' : 'delivered_ticket', at: at.getTime() };
       return;
     }
-    if (!row.type || !isMeasured(row) || row.dropped || row.declined !== head.declined) return;
+    if (unknownIds.has(index) || row.unknownCause || !row.type || !isMeasured(row) || row.dropped || row.declined !== head.declined) return;
   }
 }
 
@@ -80,13 +82,25 @@ function checkHistory(epicId: string, head: string, [log = [], records = [], lab
     rows[seq] = { status: asText(row.status), type: asText(row.issue_type), hasLearning: row.learning_kind != null, declined: false, dropped: false };
     byId.set(id, rows);
   }
+  // Sans identifiant, chaque ticket fermé à ce commit est concerné. Les clôtures ultérieures restent vérifiables.
+  const unknownIds = new Set<number>();
+  function mark(row: Row, cause: 'declined' | 'dropped' | 'unknownCause') {
+    const seq = parseDoltInteger(row.seq, 'seq');
+    if (seq === undefined) return;
+    if (row.issue_id == null) {
+      unknownIds.add(seq);
+      return;
+    }
+    const snapshot = byId.get(asText(row.issue_id))?.[seq];
+    if (snapshot) snapshot[cause] = true;
+  }
   for (const row of labels) {
-    const snapshot = byId.get(asText(row.issue_id))?.[parseDoltInteger(row.seq, 'seq') ?? -1];
-    if (snapshot && row.label === DECLINED_LABEL) snapshot.declined = true;
+    if (row.label == null) mark(row, 'unknownCause');
+    else if (row.label === DECLINED_LABEL) mark(row, 'declined');
   }
   for (const row of links) {
-    const snapshot = byId.get(asText(row.issue_id))?.[parseDoltInteger(row.seq, 'seq') ?? -1];
-    if (snapshot && ABANDON_LINK_TYPES.includes(asText(row.type))) snapshot.dropped = true;
+    if (row.type == null) mark(row, 'unknownCause');
+    else if (ABANDON_LINK_TYPES.includes(asText(row.type))) mark(row, 'dropped');
   }
   let firstRecordedAt: string | undefined;
   for (const [index, row] of (byId.get(epicId) ?? []).entries()) {
@@ -94,7 +108,7 @@ function checkHistory(epicId: string, head: string, [log = [], records = [], lab
     if (row.hasLearning) firstRecordedAt = dates[index]?.toISOString();
   }
   for (const [id, rows] of byId) {
-    const trace = transition(id, rows, dates);
+    const trace = transition(id, rows, dates, unknownIds);
     if (trace) traces.push(trace);
   }
   return { traces, firstRecordedAt };
@@ -103,7 +117,8 @@ function checkHistory(epicId: string, head: string, [log = [], records = [], lab
 /** undefined pour une Epic inconnue, null en l'absence de la clé. Une histoire indisponible n'efface pas les déclarations. */
 export async function readLearning(db: DoltDatabase, id: string, now = Date.now()): Promise<Learning | null | undefined> {
   const [row] = await db.query(episodeSql(id));
-  if (row?.id !== id) return undefined;
+  // La collation du Projet peut ignorer la casse ou les accents.
+  if (row?.id !== id || row.issue_type !== 'epic') return undefined;
   if (row.learning_kind == null) return null;
   // Dolt seul tranche le type. Dans les fichiers, l'objet arrive déjà décodé, derrière un serveur sous forme de texte.
   // json_unquote sur un objet déferait aussi les échappements de ses textes, notamment les sauts de ligne.

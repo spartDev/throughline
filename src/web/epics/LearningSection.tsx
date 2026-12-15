@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigationType } from 'react-router';
 import type { LearningEpisode, LearningStep } from '../../domain/learning';
 import type { Evidence } from '../../domain/learning-input';
@@ -6,7 +6,7 @@ import { useLearning } from '../data/hooks';
 import { useFormat, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
-import { watchContent } from '../lib/zoneFocus';
+import { keepFocusInContent } from '../lib/zoneFocus';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
 import { paths } from '../paths';
@@ -51,12 +51,15 @@ function ObservationSource({ evidence }: { evidence: Evidence }) {
 }
 
 /** Seule une référence confirmée par l'historique du Projet devient un lien. Les autres restent du texte. */
-function Action({ projectId, episodeId, change, label }: { projectId: string; episodeId: string; label: boolean; change: LearningStep['changes'][number] }) {
+function Action({ projectId, episodeId, change, step }: { projectId: string; episodeId: string; step: LearningStep; change: LearningStep['changes'][number] }) {
   const words = useT().epics.learning;
   const { kind, reference, effectiveAt, status } = change;
   const target = `${episodeId}/${change.id}/${reference}`;
+  const several = step.changes.length > 1;
+  const first = several && 'changeId' in step && step.changeId === change.id;
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-ink-2">
+      {first ? <strong className="text-ink">{words.firstChange}</strong> : null}
       <span className="font-semibold text-ink">{kind ? words.change[kind] : words.missing}</span>
       {status === 'verified' && reference ? (
         <Link
@@ -69,7 +72,7 @@ function Action({ projectId, episodeId, change, label }: { projectId: string; ep
         </Link>
       ) : <span>{reference ?? words.missing}</span>}
       <Instant date={effectiveAt} />
-      {label ? <span>{words.state[status]}</span> : null}
+      {several || step.state !== status ? <span>{words.state[status]}</span> : null}
     </p>
   );
 }
@@ -107,7 +110,7 @@ function Step({ step, evidence, episode, projectId }: { step: LearningStep; evid
           ) : null}
         </>
       ) : null}
-      {changes.map((change) => <Action key={change.id} change={change} projectId={projectId} episodeId={episode.id} label={changes.length > 1 || state !== change.status} />)}
+      {changes.map((change) => <Action key={change.id} change={change} projectId={projectId} episodeId={episode.id} step={step} />)}
       {'decisionMs' in step ? (
         <p className="tnum text-xs text-ink-2">
           <Elapsed ms={step.decisionMs} /> {words.deciding}
@@ -160,6 +163,7 @@ function Sources({ episode, recorded }: { episode: LearningEpisode; recorded?: s
             {evidence.filter((item) => item.id !== evidenceId && arbitration?.evidenceIds.includes(item.id)).map((item) => (
               <div key={item.id} className="border-l-2 border-line-strong pl-2">
                 <p>{words.context} · {item.observation ?? words.missing}</p>
+                <p>{words.evidence[item.verdict ?? 'pending']}</p>
                 <ObservationSource evidence={item} />
               </div>
             ))}
@@ -173,6 +177,11 @@ function Sources({ episode, recorded }: { episode: LearningEpisode; recorded?: s
   );
 }
 
+/** Si la trace disparaît, rester dans la section. Si la section entière disparaît, continuer à l'Avancement. */
+const keepLearningFocus = keepFocusInContent((area, gone) =>
+  focusContainer(gone ? area.querySelector('h2') : document.getElementById('epic-progress')),
+);
+
 /** Comme au retour vers la File de décisions, le Panneau a rendu le focus au contenu principal. Un autre focus reste intact. */
 function useReturnToChange(loading: boolean) {
   const section = useRef<HTMLElement>(null);
@@ -183,7 +192,6 @@ function useReturnToChange(loading: boolean) {
   useEffect(() => {
     const area = section.current;
     if (!area || loading) return;
-    const stop = watchContent(area, () => focusContainer(area.querySelector('h2')));
     if (served.current !== key && navigation === 'POP' && target) {
       served.current = key;
       if (focusIsAdrift() || document.activeElement === document.querySelector('main')) {
@@ -192,9 +200,16 @@ function useReturnToChange(loading: boolean) {
         else focusContainer(area.querySelector('h2'));
       }
     }
-    return stop;
   }, [key, loading, navigation, target]);
-  return section;
+  // La section peut apparaître bien après la première lecture, si celle-ci était vide.
+  return useCallback((node: HTMLElement | null) => {
+    section.current = node;
+    const stop = keepLearningFocus(node);
+    return () => {
+      section.current = null;
+      stop?.();
+    };
+  }, []);
 }
 
 /** Une Epic sans clé ne monte pas la section. Les requêtes du tableau et de ses Enfants ne dépendent jamais de cette lecture. */

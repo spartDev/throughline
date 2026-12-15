@@ -4,6 +4,7 @@ import { analyzeLearning } from '../../domain/learning';
 import { parseLearning } from '../../domain/learning-input';
 import { queryKeys } from '../data/hooks';
 import { LANGUAGE_STORAGE_KEY } from '../i18n/language';
+import { refreshProject } from '../live/refresh';
 import { shownText, spokenText } from '../metrics/testing';
 import { withAsyncTimeout } from '../test/asyncTimeout';
 import { classesOf, declared, lengthOf, ownRules, rulesFor } from '../test/compiledCss';
@@ -29,11 +30,21 @@ const url = '/api/projects/bdesk/issues/bdesk-10/learning';
 
 function open(data: unknown[] = [episode], enabled = true) {
   const child = issue({ id: 'bdesk-11', title: 'Relire les fiches', parentId: epic.id });
-  const fetch = stubApi({ projects: projectsResponse, issues: { bdesk: [enabled ? epic : { ...epic, hasLearning: undefined }, child] } });
+  const issues = [enabled ? epic : { ...epic, hasLearning: undefined }, child];
+  const fetch = stubApi({ projects: projectsResponse, issues: { bdesk: issues } });
   const base = fetch.getMockImplementation()!;
-  const learning = analyzeLearning(parseLearning({ version: 1, episodes: data }), now, [{ id: 'bdesk-11', kind: 'declined_ticket', at: Date.parse(change.effectiveAt) }]);
-  fetch.mockImplementation(async (input) => String(input) === url ? new Response(JSON.stringify({ learning })) : base(input));
-  return { ...renderApp('/p/bdesk/epics?epic=bdesk-10', { languageSwitch: true }), calls: () => fetch.mock.calls.filter(([path]) => path === url).length };
+  fetch.mockImplementation(async (input) => {
+    if (String(input) !== url) return base(input);
+    const learning = analyzeLearning(parseLearning({ version: 1, episodes: data }), now, [{ id: 'bdesk-11', kind: 'declined_ticket', at: Date.parse(change.effectiveAt) }]);
+    return new Response(JSON.stringify({ learning }));
+  });
+  const app = renderApp('/p/bdesk/epics?epic=bdesk-10', { languageSwitch: true });
+  const update = async (next: unknown[] | undefined) => {
+    issues[0] = next ? epic : { ...epic, hasLearning: undefined };
+    data = next ?? [];
+    await act(() => refreshProject(app.queryClient, 'bdesk'));
+  };
+  return { ...app, update, calls: () => fetch.mock.calls.filter(([path]) => path === url).length };
 }
 
 describe('la page Epic, entre Outcome visé et Avancement', () => {
@@ -93,6 +104,57 @@ describe('la page Epic, entre Outcome visé et Avancement', () => {
     await screen.findByRole('heading', { name: 'Avancement' });
     expect(screen.queryByRole('region', { name: 'Apprentissage' })).toBeNull();
     expect(calls()).toBe(0);
+  });
+
+  it.each(['épisodes vides', 'clé retirée'])('rend le focus à l’Avancement quand la section disparaît (%s)', async (mode) => {
+    const { update } = open();
+    const link = await screen.findByRole('link', { name: change.reference });
+    link.focus();
+    await update(mode === 'clé retirée' ? undefined : []);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Apprentissage' })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Avancement' }));
+  });
+
+  it('veille aussi la section apparue après une lecture vide, sans reprendre le focus mis ailleurs', async () => {
+    const { update, queryClient } = open([]);
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.learning('bdesk', epic.id))?.status).toBe('success'));
+    await update([episode]);
+    const link = await screen.findByRole('link', { name: change.reference });
+    link.focus();
+    await update([{ ...episode, changes: [] }]);
+    await waitFor(() => expect(link.isConnected).toBe(false));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Apprentissage' }));
+    const child = screen.getByRole('link', { name: /Relire les fiches/ });
+    child.focus();
+    await update(undefined);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Apprentissage' })).toBeNull());
+    expect(document.activeElement).toBe(child);
+  });
+
+  it('associe le verdict d’une preuve d’appui à son observation dans les sources', async () => {
+    const other = { ...proof, id: 'appui', reference: 'fiche-22', observation: 'Un seul retour.', verdict: 'inconclusive' };
+    const { user } = open([{ ...episode, evidence: [proof, other], arbitrations: [{ ...decision, evidenceIds: [proof.id, other.id] }] }]);
+    await screen.findByText(proof.observation);
+    const block = screen.getByRole('region', { name: 'Apprentissage' });
+    await user.click(block.querySelector('summary')!);
+    const sources = within(block.querySelector('details')!);
+    expect(sources.getByText(/Un seul retour/)).toBeTruthy();
+    expect(sources.getByText(/Hypothèse non tranchée/)).toBeTruthy();
+  });
+
+  it.each([['fr', 'Premier changement'], ['en', 'First change']])('identifie le changement retenu pour le délai, même à la même minute (%s)', async (language, label) => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    const other = { ...change, id: 'saisie', basis: 'declared', kind: 'control_applied', reference: 'registre 22' };
+    const entry = (effectiveAt: string) => ({ ...episode, changes: [{ ...other, effectiveAt }, change] });
+    const { update } = open([entry('2026-10-06T10:00:30Z')]);
+    const selected = () => screen.getByText(label).closest('p')!;
+    await screen.findByText(proof.observation);
+    expect(shownText(selected())).toContain(change.reference);
+    expect(spokenText(selected())).toContain(label);
+    await update([entry('2026-10-06T09:59:59Z')]);
+    await waitFor(() => expect(shownText(selected())).toContain(other.reference));
+    await update([entry(change.effectiveAt)]);
+    await waitFor(() => expect(screen.queryByText(label)).toBeNull());
   });
 
   it('en anglais distingue le verdict humain de celui de l’hypothèse, et une référence libre n’est jamais un lien ni du balisage', async () => {

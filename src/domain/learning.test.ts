@@ -103,6 +103,65 @@ describe('Épisode d’apprentissage (ADR 0012)', () => {
     expect(step({ evidence: [observation, { ...context, availableAt: action.effectiveAt }], arbitrations })?.state).toBe('inconsistent');
   });
 
+  it.each(['observation', 'sourceKind', 'reference'])('un appui sans %s rend l’arbitrage incomplet', (field) => {
+    const context = { ...observation, id: 'appui', [field]: ' ' };
+    const got = step({ evidence: [observation, context], arbitrations: [{ ...choice, evidenceIds: ['appui', observation.id] }] });
+    expect(got).toMatchObject({ state: 'incomplete', changes: [{ status: 'verified' }] });
+    expect(got).not.toHaveProperty('adaptationMs');
+  });
+
+  it('une même clôture ne peut étayer deux arbitrages du même épisode, mais deux épisodes restent indépendants', () => {
+    const other = { ...observation, id: 'suite', reference: 'relevé-13' };
+    const decision = { ...choice, id: 'suite', evidenceIds: [other.id], decisiveEvidenceId: other.id };
+    const ambiguous = {
+      ...episode, evidence: [observation, other], arbitrations: [choice, decision],
+      changes: [action, { ...action, id: 'copie', arbitrationId: decision.id }],
+    };
+    const got = analyzeLearning(parse(ambiguous, { ...episode, id: 'essai1' }, { ...episode, id: 'essai2' }), NOW, traces);
+    expect(got.invalid).toBe(true);
+    expect(got.episodes.map(({ id }) => id)).toEqual(['essai1', 'essai2']);
+    expect(got.episodes.map((item) => item.steps[0]?.state)).toEqual(['verified', 'verified']);
+  });
+
+  it('ne date pas une première application quand la trace d’une action dite ultérieure la précède ou la rejoint', () => {
+    const later = { ...action, id: 'suite', reference: 'p-5', effectiveAt: '2026-10-25T13:00:00Z' };
+    const at = Date.parse(action.effectiveAt);
+    const withTrace = (time: number) => step({ changes: [action, later] }, [...traces, { ...traces[0]!, id: later.reference, at: time }]);
+    for (const time of [at - HOUR, at]) {
+      const got = withTrace(time);
+      expect(got?.changes.map((item) => item.status)).toEqual(['verified', 'unverified']);
+      expect(got).not.toHaveProperty('adaptationMs');
+    }
+    expect(withTrace(at + HOUR)).toMatchObject({ state: 'verified', changeId: action.id });
+  });
+
+  it('un relevé doit suivre chaque application, aux dates déclarées et à celles attestées', () => {
+    const later = { ...action, id: 'suite', reference: 'p-5', effectiveAt: '2026-10-25T13:00:00Z' };
+    for (const at of [Date.parse(check.observedAt), Date.parse(check.observedAt) + 1]) {
+      const got = result({ changes: [action, later] }, [...traces, { ...traces[0]!, id: later.reference, at }]);
+      expect(got?.followUp).toEqual({ state: 'invalid', question: check.question });
+    }
+    expect(result({ changes: [action, { ...later, effectiveAt: check.observedAt }] })?.followUp?.state).toBe('invalid');
+    expect(result({ changes: [] })?.followUp?.state).toBe('invalid');
+    expect(result({ changes: [], arbitrations: [] })?.followUp?.state).toBe('invalid');
+    expect(result({ changes: [{ ...action, effectiveAt: choice.decidedAt }] })?.followUp?.state).toBe('invalid');
+  });
+
+  it('deux applications simultanées laissent le délai incertain et le bilan postérieur valable', () => {
+    const sameTime = { ...action, id: 'suite', reference: 'p-5' };
+    const got = result({ changes: [action, sameTime] }, [...traces, { ...traces[0]!, id: sameTime.reference }]);
+    expect(got?.steps[0]?.state).toBe('uncertain');
+    expect(got?.steps[0]).not.toHaveProperty('adaptationMs');
+    expect(got?.followUp).toMatchObject({ state: 'observed', verdict: 'achieved' });
+  });
+
+  it('une nouvelle preuve à arbitrer ne retire pas le bilan déjà observé', () => {
+    const later = { ...observation, id: 'nouvelle', reference: 'relevé-15', availableAt: '2026-10-26T10:00:00Z' };
+    const got = result({ evidence: [observation, later] });
+    expect(got?.steps.map((item) => item.state)).toEqual(['verified', 'to_decide']);
+    expect(got?.followUp).toMatchObject({ state: 'observed', verdict: 'achieved' });
+  });
+
   it('ne déduit jamais le résultat sur l’Outcome visé de la preuve, du choix ou du changement', () => {
     expect(result({ followUp: undefined })?.followUp).toBeUndefined();
     expect(result({ followUp: { question: check.question } })?.followUp).toEqual({ question: check.question, state: 'pending' });

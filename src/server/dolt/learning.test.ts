@@ -34,7 +34,7 @@ function database(history: Row[][] | Error, learning: unknown = { version: 1, ep
     dir: 'atelier',
     async query(sql, options) {
       calls.push({ sqls: [sql], options });
-      return [{ id: 's-1', head: 'c', learning_kind: 'OBJECT', learning }];
+      return [{ id: 's-1', issue_type: 'epic', head: 'c', learning_kind: 'OBJECT', learning }];
     },
     async queryAll(sqls, options) {
       calls.push({ sqls, options });
@@ -73,11 +73,20 @@ describe('lecture à la demande de l’apprentissage', () => {
     ['une création après suppression', [log, records.filter((record) => record.seq !== '1')]],
     ['une horloge corrigée', [[log[0]!, { ...log[1], date: '2026-11-19 12:00:00' }, log[2]!], records]],
     ['une cause de clôture changée', [log, records, [{ issue_id: 's-2', label: 'declined', seq: 1 }]]],
+    ['une étiquette illisible à la clôture', [log, records, [{ issue_id: 's-2', seq: 1 }]]],
+    ['un lien illisible depuis la clôture', [log, records, [], [{ issue_id: 's-2', seq: 0 }]]],
+    ['un Renoncement sans identifiant', [log, records, [{ label: 'declined', seq: 1 }]]],
+    ['un Abandon sans identifiant', [log, records, [], [{ type: 'supersedes', seq: 1 }]]],
   ] as [string, Row[][] | Error][])('conserve l’observation et l’arbitrage sans vérifier l’action avec %s', async (_, history) => {
     const got = await readLearning(database(history).db, 's-1', now);
     expect(got?.episodes[0]?.evidence[0]?.observation).toBe('Une erreur.');
     expect(got?.episodes[0]?.steps[0]).toMatchObject({ state: 'unverified', arbitration: { choice: 'adjust' } });
     expect(got?.episodes[0]?.steps[0]).not.toHaveProperty('adaptationMs');
+  });
+
+  it('une cause illisible avant la clôture ne retire pas sa preuve', async () => {
+    const got = await readLearning(database([log, records, [{ seq: 2 }], [{ seq: 2 }]]).db, 's-1', now);
+    expect(got?.episodes[0]?.steps[0]?.state).toBe('verified');
   });
 
   it('laisse l’abandon du client interrompre la lecture', async () => {
