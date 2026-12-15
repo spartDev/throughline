@@ -10,6 +10,7 @@ import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift } from '../lib/focus';
 import { titleOf, watchContent, zoneOf } from '../lib/zoneFocus';
 import { MetricHelp } from '../metrics/MetricHelp';
+import { SpokenText } from '../metrics/SpokenText';
 import { paths } from '../paths';
 import { Button } from '../ui/Button';
 import { PriorityBadge, TypeGlyph } from '../ui/IssueBadges';
@@ -357,9 +358,10 @@ function Request({ item, projects, onOpen, featured }: RequestProps & { featured
       {states.join(', ')}
     </span>
   ) : null;
+  const waiting = featured && item.waitingValidation ? brief.overdue : text.waiting;
+  const age = <SpokenText written={waiting(format.formatDuration(item.duration))} spoken={waiting(format.spokenDuration(item.duration))} />;
   if (featured) {
     const icons = [FileText, MessageSquareText, RotateCcw, GitMerge];
-    const duration = format.formatDuration(item.duration);
     return (
       <>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-medium text-ink-2">
@@ -377,7 +379,7 @@ function Request({ item, projects, onOpen, featured }: RequestProps & { featured
             className={cx('inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 wrap-anywhere', item.waitingValidation ? 'bg-danger-soft text-danger' : 'bg-well')}
           >
             <Clock size={14} aria-hidden="true" className="shrink-0" />
-            {item.waitingValidation ? brief.overdue(duration) : text.waiting(duration)}
+            {age}
           </time>
         </div>
         <div>
@@ -431,7 +433,7 @@ function Request({ item, projects, onOpen, featured }: RequestProps & { featured
         <span aria-hidden="true">·</span>
         <time dateTime={item.since} title={format.formatDateTime(item.since)} className="inline-flex items-center gap-1">
           <Clock size={12} aria-hidden="true" className="shrink-0" />
-          {text.waiting(format.formatDuration(item.duration))}
+          {age}
         </time>
         {item.waitingValidation ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 font-medium text-danger">

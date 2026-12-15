@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DecisionLoad, DecisionQueue, DecisionQueueItem, Project, ProjectsResponse } from '../data/types';
+import { plain, shownText, spokenText } from '../metrics/testing';
 import { withAsyncTimeout } from '../test/asyncTimeout';
 import { issue } from '../test/fixtures';
 import { faultsOf } from '../test/idLayout';
@@ -146,6 +147,44 @@ describe('la bande du Brief', () => {
     await pageTitle();
     await waitFor(() => expect(text(band())).toContain(greeting));
     expect(text(band())).not.toContain(greeting === 'Bonjour' ? 'Bonsoir' : 'Bonjour');
+  });
+
+  it.each([
+    ['2026-12-14T16:59:56.000Z', 'Bonjour', 'lundi 14 décembre', 'Bonsoir'],
+    ['2026-12-14T22:59:56.000Z', 'Bonsoir', 'mardi 15 décembre', 'Bonjour'],
+  ])('franchit le seuil local quatre secondes après l’ouverture à %s, sans relire la file', async (start, before, day, after) => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date(start));
+    const fetchMock = serve();
+    renderApp('/');
+    await decide();
+    const requests = fetchMock.mock.calls.length;
+
+    act(() => { vi.advanceTimersByTime(3_999); });
+    expect(text(band())).toContain(before);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(text(band())).toContain(day);
+    expect(text(band())).toContain(after);
+    expect(band().querySelector('time')?.dateTime).toBe(start);
+    expect(fetchMock.mock.calls).toHaveLength(requests);
+  });
+
+  it.each([
+    ['2026-12-14T16:59:56.000Z', '2026-12-14T17:00:05.000Z', 'lundi 14 décembre', 'Bonsoir'],
+    ['2026-12-14T22:59:56.000Z', '2026-12-14T23:00:05.000Z', 'mardi 15 décembre', 'Bonjour'],
+  ])('« Actualiser » à la reprise de l’onglet ouvert à %s relit aussi l’heure locale', async (start, end, day, greeting) => {
+    vi.setSystemTime(new Date(start));
+    serve();
+    const { user } = renderApp('/');
+    await decide();
+
+    // L'horloge a avancé sans que le minuteur de l'onglet ait tourné.
+    vi.setSystemTime(new Date(end));
+    await user.click(within(band()).getByRole('button', { name: 'Actualiser' }));
+    await waitFor(() => expect(band().querySelector('time')?.dateTime).toBe(end));
+    expect(text(band())).toContain(day);
+    expect(text(band())).toContain(greeting);
   });
 
   it('dit la date du calcul quand il n’est pas d’aujourd’hui', async () => {
@@ -362,6 +401,23 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     expect(text(region)).not.toMatch(/échou|failed/i);
   });
 
+  it.each([
+    ['fr-FR', 'À vous de décider', 'À valider depuis < 1 min', 'À valider depuis moins d’une minute'],
+    ['en-US', 'Yours to decide', 'Awaiting validation for < 1 min', 'Awaiting validation for less than a minute'],
+  ])('la carte et la ligne disent une attente de quelques secondes sans lire le chevron (%s)', async (language, name, written, spoken) => {
+    setBrowserLanguages([language]);
+    serve({ items: [request('atelier', 'at-12', 10_000 / HOUR), request('atelier', 'at-13', 5_000 / HOUR)], global: load(2, 'under') });
+    renderApp('/', { languageSwitch: true });
+
+    const region = await screen.findByRole('region', { name });
+    const times = region.querySelectorAll('[data-queue-row] time');
+    expect(times).toHaveLength(2);
+    for (const time of times) {
+      expect(plain(shownText(time))).toBe(written);
+      expect(plain(spokenText(time))).toBe(spoken);
+    }
+  });
+
   it('une seule demande : elle est en avant, sans liste', async () => {
     serve({ items: [DEMO[0]!], global: load(1, 'under') });
     renderApp('/');
@@ -382,6 +438,10 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     const card = featured(region);
     expect(text(region)).toContain('6 requests');
     expect(text(card)).toContain('Awaiting validation for 1.1 d, over 24 hours');
+    expect(spokenText(within(card).getByRole('heading', { level: 3 }))).toBe('Task Titre de at-12');
+    const priority = within(card).getByTitle('Priority: Medium');
+    expect(shownText(priority)).toBe('P2');
+    expect(spokenText(priority)).toBe('P2Medium');
     expect(text(card)).toContain('No question provided');
     expect(within(within(card).getByRole('list', { name: 'Evidence' })).getAllByRole('listitem').map(text)[0]).toBe('Written intent present');
     expect(within(card).getByRole('link', { name: 'Open ticket' })).toBeTruthy();

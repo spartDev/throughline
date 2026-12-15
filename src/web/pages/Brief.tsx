@@ -21,7 +21,10 @@ interface BriefProps {
 export function Brief({ queue, generatedAt, missingHistory, refresh, summaryId }: BriefProps) {
   const { brief } = useT().shell;
   const format = useFormat();
-  const now = new Date(useNow());
+  // À chaque rendu (notamment « Actualiser »), lire l'heure du navigateur. Entre deux rendus, se réveiller à la minute ronde
+  // pour saluer dès midi, 18 h ou minuit, même quand l'onglet a été ouvert quelques secondes avant.
+  const now = new Date();
+  useNow(60_000 - (now.getTime() % 60_000));
   const instant = new Date(generatedAt);
   const computed = calendarDaysAgo(instant.getTime(), now.getTime()) === 0
     ? brief.computedToday(clockTime(instant))
