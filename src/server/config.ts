@@ -15,6 +15,11 @@ export interface Config {
    * centaine de millisecondes) par intervalle.
    */
   pollIntervalMs?: number;
+  /**
+   * La Capacité de décision (CONTEXT.md) : le nombre de tickets À valider que l'utilisateur accepte d'avoir en même temps, tous Projets confondus. Un
+   * entier strictement positif. Absente : 5 (`DEFAULT_DECISION_CAPACITY`). Au-delà, la Porte humaine saturée.
+   */
+  decisionCapacity?: number;
 }
 
 export const MIN_POLL_INTERVAL_MS = 500;
@@ -32,6 +37,7 @@ export function loadConfig({ home = homedir(), configPath = defaultConfigPath(ho
     projects: (raw.projects ?? []).map(expand),
     hiddenProjects: (raw.hiddenProjects ?? []).map(expand),
     ...('pollIntervalMs' in raw ? { pollIntervalMs: checkedPollInterval(raw.pollIntervalMs, configPath) } : {}),
+    ...('decisionCapacity' in raw ? { decisionCapacity: checkedDecisionCapacity(raw.decisionCapacity, configPath) } : {}),
   };
 }
 
@@ -40,6 +46,14 @@ function checkedPollInterval(value: unknown, configPath: string): number {
   if (typeof value === 'number' && value >= MIN_POLL_INTERVAL_MS && value <= MAX_POLL_INTERVAL_MS) return value;
   throw new Error(
     `Configuration invalide dans ${configPath} : pollIntervalMs doit être un nombre de millisecondes entre ${MIN_POLL_INTERVAL_MS} et ${MAX_POLL_INTERVAL_MS}.`,
+  );
+}
+
+/** Un entier sûr strictement positif : 0, un nombre négatif ou décimal, un texte (même « 3 »), un booléen ou null sont refusés, jamais ignorés. */
+function checkedDecisionCapacity(value: unknown, configPath: string): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value;
+  throw new Error(
+    `Configuration invalide dans ${configPath} : decisionCapacity doit être un entier strictement positif, le nombre de tickets À valider que vous acceptez en même temps, tous Projets confondus.`,
   );
 }
 

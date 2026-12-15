@@ -12,7 +12,8 @@ import { SectionTitle } from './Page';
 import { type NamedProject, ProjectName } from './ProjectName';
 
 /**
- * « Vous attendent » : les Barrières humaines ouvertes (ADR 0010) que rend la réponse des Signaux (`SignalsResponse.humanGates`), celles de tous les Projets suivis
+ * « Questions bloquantes » (« Vous attendent » jusqu'à bdesk-3e9.6, titre devenu ambigu sous la File de décisions, qui attend elle aussi l'utilisateur), avec leur
+ * compte en Barrières : les Barrières humaines ouvertes (ADR 0010) que rend la réponse des Signaux (`SignalsResponse.humanGates`), celles de tous les Projets suivis
  * sur l'accueil, du seul Projet sur sa page « À regarder ». De la plus ancienne à la plus récente, chacune dit sa raison, son Projet, les tickets qu'elle retient
  * (des liens vers leur panneau, ou vers sa page pour une Epic) et son âge, et mène à son propre panneau. Elle se tient sur la page « À regarder », celle de ce qui attend l'utilisateur
  * maintenant : une Barrière humaine l'attend, lui, tant qu'elle est ouverte. Ce n'est pas un Signal (aucun seuil : elle compte dès qu'elle est posée), ni un
@@ -24,6 +25,7 @@ import { type NamedProject, ProjectName } from './ProjectName';
  */
 export function HumanGates({ gates, projects }: { gates: readonly HumanGate[]; projects: NamedProject[] }) {
   const { t } = useLanguage();
+  const format = useFormat();
   const text = t.shell.humanGates;
   const titleId = useId();
   const now = useNow();
@@ -32,7 +34,10 @@ export function HumanGates({ gates, projects }: { gates: readonly HumanGate[]; p
   return (
     <section aria-labelledby={titleId} data-human-gates="" className="flex flex-col gap-3">
       <div>
-        <SectionTitle id={titleId}>{text.title}</SectionTitle>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <SectionTitle id={titleId}>{text.title}</SectionTitle>
+          <span className="tnum text-ink-2">{text.count(format.formatCount(gates.length), gates.length)}</span>
+        </div>
         <p className="mt-1 wrap-anywhere text-ink-2">{text.description}</p>
       </div>
       <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">

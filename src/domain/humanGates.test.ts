@@ -77,7 +77,7 @@ describe('humanGatesOf : les Barrières humaines ouvertes d’un Projet et ce qu
   });
 });
 
-describe('compareHumanGates : l’ordre de « Vous attendent »', () => {
+describe('compareHumanGates : l’ordre de « Questions bloquantes »', () => {
   it('de la plus ancienne à la plus récente, tous Projets confondus, puis par Projet et par identifiant, une date illisible en dernier', () => {
     const at = (project: string, id: string, createdAt: string) => ({ project, id, createdAt, holds: [] });
     const gates = [

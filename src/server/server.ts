@@ -81,7 +81,8 @@ export function buildServer({
 }: ServerOptions): FastifyInstance {
   // `routerOptions` : le `maxParamLength` de premier niveau est obsolète (avertissement FSTDEP022 au démarrage) ; c'est la place que Fastify donne aux réglages du routeur.
   const app = Fastify({ logger, routerOptions: { maxParamLength: MAX_PARAM_LENGTH } });
-  const metricsService = metrics ?? createMetricsService(projects, { warn: (message) => app.log.warn(message) });
+  const metricsService =
+    metrics ?? createMetricsService(projects, { warn: (message) => app.log.warn(message), decisionCapacity: config.decisionCapacity });
 
   // Protection contre le DNS rebinding : une page web hostile peut faire pointer son propre nom de domaine sur
   // 127.0.0.1 et lire l'API depuis le navigateur de l'utilisateur. Sa requête porte alors son nom dans Host.

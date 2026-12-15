@@ -220,6 +220,7 @@ const fr = {
     back: {
       kanban: 'Retour au kanban',
       overview: 'Retour à la Vue globale',
+      signals: 'Retour à « À regarder »',
       epics: 'Retour aux Epics',
       metrics: 'Retour aux Métriques',
       previous: 'Retour à la page précédente',
@@ -528,6 +529,7 @@ const en: typeof fr = {
     back: {
       kanban: 'Back to the kanban',
       overview: 'Back to the Overview',
+      signals: 'Back to the Watch list',
       epics: 'Back to Epics',
       metrics: 'Back to Metrics',
       previous: 'Back to the previous page',

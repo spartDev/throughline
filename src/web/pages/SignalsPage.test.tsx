@@ -63,11 +63,21 @@ describe('l’accueil : la page « À regarder » de tous les Projets', () => {
     expect(text(document.body)).toContain('legacy-api');
   });
 
-  it('dit qu’il n’y a rien à regarder quand aucun Signal n’est levé', async () => {
+  it('dit qu’il n’y a rien à regarder quand tous les Projets ont été lus et qu’aucun Signal n’est levé', async () => {
+    stubApi({ projects: { projects: projectsResponse.projects.filter(({ status }) => status === 'ok'), ignored: [] }, issues: { bdesk: [], mpm: [] }, signals: {} });
+    renderApp('/');
+
+    expect(await screen.findByRole('status', { name: 'Rien à regarder' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Dérive' })).toBeNull();
+  });
+
+  // bdesk-3e9.6, relecture 1 : ce test vérifiait « Rien à regarder » alors que legacy-api est illisible, un faux message de réussite.
+  it('ne dit pas « Rien à regarder » quand un Projet n’a pas pu être lu : seulement qu’aucun Signal n’est levé dans les Projets lus', async () => {
     stubSignals({});
     renderApp('/');
 
-    expect(await screen.findByText(/Rien à regarder/)).toBeTruthy();
+    expect(await screen.findByRole('status', { name: 'Aucun Signal dans les Projets lus' })).toBeTruthy();
+    expect(screen.queryByText(/Rien à regarder/)).toBeNull();
     expect(screen.queryByRole('region', { name: 'Dérive' })).toBeNull();
   });
 
@@ -137,7 +147,8 @@ describe('« À regarder » : les Signaux de relais', () => {
     { kind: 'waitingValidation', project: 'bdesk', ticket: ticketOf('bdesk-v'), since: '2026-10-20T18:00:00.000Z', duration: 3 * DAY },
   ];
 
-  it('montre la Validation qui attend puis la Boucle de Retours en derniers groupes, chacune avec ce qu’elle dit et son aide', async () => {
+  // bdesk-3e9.6 : la Validation qui attend ne forme plus de groupe (elle se marque sur sa ligne de la File de décisions : `DecisionQueue.test.tsx`).
+  it('montre la Boucle de Retours en dernier groupe, avec ce qu’elle dit et son aide ; la Validation qui attend n’a plus de groupe', async () => {
     stubSignals({ bdesk: [...BDESK, ...RELAYED], mpm: MPM });
     renderApp('/');
 
@@ -148,7 +159,6 @@ describe('« À regarder » : les Signaux de relais', () => {
       'Blocage long',
       'Prêt qui stagne',
       'WIP inhabituel',
-      'Validation qui attend',
       'Boucle de Retours',
     ]);
     expect(within(loop).getByRole('link', { name: 'Titre de bdesk-l' }).getAttribute('href')).toBe('/p/bdesk/t/bdesk-l');
@@ -158,18 +168,41 @@ describe('« À regarder » : les Signaux de relais', () => {
     expect(text(await screen.findByRole('tooltip'))).toContain('au moins 3 fois au développement');
   });
 
-  // PROVISOIRE (bdesk-3e9.6) : la File de décisions remplacera ce groupe par une marque sur la ligne du ticket.
-  it('fait un groupe de la Validation qui attend, avec son aide : un Projet qui n’a qu’elle a quelque chose à regarder', async () => {
-    stubSignals({ bdesk: RELAYED.filter(({ kind }) => kind === 'waitingValidation') });
+  // bdesk-3e9.6 : ce test faisait un groupe de la Validation qui attend (PROVISOIRE). La File de décisions la marque désormais sur la ligne du ticket.
+  it('ne fait plus de groupe de la Validation qui attend : sa demande, dans la File de décisions, porte la marque, et la page n’est pas « Rien à regarder »', async () => {
+    stubApi({
+      projects: projectsResponse,
+      issues: { bdesk: [], mpm: [] },
+      signals: { bdesk: RELAYED.filter(({ kind }) => kind === 'waitingValidation') },
+      decisionQueue: () => ({
+        items: [
+          {
+            project: 'bdesk',
+            ticket: ticketOf('bdesk-v'),
+            since: '2026-10-20T18:00:00.000Z',
+            duration: 3 * DAY,
+            waitingValidation: true,
+            writtenIntent: 'present',
+            reviewRounds: 1,
+            sendBacks: { review: 0, integration: 0, validation: 0 },
+            integrationObserved: true,
+            blocked: false,
+            signals: [],
+          },
+        ],
+        undetailed: 0,
+        eligible: ['bdesk'],
+        global: { observed: 1, capacity: 5, state: 'under', counted: 2, unreadable: 0 },
+      }),
+    });
     renderApp('/p/bdesk/signals');
 
-    const waiting = await screen.findByRole('region', { name: 'Validation qui attend' });
+    const queue = await screen.findByRole('region', { name: 'File de décisions' });
+    expect(screen.queryByRole('region', { name: 'Validation qui attend' })).toBeNull();
     expect(screen.queryByText(/Rien à regarder/)).toBeNull();
-    expect(within(waiting).getByRole('link', { name: 'Titre de bdesk-v' }).getAttribute('href')).toBe('/p/bdesk/t/bdesk-v');
-    expect(text(waiting)).toContain('beads-desktop · À valider depuis 3 j');
-
-    await userEvent.setup().hover(within(waiting).getByRole('button', { name: 'À propos de Validation qui attend' }));
-    expect(text(await screen.findByRole('tooltip'))).toContain('plus de 24 heures de Durée écoulée');
+    expect(within(queue).getByRole('link', { name: 'Titre de bdesk-v' }).getAttribute('href')).toBe('/p/bdesk/t/bdesk-v');
+    expect(text(queue)).toContain('À valider depuis 3 j');
+    expect(text(queue)).toContain('À valider depuis plus de 24 h');
   });
 
   it('montre le Flux à l’arrêt après le WIP inhabituel : le Projet mène à son kanban, la ligne dit ses Prêts et depuis quand rien n’avance, avec son aide', async () => {
@@ -179,7 +212,7 @@ describe('« À regarder » : les Signaux de relais', () => {
 
     const group = await screen.findByRole('region', { name: 'Flux à l’arrêt' });
     const titled = screen.getAllByRole('region').filter((region) => region.hasAttribute('data-signal-group'));
-    expect(titled.map((region) => region.querySelector('h2')?.textContent).slice(3, 6)).toEqual(['WIP inhabituel', 'Flux à l’arrêt', 'Validation qui attend']);
+    expect(titled.map((region) => region.querySelector('h2')?.textContent).slice(3, 6)).toEqual(['WIP inhabituel', 'Flux à l’arrêt', 'Boucle de Retours']);
     expect(within(group).getByRole('link', { name: 'beads-desktop' }).getAttribute('href')).toBe('/p/bdesk/kanban');
     expect(text(group)).toContain('beads-desktop : 9 tickets Prêts, et aucune Transition depuis 15 h');
 
@@ -195,7 +228,7 @@ describe('« À regarder » : les Signaux de relais', () => {
 
     const group = await screen.findByRole('region', { name: 'Stock en hausse' });
     const titled = screen.getAllByRole('region').filter((region) => region.hasAttribute('data-signal-group'));
-    expect(titled.map((region) => region.querySelector('h2')?.textContent).slice(4, 7)).toEqual(['Flux à l’arrêt', 'Stock en hausse', 'Validation qui attend']);
+    expect(titled.map((region) => region.querySelector('h2')?.textContent).slice(4, 7)).toEqual(['Flux à l’arrêt', 'Stock en hausse', 'Boucle de Retours']);
     expect(within(group).getByRole('link', { name: 'beads-desktop' }).getAttribute('href')).toBe('/p/bdesk/kanban');
     expect(text(group)).toContain(
       'beads-desktop : Stock de 21 à 40 tickets en 3 semaines (21 → 25 → 31 → 40), en hausse chaque semaine',
@@ -222,7 +255,7 @@ describe('la page « À regarder » d’un Projet', () => {
     renderApp('/p/bdesk/signals');
 
     await screen.findByRole('region', { name: 'Dérive' });
-    await waitFor(() => expect(requested(fetchMock)).toContain('/api/signals?project=bdesk&timeZone=Europe%2FParis'));
+    await waitFor(() => expect(requested(fetchMock)).toContain('/api/signals?project=bdesk&timeZone=Europe%2FParis&include=decisionQueue'));
     expect(screen.queryByRole('region', { name: 'WIP inhabituel' })).toBeNull();
   });
 

@@ -21,7 +21,7 @@ export function useRetrospective({ projectId, scopeName, metrics }: { projectId:
     if (!metrics) return undefined;
     let signals: RetrospectiveSignals;
     try {
-      signals = { status: 'ok', response: await client.fetchQuery(signalsQuery(projectId, browserTimeZone())) };
+      signals = { status: 'ok', response: await client.fetchQuery(signalsQuery(projectId, browserTimeZone(), { decisionQueue: true })) };
     } catch {
       signals = { status: 'error' };
     }

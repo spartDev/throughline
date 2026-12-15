@@ -151,6 +151,14 @@ const fr = {
     waitingValidation: (duration: string) => `À valider depuis ${duration}`,
     /** `count` : le nombre écrit, toujours au moins 3 (le seuil de la Boucle de Retours) : toujours au pluriel. */
     sendBackLoop: (count: string) => `${count} Retours au développement, sans être fermé`,
+    /** La Porte humaine saturée (CONTEXT.md) : un Signal de l'utilisateur, pas d'un Projet, hors des sortes de `kinds`. */
+    saturatedGate: 'Porte humaine saturée',
+    /**
+     * Ce qu'elle dit : `observed` et `capacity` écrits, `n` le compte (plus que la capacité, au moins 2 : toujours au pluriel). `atLeast` : un Projet n'a pas pu
+     * être lu, le compte vu est un minimum, et le dépassement reste certain.
+     */
+    saturatedGateSentence: (observed: string, capacity: string, atLeast: boolean) =>
+      `${atLeast ? 'au moins ' : ''}${observed} tickets À valider pour une Capacité de décision de ${capacity}`,
   },
   badges: {
     /** Infobulle d'une priorité : « Priorité Haute » (`label` : le nom de la priorité). */
@@ -249,27 +257,38 @@ const fr = {
   },
   /** La page « À regarder » : son titre est le nom de son onglet (`sections.signals`). */
   signalsPage: {
-    globalDescription:
-      'Ce qui s’est passé depuis votre dernière visite, ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans tous les Projets : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.',
-    /** `project` : le Projet comme une phrase le nomme (`projectInSentence`). */
-    projectDescription: (project: string) =>
-      `Ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans ${project} : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.`,
+    /** Courte : la File de décisions doit tenir dans le premier écran, sous elle (bdesk-3e9.6). */
+    globalDescription: 'Ce qui attend votre décision, puis ce qui s’est passé depuis votre dernière visite et ce qui mérite d’être regardé, dans tous les Projets.',
+    /** `project` : le Projet comme une phrase le nomme (`projectInSentence`). Courte, comme `globalDescription` : la première demande de la file doit tenir dans le premier écran. */
+    projectDescription: (project: string) => `Ce qui attend votre décision, puis ce qui mérite d’être regardé maintenant, dans ${project}.`,
     loadFailed: 'Impossible de lire les Signaux',
     loading: 'Chargement des Signaux',
+    /** Seulement quand tout a été lu et que rien n'attend : jamais quand un Projet de la page n'a pas pu être lu, ni quand le compte de la file est incomplet. */
     nothingTitle: 'Rien à regarder',
-    /** À la place de `nothingTitle` quand « Vous attendent » liste des Barrières : il y a quelque chose à regarder, mais aucun Signal. */
-    noSignalsTitle: 'Aucun Signal',
-    nothing:
-      'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse, aucune Validation qui attend ni aucune Boucle de Retours en ce moment.',
+    /**
+     * À la place de `nothingTitle` quand rien de plus n'est à dire. `other` : la file montrée porte déjà un Signal (une Validation qui attend, la Porte humaine
+     * saturée) ; `scope` : `all` quand tout a été lu (des Barrières ou des demandes attendent), `read` sur l'accueil et `project` sur la page d'un Projet quand
+     * un compte manque : le titre ne dit que ce qui a été lu.
+     */
+    noSignalsTitle: (other: boolean, scope: 'all' | 'read' | 'project') =>
+      `${other ? 'Aucun autre Signal' : 'Aucun Signal'}${scope === 'read' ? ' dans les Projets lus' : scope === 'project' ? ' dans ce Projet' : ''}`,
+    /** La Validation qui attend se lit sur les lignes de la File de décisions, et la Porte humaine saturée sur son en-tête : la phrase ne dit rien d'elles. */
+    nothing: 'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse ni aucune Boucle de Retours en ce moment.',
+    /** Quand aucun Projet n'a pu être lu : ni « Rien à regarder », ni zéro. */
+    unavailableTitle: 'Signaux indisponibles',
+    unavailable: 'Aucun Projet n’a pu être lu en entier : rien ne dit ce qui mérite d’être regardé.',
+    /** Le même, sur la page d'un Projet qui n'a pas pu être lu : les autres ont pu l'être (le compte de la file le montre). */
+    unavailableHere: 'Ce Projet n’a pas pu être lu en entier : rien ne dit ce qui y mérite d’être regardé.',
     /** Entre le Projet d'un WIP inhabituel et ce qu'il dit : « bdesk : 7 tickets en cours… ». */
     separator: ' : ',
   },
   /**
-   * « Vous attendent », sur l'accueil (tous Projets) et sur la page « À regarder » d'un Projet : les Barrières humaines ouvertes (ADR 0010), chacune avec son Projet, sa
-   * raison, les tickets qu'elle retient et son âge. Ce ne sont ni des Signaux ni des tickets À valider.
+   * « Questions bloquantes », sur l'accueil (tous Projets) et sur la page « À regarder » d'un Projet, juste après la File de décisions : les Barrières humaines ouvertes
+   * (ADR 0010), chacune avec son Projet, sa raison, les tickets qu'elle retient et son âge. Ce ne sont ni des Signaux ni des tickets À valider. `count` : leur nombre écrit.
    */
   humanGates: {
-    title: 'Vous attendent',
+    title: 'Questions bloquantes',
+    count: (count: string, n: number) => (n >= 2 ? `${count} Barrières` : `${count} Barrière`),
     description: 'Les Barrières qui attendent l’utilisateur, de la plus ancienne à la plus récente : les tickets qu’elles retiennent restent en Blocage tant qu’elles ne sont pas levées.',
     /** À la place de la raison, quand la Barrière n'en a pas. */
     noReason: 'Sans raison donnée',
@@ -286,6 +305,62 @@ const fr = {
     placed: (age: string, dated: boolean) => (dated ? `posée le ${age}` : `posée ${age}`),
     /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
     link: 'Barrière',
+  },
+  /**
+   * La File de décisions (bdesk-3e9.6), en tête de « À regarder » : les tickets À valider, du plus ancien au plus récent, et le compte de tous les Projets contre la
+   * Capacité de décision. Les nombres et les durées arrivent écrits ; `n` : le nombre, pour l'accord.
+   */
+  decisionQueue: {
+    title: 'File de décisions',
+    help:
+      'Les tickets À valider, du plus ancien au plus récent, chacun avec son attente et ses preuves. Les Tours de relecture, les Retours et le passage En intégration sont ceux de la tentative en cours : depuis la dernière Réouverture, ou la création. L’Intention écrite se lit à son premier démarrage. Un passage En intégration observé ne prouve ni un test réussi ni une CI verte. L’attente est la durée continue dans le statut, Blocages compris : l’Attente humaine des métriques, elle, les retranche.',
+    /** Le nom de la portée du compte global, partout où il est dit. */
+    allProjects: 'Tous Projets',
+    /** Le compte de tous les Projets suivis contre la capacité, lecture complète. */
+    load: (observed: string, n: number, capacity: string) => `${observed} ${n >= 2 ? 'validations' : 'validation'} pour une capacité de ${capacity}`,
+    /** Le même en lecture partielle : le compte vu est un minimum. */
+    loadAtLeast: (observed: string, n: number, capacity: string) => `Au moins ${observed} ${n >= 2 ? 'validations' : 'validation'} pour une capacité de ${capacity}`,
+    /** En lecture partielle, rien vu : ce qui a été lu, jamais « au moins 0 ». */
+    noneRead: (capacity: string) => `Aucune validation dans les Projets lus, pour une capacité de ${capacity}`,
+    /** Des demandes comptées par le résumé de leur Projet, sans ligne : il n'a pas pu être lu en entier. */
+    undetailed: (count: string, n: number) =>
+      n >= 2
+        ? `${count} demandes comptées ne sont pas détaillées : leur Projet n’a pas pu être lu en entier.`
+        : 'Une demande comptée n’est pas détaillée : son Projet n’a pas pu être lu en entier.',
+    /** La page d'un Projet qui n'a pas pu être lu, à la place de son compte. */
+    unreadHere: 'Ce Projet n’a pas pu être lu en entier.',
+    /** Ce que le compte dit de la porte, en toutes lettres (jamais par la seule couleur). */
+    states: { under: 'Sous la capacité', at: 'À capacité', over: 'Porte humaine saturée', unknown: 'État inconnu' },
+    /** Les Projets dont le compte manque. */
+    unreadable: (count: string, n: number) => (n >= 2 ? `${count} Projets sont illisibles.` : 'Un Projet est illisible.'),
+    /** Le compte du seul Projet de la page, à côté du compte de tous les Projets : jamais une fraction de la capacité. */
+    local: (count: string, n: number) => (n === 0 ? 'Aucune validation dans ce Projet' : n >= 2 ? `${count} validations dans ce Projet` : `${count} validation dans ce Projet`),
+    /** L'instant du calcul (`formatInstant`). */
+    computedAt: (instant: string) => `Calculée le ${instant}`,
+    refresh: 'Actualiser',
+    /** Une relecture a échoué : ce qui est affiché est le calcul d'avant (le bandeau de l'échec l'annonce, cette ligne le montre près de l'instant du calcul). */
+    stale: 'Données du dernier calcul : l’actualisation a échoué.',
+    empty: 'Aucune validation en attente',
+    unavailable: 'File de décisions indisponible : aucun Projet n’a pu être lu.',
+    /** Le nom de la liste des demandes, pour les lecteurs d'écran. */
+    list: 'Demandes, de la plus ancienne à la plus récente',
+    /** L'attente d'une demande : `duration` écrite (`formatDuration`). */
+    waiting: (duration: string) => `À valider depuis ${duration}`,
+    /** La marque de la Validation qui attend, sur sa ligne. */
+    overdue: 'À valider depuis plus de 24 h',
+    writtenIntent: { present: 'Intention écrite', absent: 'Sans Intention écrite', unknown: 'Intention écrite inconnue' },
+    rounds: (count: string, n: number) => (n === 0 ? 'Aucun Tour de relecture' : n >= 2 ? `${count} Tours de relecture` : `${count} Tour de relecture`),
+    /** Les Retours de la tentative, par origine : `parts` déjà écrites (« 1 de relecture »), dans l'ordre relecture, intégration, validation. */
+    sendBacks: (parts: readonly string[]) => (parts.length === 0 ? 'Aucun Retour' : `Retours : ${parts.join(', ')}`),
+    sendBackOrigin: {
+      review: (count: string) => `${count} de relecture`,
+      integration: (count: string) => `${count} d’intégration`,
+      validation: (count: string) => `${count} de validation`,
+    },
+    integration: { observed: 'Passage En intégration observé', notObserved: 'Passage En intégration non observé' },
+    blocked: 'En Blocage',
+    /** Devant les autres Signaux du ticket, nommés. */
+    otherSignals: 'Aussi : ',
   },
   /** « Depuis votre dernière visite », en tête de l'accueil (voir « Dernière visite » dans CONTEXT.md). Les instants arrivent écrits (`formatInstant`). */
   sinceLastVisit: {
@@ -466,6 +541,10 @@ const en: typeof fr = {
       `Inventory up from ${stock[0]} to ${stock.at(-1)} tickets in ${stock.length - 1} weeks (${stock.join(' → ')}), rising every week`,
     waitingValidation: (duration: string) => `Awaiting validation for ${duration}`,
     sendBackLoop: (count: string) => `${count} Send-backs to development, still not closed`,
+    // Le terme anglais du glossaire, « Saturated human gate », dit le mot de l'outil (`noUnderlyingTool.test.ts`, ADR 0010) : l'interface anglaise dit le dépassement de la capacité.
+    saturatedGate: 'Decision capacity exceeded',
+    saturatedGateSentence: (observed: string, capacity: string, atLeast: boolean) =>
+      `${atLeast ? 'at least ' : ''}${observed} tickets awaiting validation, above a decision capacity of ${capacity}`,
   },
   badges: {
     priority: (label: string) => `Priority: ${label}`,
@@ -543,19 +622,22 @@ const en: typeof fr = {
     modes: { embedded: 'Embedded Dolt', server: 'Dolt server' },
   },
   signalsPage: {
-    globalDescription:
-      'What happened since your last visit, what awaits you, then what deserves a look right now, across all projects: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.',
-    projectDescription: (project: string) =>
-      `What awaits you, then what deserves a look right now, in ${project}: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.`,
+    globalDescription: 'What awaits your decision, then what happened since your last visit and what deserves a look, across all projects.',
+    projectDescription: (project: string) => `What awaits your decision, then what deserves a look right now, in ${project}.`,
     loadFailed: 'Could not read signals',
     loading: 'Loading signals',
     nothingTitle: 'Nothing to watch',
-    noSignalsTitle: 'No signals',
-    nothing: 'No drift, long blockage, stale ready ticket, unusual WIP, stalled flow, rising inventory, waiting validation or send-back loop right now.',
+    noSignalsTitle: (other: boolean, scope: 'all' | 'read' | 'project') =>
+      `${other ? 'No other signals' : 'No signals'}${scope === 'read' ? ' in the projects read' : scope === 'project' ? ' in this project' : ''}`,
+    nothing: 'No drift, long blockage, stale ready ticket, unusual WIP, stalled flow, rising inventory or send-back loop right now.',
+    unavailableTitle: 'Signals unavailable',
+    unavailable: 'No project could be read in full: nothing tells what deserves a look.',
+    unavailableHere: 'This project could not be read in full: nothing tells what deserves a look in it.',
     separator: ': ',
   },
   humanGates: {
-    title: 'Awaiting you',
+    title: 'Blocking questions',
+    count: (count: string, n: number) => (n === 1 ? `${count} Barrier` : `${count} Barriers`),
     description: 'Barriers that await the user, oldest first: the tickets they hold stay blocked until they are lifted.',
     noReason: 'No reason given',
     holds: 'holds',
@@ -563,6 +645,40 @@ const en: typeof fr = {
     holdsNothing: 'holds no open ticket',
     placed: (age: string, dated: boolean) => (dated ? `placed on ${age}` : `placed ${age}`),
     link: 'Barrier',
+  },
+  decisionQueue: {
+    title: 'Decision queue',
+    help:
+      'Tickets awaiting validation, oldest first, each with its wait and its evidence. Review rounds, send-backs and passage through In integration are those of the current attempt: since the last reopen, or creation. Written intent is read at the first start. An observed passage through In integration proves neither a passing test nor a green CI. The wait is the continuous time in the status, blockages included: the human wait of the metrics leaves them out.',
+    allProjects: 'All projects',
+    load: (observed: string, _n: number, capacity: string) => `${observed} awaiting validation, capacity ${capacity}`,
+    loadAtLeast: (observed: string, _n: number, capacity: string) => `At least ${observed} awaiting validation, capacity ${capacity}`,
+    noneRead: (capacity: string) => `None awaiting validation in the projects read, capacity ${capacity}`,
+    undetailed: (count: string, n: number) =>
+      n === 1 ? 'One counted request is not listed: its project could not be read in full.' : `${count} counted requests are not listed: their project could not be read in full.`,
+    unreadHere: 'This project could not be read in full.',
+    states: { under: 'Under capacity', at: 'At capacity', over: 'Decision capacity exceeded', unknown: 'State unknown' },
+    unreadable: (count: string, n: number) => (n === 1 ? 'One project could not be read.' : `${count} projects could not be read.`),
+    local: (count: string, n: number) => (n === 0 ? 'None awaiting validation in this project' : `${count} awaiting validation in this project`),
+    computedAt: (instant: string) => `Computed ${instant}`,
+    refresh: 'Refresh',
+    stale: 'Showing the last available results: the refresh failed.',
+    empty: 'No tickets awaiting validation',
+    unavailable: 'Decision queue unavailable: no project could be read.',
+    list: 'Requests, oldest first',
+    waiting: (duration: string) => `Awaiting validation for ${duration}`,
+    overdue: 'Awaiting validation for over 24 hours',
+    writtenIntent: { present: 'Written intent', absent: 'No written intent', unknown: 'Written intent unknown' },
+    rounds: (count: string, n: number) => (n === 0 ? 'No review round' : n === 1 ? `${count} review round` : `${count} review rounds`),
+    sendBacks: (parts: readonly string[]) => (parts.length === 0 ? 'No send-back' : `Send-backs: ${parts.join(', ')}`),
+    sendBackOrigin: {
+      review: (count: string) => `${count} from review`,
+      integration: (count: string) => `${count} from integration`,
+      validation: (count: string) => `${count} from validation`,
+    },
+    integration: { observed: 'In integration observed', notObserved: 'In integration not observed' },
+    blocked: 'Blocked',
+    otherSignals: 'Also: ',
   },
   sinceLastVisit: {
     title: 'Since your last visit',

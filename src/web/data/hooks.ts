@@ -26,12 +26,14 @@ export const queryKeys = {
   /**
    * Les Signaux d'un Projet, rangés sous la liste de ses tickets : un commit, qui relit la liste, les relit aussi (`refreshProject`). Le dernier élément
    * est un objet, que l'identifiant d'aucun ticket (`queryKeys.issue`) ne peut égaler. Ceux de la Vue globale (sans Projet) ont leur propre clé : comme
-   * les métriques, ils ne sont pas relus en direct.
+   * les métriques, ils ne sont pas relus en direct. Avec la File de décisions (`decisionQueue`), une autre clé : le kanban, qui ne la demande pas, garde la sienne.
    */
-  signals: (projectId: string | undefined, timeZone: string) =>
+  signals: (projectId: string | undefined, timeZone: string, decisionQueue = false) =>
     projectId === undefined
-      ? (['signals', timeZone] as const)
-      : (['projects', projectId, 'issues', { signals: true, timeZone }] as const),
+      ? decisionQueue
+        ? (['signals', timeZone, 'decisionQueue'] as const)
+        : (['signals', timeZone] as const)
+      : (['projects', projectId, 'issues', { signals: true, timeZone, ...(decisionQueue ? { decisionQueue } : {}) }] as const),
   /** « Depuis votre dernière visite », par Dernière visite (`null` : les dernières 24 heures). Tous Projets confondus : pas relu en direct, comme les métriques. */
   sinceLastVisit: (since: string | null) => ['since-last-visit', since] as const,
 };
@@ -85,11 +87,19 @@ export function chronologyQuery(projectId: string, issueId: string) {
   });
 }
 
-/** Les Signaux d'un Projet, ou de tous (Vue globale) sans `projectId`, comptés dans le fuseau `timeZone` (l'Âge calendaire des Prêts). */
-export function signalsQuery(projectId: string | undefined, timeZone: string) {
-  const params = new URLSearchParams([...(projectId === undefined ? [] : [['project', projectId]]), ['timeZone', timeZone]]);
+/**
+ * Les Signaux d'un Projet, ou de tous (Vue globale) sans `projectId`, comptés dans le fuseau `timeZone` (l'Âge calendaire des Prêts). `decisionQueue` : avec la
+ * File de décisions (`include=decisionQueue`), que demandent les pages « À regarder » et le Rapport de rétrospective, et jamais le kanban : sur la page d'un
+ * Projet, elle fait lire l'état courant des autres Projets.
+ */
+export function signalsQuery(projectId: string | undefined, timeZone: string, { decisionQueue = false }: { decisionQueue?: boolean } = {}) {
+  const params = new URLSearchParams([
+    ...(projectId === undefined ? [] : [['project', projectId]]),
+    ['timeZone', timeZone],
+    ...(decisionQueue ? [['include', 'decisionQueue']] : []),
+  ]);
   return queryOptions({
-    queryKey: queryKeys.signals(projectId, timeZone),
+    queryKey: queryKeys.signals(projectId, timeZone, decisionQueue),
     queryFn: ({ signal }) => apiGet<SignalsResponse>(`/api/signals?${params.toString()}`, signal),
     staleTime: 15_000,
   });
@@ -167,9 +177,9 @@ export function useChronology(projectId: string | undefined, issueId: string | u
   });
 }
 
-/** Les Signaux d'un Projet, ou de la Vue globale sans `projectId`, dans le fuseau du navigateur. */
+/** Les Signaux d'un Projet, ou de la Vue globale sans `projectId`, dans le fuseau du navigateur, avec la File de décisions : ceux des pages « À regarder ». */
 export function useSignals(projectId?: string) {
-  return useQuery(signalsQuery(projectId, browserTimeZone()));
+  return useQuery(signalsQuery(projectId, browserTimeZone(), { decisionQueue: true }));
 }
 
 /** Ce qu'un ticket a de Signaux : sa Dérive et son Blocage long, que sa carte et son Panneau montrent. */

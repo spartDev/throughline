@@ -66,6 +66,7 @@ const api = {
   'query-invalid-range': ({ received, expected }) => `« range » doit valoir ${orFr(expected)} : reçu ${quotedFr(received)}.`,
   'query-not-text': ({ parameter }) => `${quotedFr(parameter)} doit être un texte.`,
   'query-repeated': ({ parameter }) => `${quotedFr(parameter)} ne peut être donné qu'une fois.`,
+  'query-invalid-value': ({ parameter, received, expected }) => `${quotedFr(parameter)} doit valoir ${orFr(expected)} : reçu ${quotedFr(received)}.`,
   'query-invalid-instant': ({ parameter, received }) =>
     `${quotedFr(parameter)} doit être un instant ISO 8601, avec sa date, son heure et son fuseau : reçu ${quotedFr(received)}.`,
   'period-inverted': ({ from, to }) => `La plage commence après sa fin : « from » (${from}) doit être avant « to » (${to}).`,
@@ -191,6 +192,7 @@ const en: typeof fr = {
     'query-invalid-range': ({ received, expected }) => `“range” must be ${orEn(expected)}: got ${quotedEn(received)}.`,
     'query-not-text': ({ parameter }) => `${quotedEn(parameter)} must be a string.`,
     'query-repeated': ({ parameter }) => `${quotedEn(parameter)} can only be given once.`,
+    'query-invalid-value': ({ parameter, received, expected }) => `${quotedEn(parameter)} must be ${orEn(expected)}: got ${quotedEn(received)}.`,
     'query-invalid-instant': ({ parameter, received }) =>
       `${quotedEn(parameter)} must be an ISO 8601 instant, with its date, time and time zone: got ${quotedEn(received)}.`,
     'period-inverted': ({ from, to }) => `The range starts after it ends: “from” (${from}) must be before “to” (${to}).`,

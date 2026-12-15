@@ -59,7 +59,9 @@ export function parseMetricsQuery(query: Record<string, unknown>): MetricsQuery 
   return { projects: [...new Set(projects)], period: periodOf(range, from, to), ...(timeZone === undefined ? {} : { timeZone }) };
 }
 
-const SIGNALS_PARAMETERS = ['project', 'timeZone'];
+const SIGNALS_PARAMETERS = ['project', 'timeZone', 'include'];
+/** Ce que `include` peut ajouter à la réponse des Signaux : la File de décisions (bdesk-3e9.6). */
+const SIGNALS_INCLUDES = ['decisionQueue'];
 
 function unknownParameter(name: string, expected: readonly string[]): InvalidMetricsQueryError {
   return new InvalidMetricsQueryError(`Paramètre inconnu : « ${name} » (attendus : ${expected.join(', ')}).`, {
@@ -72,7 +74,12 @@ const EMPTY_PROJECT = () => new InvalidMetricsQueryError('« project » ne peut 
 const EMPTY_TIME_ZONE = () =>
   new InvalidMetricsQueryError('« timeZone » ne peut pas être vide.', { code: 'query-empty-time-zone', params: {} });
 
-/** Lit les paramètres de `GET /api/signals` : `project` (répétable ; aucun pour la Vue globale) et `timeZone`, comme `parseMetricsQuery`. */
+/**
+ * Lit les paramètres de `GET /api/signals` : `project` (répétable ; aucun pour la Vue globale) et `timeZone`, comme `parseMetricsQuery`, et `include`, qui
+ * demande la File de décisions (`include=decisionQueue`, bdesk-3e9.6). Sans lui, la réponse et son coût sont ceux d'avant : le kanban, qui ne lit que les
+ * marques de ses cartes, ne le donne pas, et sa requête ne lit aucun autre Projet. Une autre valeur, vide ou répétée, est refusée (400) : une faute de
+ * frappe ne doit pas faire disparaître la file en silence.
+ */
 export function parseSignalsQuery(query: Record<string, unknown>): SignalsQuery {
   for (const name of Object.keys(query)) {
     if (!SIGNALS_PARAMETERS.includes(name)) {
@@ -84,7 +91,14 @@ export function parseSignalsQuery(query: Record<string, unknown>): SignalsQuery 
   const requestedZone = single(query, 'timeZone');
   if (requestedZone === '') throw EMPTY_TIME_ZONE();
   const timeZone = canonicalTimeZone(requestedZone);
-  return { projects: [...new Set(projects)], ...(timeZone === undefined ? {} : { timeZone }) };
+  const include = single(query, 'include');
+  if (include !== undefined && !SIGNALS_INCLUDES.includes(include)) {
+    throw new InvalidMetricsQueryError(`« include » doit valoir ${SIGNALS_INCLUDES.join(', ')} : reçu « ${include} ».`, {
+      code: 'query-invalid-value',
+      params: { parameter: 'include', received: include, expected: [...SIGNALS_INCLUDES] },
+    });
+  }
+  return { projects: [...new Set(projects)], ...(timeZone === undefined ? {} : { timeZone }), ...(include === undefined ? {} : { decisionQueue: true }) };
 }
 
 const SINCE_LAST_VISIT_PARAMETERS = ['since'];

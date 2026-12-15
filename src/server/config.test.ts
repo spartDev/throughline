@@ -80,3 +80,46 @@ describe('loadConfig : pollIntervalMs (intervalle du sondage des mises à jour e
     expect(config).toEqual({ roots: ['/opt/work'], projects: [], hiddenProjects: [], pollIntervalMs: 2000 });
   });
 });
+
+describe('loadConfig : decisionCapacity (la Capacité de décision, bdesk-3e9.6)', () => {
+  const configWith = (content: unknown) => {
+    const dir = scratchDir('bdesk-config-');
+    const configPath = join(dir, 'config.json');
+    writeFileSync(configPath, JSON.stringify(content));
+    return { configPath, load: () => loadConfig({ home, configPath }) };
+  };
+
+  it('est absente par défaut : le service prend alors 5', () => {
+    const config = loadConfig({ home, configPath: join(tmpdir(), 'absent', 'config.json') });
+
+    expect(config.decisionCapacity).toBeUndefined();
+    expect(Object.keys(config)).not.toContain('decisionCapacity');
+  });
+
+  it.each([1, 2, 5, 12])('accepte un entier strictement positif (%i)', (value) => {
+    expect(configWith({ decisionCapacity: value }).load().decisionCapacity).toBe(value);
+  });
+
+  it.each([
+    ['0', 0],
+    ['négatif', -1],
+    ['décimal', 2.2],
+    ['au-delà des entiers sûrs', 2 ** 53],
+    ['un booléen', true],
+    ['null', null],
+    ['un nombre écrit en texte', '3'],
+    ['une chaîne', 'cinq'],
+    ['un tableau', [3]],
+    ['un objet', {}],
+  ])('refuse %s, en nommant le fichier et la règle, sans citer l’outil sous-jacent', (_label, value) => {
+    const { configPath, load } = configWith({ decisionCapacity: value });
+
+    expect(load).toThrow(configPath);
+    expect(load).toThrow(/^Configuration invalide dans .+ : decisionCapacity doit être un entier strictement positif/);
+    expect(() => load()).not.toThrow(/\bbd\b|beads/i);
+  });
+
+  it('ne touche pas au reste de la configuration', () => {
+    expect(configWith({ roots: ['/opt/work'], decisionCapacity: 2 }).load()).toEqual({ roots: ['/opt/work'], projects: [], hiddenProjects: [], decisionCapacity: 2 });
+  });
+});

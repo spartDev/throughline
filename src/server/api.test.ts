@@ -437,6 +437,32 @@ describe('API des Signaux', () => {
     expect(unknown.json()).toEqual({ statusCode: 404, error: 'Not Found', message: 'Projet inconnu : nope', code: 'project-not-found', params: { project: 'nope' } });
     expect(typo.statusCode).toBe(400);
   });
+
+  it('sert la File de décisions quand on la demande (include=decisionQueue), avec la capacité de la configuration ; sans elle, rien ne change', async () => {
+    const awaiting: TicketHistory[] = [
+      { id: 'v1', type: 'task', statusSnapshots: snapshots(['in_progress', 3], ['awaiting_human', 2]), dependencies: [] },
+      { id: 'v2', type: 'task', statusSnapshots: snapshots(['in_progress', 3], ['in_review', 1], ['awaiting_human', 0.5]), dependencies: [] },
+      { id: 'v3', type: 'task', statusSnapshots: snapshots(['in_progress', 3], ['awaiting_human', 0.25]), dependencies: [] },
+    ];
+    const awaitingIssues = awaiting.map((h): Issue => ({ ...issue, id: h.id, status: 'awaiting_human', title: `Titre de ${h.id}`, type: 'task', priority: 2 }));
+    const projects = serviceWith({ histories: async () => awaiting, issues: async () => awaitingIssues });
+    const app = buildServer({ config: { ...config, decisionCapacity: 2 }, projects, metrics: undefined });
+    const ask = (query: string) => app.inject({ method: 'GET', url: `/api/signals${query}` });
+
+    const without = await ask('?project=beads-desktop');
+    const queued = await ask('?project=beads-desktop&include=decisionQueue');
+
+    expect(without.statusCode).toBe(200);
+    expect(without.json()).not.toHaveProperty('decisionQueue');
+    expect(queued.statusCode).toBe(200);
+    const { decisionQueue } = queued.json<SignalsResponse>();
+    expect(decisionQueue?.global).toEqual({ observed: 3, capacity: 2, state: 'over', counted: 1, unreadable: 0 });
+    expect(decisionQueue?.undetailed).toBe(0);
+    expect(decisionQueue?.eligible).toEqual(['beads-desktop']);
+    expect(decisionQueue?.items.map(({ ticket }) => ticket.id)).toEqual(['v1', 'v2', 'v3']);
+    expect(decisionQueue?.items[1]).toMatchObject({ reviewRounds: 1, integrationObserved: false, writtenIntent: 'unknown', since: expect.any(String) });
+    await app.close();
+  });
 });
 
 describe('API de « Depuis votre dernière visite »', () => {
@@ -1028,7 +1054,10 @@ describe('API : codes d’erreur (bdesk-ewr.6)', () => {
 
   it.each([
     ['un paramètre inconnu', '/api/metrics?foo=1', 'query-unknown-parameter', { parameter: 'foo', expected: ['project', 'range', 'from', 'to', 'timeZone'] }],
-    ['un paramètre inconnu des Signaux', '/api/signals?range=7d', 'query-unknown-parameter', { parameter: 'range', expected: ['project', 'timeZone'] }],
+    ['un paramètre inconnu des Signaux', '/api/signals?range=7d', 'query-unknown-parameter', { parameter: 'range', expected: ['project', 'timeZone', 'include'] }],
+    ['une inclusion inconnue des Signaux', '/api/signals?include=queue', 'query-invalid-value', { parameter: 'include', received: 'queue', expected: ['decisionQueue'] }],
+    ['une inclusion vide des Signaux', '/api/signals?include=', 'query-invalid-value', { parameter: 'include', received: '', expected: ['decisionQueue'] }],
+    ['une inclusion répétée des Signaux', '/api/signals?include=decisionQueue&include=decisionQueue', 'query-repeated', { parameter: 'include' }],
     ['un Projet vide', '/api/metrics?project=%20', 'query-empty-project', {}],
     ['un Projet vide des Signaux', '/api/signals?project=', 'query-empty-project', {}],
     ['range avec from et to', '/api/metrics?range=7d&from=2026-10-01&to=2026-10-02', 'query-range-and-dates', {}],

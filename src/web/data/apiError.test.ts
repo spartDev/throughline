@@ -118,6 +118,11 @@ describe('errorText', () => {
     ],
     'query-not-text': [{ code: 'query-not-text', params: { parameter: 'timeZone' } }, '« timeZone » doit être un texte.', '“timeZone” must be a string.'],
     'query-repeated': [{ code: 'query-repeated', params: { parameter: 'range' } }, "« range » ne peut être donné qu'une fois.", '“range” can only be given once.'],
+    'query-invalid-value': [
+      { code: 'query-invalid-value', params: { parameter: 'include', received: 'queue', expected: ['decisionQueue'] } },
+      '« include » doit valoir decisionQueue : reçu « queue ».',
+      '“include” must be decisionQueue: got “queue”.',
+    ],
     'query-invalid-instant': [
       { code: 'query-invalid-instant', params: { parameter: 'since', received: 'hier' } },
       '« since » doit être un instant ISO 8601, avec sa date, son heure et son fuseau : reçu « hier ».',
