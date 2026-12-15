@@ -1,19 +1,30 @@
 import { ArrowUpRight } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { LearningVelocity, VelocityCase } from '../../domain/velocity';
+import { SEVEN_DAYS, type LearningVelocity, type VelocityCase } from '../../domain/velocity';
 import { Duration, Elapsed } from '../epics/Figure';
 import { useFormat, useT } from '../i18n';
 import { epicName } from '../kanban/epics';
 import { cx } from '../lib/cx';
+import { SpokenText } from '../metrics/SpokenText';
 import { SectionTitle } from '../pages/Page';
 import { episodePath } from '../weekly/WeeklyLink';
 
 const summary = 'min-h-11 cursor-pointer py-3 text-ui font-semibold text-accent hover:underline';
 
-/** La précision des heures reste utile pour comparer les attentes récentes. */
+/** L'arrondi à la minute ne doit pas faire passer un délai de part ou d'autre du seuil pour 168 h exactement. */
+export function Delay({ ms }: { ms: number }) {
+  const words = useT().metrics.velocity;
+  const { formatDuration } = useFormat();
+  if (ms === SEVEN_DAYS || Math.round(ms / 60_000) !== SEVEN_DAYS / 60_000) return <Elapsed ms={ms} />;
+  const under = ms < SEVEN_DAYS;
+  return <SpokenText written={`${under ? '<' : '>'}\u00a0${formatDuration(SEVEN_DAYS)}`} spoken={under ? words.justUnder : words.justOver} />;
+}
+
+/** Garder les heures tant que l'arrondi en jours ne distingue pas encore le recul du seuil. */
 export function Age({ ms }: { ms: number }) {
-  return ms >= 7 * 86_400_000 ? <Duration ms={ms} /> : <Elapsed ms={ms} />;
+  const { formatDuration } = useFormat();
+  return ms > SEVEN_DAYS && formatDuration(ms) !== formatDuration(SEVEN_DAYS) ? <Duration ms={ms} /> : <Delay ms={ms} />;
 }
 
 type Origin = Pick<VelocityCase, 'epic' | 'episodeId'> & { evidenceId?: string };
@@ -48,8 +59,8 @@ function Breakdown({ item }: { item: LearningVelocity['verified']['cases'][numbe
         <span className="flex-1" style={pattern} />
       </div>
       <p className="tnum flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-2">
-        <span><span aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-xs bg-accent" /><Elapsed ms={item.decisionMs} /> {words.deciding}</span>
-        <span><span aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-xs bg-well" style={pattern} /><Elapsed ms={item.applicationMs} /> {words.applying}</span>
+        <span><span aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-xs bg-accent" /><Delay ms={item.decisionMs} /> {words.deciding}</span>
+        <span><span aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-xs bg-well" style={pattern} /><Delay ms={item.applicationMs} /> {words.applying}</span>
       </p>
     </div>
   );
@@ -87,12 +98,12 @@ function Case({ item, projectId, oldest }: { item: VelocityCase; projectId: stri
           {oldest ? <span className="font-medium text-ink-2"> · {words.oldest}</span> : null}
         </span>
         {'ageMs' in item ? <p className="tnum text-ui text-ink-2">{learning.waiting} <strong className="text-base text-ink"><Age ms={item.ageMs} /></strong></p> : null}
-        {'adaptationMs' in item ? <strong className="tnum text-lg"><span className="sr-only">{learning.elapsed} </span><Elapsed ms={item.adaptationMs} /></strong> : null}
+        {'adaptationMs' in item ? <strong className="tnum text-lg"><span className="sr-only">{learning.elapsed} </span><Delay ms={item.adaptationMs} /></strong> : null}
       </header>
       <h3 id={id} className="font-semibold leading-snug">{item.proof.observation}</h3>
       {state === 'to_apply' ? <p className="text-ui text-ink-2">{learning.after} · {item.arbitration?.planAfter}</p> : null}
       {'applicationMs' in item ? <Breakdown item={item} /> : 'decisionMs' in item ? (
-        <p className="tnum text-ui text-ink-2"><Elapsed ms={item.decisionMs} /> {learning.deciding}</p>
+        <p className="tnum text-ui text-ink-2"><Delay ms={item.decisionMs} /> {learning.deciding}</p>
       ) : null}
       {horizon === 'excluded' ? (
         <p className="text-ui text-ink-2">{state === 'uncertain' ? words.uncertainOrder : state === 'incomplete' || state === 'inconsistent' || state === 'unverified' ? words[state] : null}</p>

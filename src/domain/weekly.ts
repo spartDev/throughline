@@ -42,8 +42,9 @@ export function reviewWeek(requested: string | undefined, now: number, timeZone:
 }
 
 type DateField = string | undefined | null;
-type Cutoff = Pick<ReviewWeek, 'asOf' | 'end'>;
-const later = (date: DateField, week: Cutoff) => !!date && (Date.parse(date) >= week.end || Date.parse(date) > week.asOf);
+/** Seul le Bilan a une fin de semaine exclue. Sans elle, Learning Velocity suit les cas jusqu'à la lecture incluse. */
+type Cutoff = { asOf: number; end?: number };
+const later = (date: DateField, week: Cutoff) => !!date && (Date.parse(date) > week.asOf || (week.end !== undefined && Date.parse(date) >= week.end));
 export const inWeek = (date: DateField, week: ReviewWeek) => !!date && !later(date, week) && Date.parse(date) >= week.start;
 
 /** Un épisode ne figure que sous une rubrique. Un arbitrage peut s'appuyer sur plusieurs observations. */
@@ -104,7 +105,9 @@ function atCutoff(episode: Episode, week: Cutoff): ProjectedEpisode {
     experiment: experiment && {
       ...experiment,
       startedAt: later(experiment.startedAt, week) ? null : experiment.startedAt,
-      observationAnchorAt: later(experiment.observationAnchorAt, week) ? undefined : experiment.observationAnchorAt,
+      // Une ancre postérieure à la semaine est masquée. À la lecture, une ancre encore future contredit l'observation (ADR 0012).
+      observationAnchorAt: later(experiment.observationAnchorAt, week)
+        ? (week.end === undefined ? null : undefined) : experiment.observationAnchorAt,
     },
     followUp: !followUp ? undefined : checkLater ? {
       question: followUp.question, observedAt: undefined, observation: undefined, reference: undefined, verdict: undefined,
@@ -124,10 +127,11 @@ function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff
     const group = arbitration ?? groups.find((item) => item.decisiveEvidenceId === evidenceId);
     if (!group && available.has(evidenceId) && cited.has(evidenceId)) continue;
     const evidenceIds = arbitration?.evidenceIds ?? group?.evidenceIds.filter((id) => available.has(id)) ?? [evidenceId];
-    if ('changeId' in step) {
-      const first = changes.find((change) => change.id === step.changeId)!;
-      const at = Date.parse(first.effectiveAt!);
-      const disputed = original.changes.some((change) => change.arbitrationId === first.arbitrationId
+    const first = 'changeId' in step ? changes.find((change) => change.id === step.changeId) : undefined;
+    // À la lecture, une clôture déjà connue contredit aussi l'attente, mais pas un premier changement strictement antérieur.
+    if (first || (week.end === undefined && step.state === 'to_apply')) {
+      const at = first ? Date.parse(first.effectiveAt!) : week.asOf;
+      const disputed = original.changes.some((change) => change.arbitrationId === arbitration?.id
         && later(change.effectiveAt, week) && change.basis === 'history' && change.kind !== 'control_applied'
         && change.reference && (closures.get(change.reference) ?? Infinity) <= at);
       if (disputed) {

@@ -4,7 +4,7 @@ import type { Evidence } from './learning-input';
 import { percentile } from './metrics';
 import { projectedEpisodes, type ProjectLearning } from './weekly';
 
-const SEVEN_DAYS = 7 * 24 * 3_600_000;
+export const SEVEN_DAYS = 7 * 24 * 3_600_000;
 export const MIN_MEDIAN = 4;
 export const MIN_P85 = 10;
 
@@ -68,17 +68,17 @@ export function learningVelocity(source: ProjectLearning, period: Pick<Period, '
   let minFollowUpMs = Infinity;
   let maxFollowUpMs = 0;
   const traces = source.historyUnavailable ? [] : source.traces.filter((trace) => trace.at <= now);
-  const entries = projectedEpisodes({ ...source, traces }, { asOf: now, end: Infinity });
+  const entries = projectedEpisodes({ ...source, traces }, { asOf: now });
   for (const { epic, episode, original, input } of entries) {
     const origin = { epic, episodeId: episode.id };
     const before = cases.length;
     const cited = new Set(original.arbitrations.flatMap((item) => item.evidenceIds));
-    for (const step of episode.steps) {
-      const { evidenceId } = step;
+    // La projection peut masquer une preuve sans date déjà citée en appui d'un autre choix.
+    for (const proof of original.evidence) {
+      const evidenceId = proof.id;
       const choice = original.arbitrations.find((item) => item.decisiveEvidenceId === evidenceId);
       // Même si l'arbitrage est encore masqué, un simple appui ne crée pas un second cas.
       if (!choice && cited.has(evidenceId)) continue;
-      const proof = original.evidence.find((item) => item.id === evidenceId)!;
       const available = proof.availableAt ? Date.parse(proof.availableAt) : NaN;
       if (available > now) continue;
       if (!Number.isFinite(available) || !proof.observation || !proof.reference || !proof.sourceKind) {
@@ -86,6 +86,7 @@ export function learningVelocity(source: ProjectLearning, period: Pick<Period, '
         continue;
       }
       if (available < period.start || available >= period.end) continue;
+      const step = episode.steps.find((item) => item.evidenceId === evidenceId)!;
       const followUpMs = now - available;
       minFollowUpMs = Math.min(minFollowUpMs, followUpMs);
       maxFollowUpMs = Math.max(maxFollowUpMs, followUpMs);

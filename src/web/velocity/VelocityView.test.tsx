@@ -107,6 +107,35 @@ describe('Learning Velocity à la demande', () => {
     await screen.findByRole('button', { name: 'Copier le rapport' });
   });
 
+  it.each(['lien', 'Précédent'])('rend le focus aux Métriques du Projet au retour par %s', async (back) => {
+    serve();
+    const { user, router } = renderApp(path + filters, { strict: true });
+    (await screen.findByRole('link', { name: 'Learning Velocity' })).focus();
+    await user.keyboard('{Enter}');
+    await ready();
+    if (back === 'lien') {
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(link('Retour aux métriques'));
+      await user.keyboard('{Enter}');
+    } else await act(() => router.navigate(-1));
+    await screen.findByRole('link', { name: 'Learning Velocity' });
+    expect(router.state.location.search).toBe(filters);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Métriques' }));
+    await user.tab();
+    expect(screen.getByRole('main').contains(document.activeElement)).toBe(true);
+  });
+
+  it('ne reprend pas le focus déjà déplacé hors de l’analyse avant Précédent', async () => {
+    serve();
+    const { router } = renderApp([path, velocity]);
+    await ready();
+    const elsewhere = link('Aller au contenu');
+    elsewhere.focus();
+    await act(() => router.navigate(-1));
+    await screen.findByRole('link', { name: 'Learning Velocity' });
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('depuis le Bilan, suit les observations après la semaine et retrouve au clavier le bon épisode et le bon cas', async () => {
     const { fetch, reads } = serve(source(observed('panneau'), episode));
     const origin = '?week=2026-10-19&range=7d&by=type&tab=flow';
@@ -161,6 +190,30 @@ describe('Learning Velocity à la demande', () => {
     expect(text()).not.toContain('0 %');
     expect(text()).not.toMatch(/Médiane \d/);
     expect(screen.getAllByRole('link').some((item) => item.getAttribute('href')?.startsWith('https:'))).toBe(false);
+  });
+
+  it.each([
+    ['fr', -1, '< 7 j', 'un peu moins de 7 jours'],
+    ['fr', 0, '168 h', '168 heures'],
+    ['fr', 1, '> 7 j', 'un peu plus de 7 jours'],
+    ['en', -1000, '< 7 d', 'just under 7 days'],
+    ['en', 0, '168 h', '168 hours'],
+    ['en', 1000, '> 7 d', 'just over 7 days'],
+  ] as const)('distingue le recul et le délai de 168 h à l’écran et à l’oral (%s, écart de %i ms)', async (language, delta, shown, spoken) => {
+    const instant = available + 168 * hour + delta;
+    vi.setSystemTime(instant);
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    serve(source({ ...episode, changes: [{ ...change, basis: 'declared', effectiveAt: new Date(instant).toISOString() }] }));
+    renderApp(velocity, { languageSwitch: true });
+    const row = await screen.findByRole('article', { name: proof.observation });
+    const follow = language === 'fr' ? 'Recul' : 'Follow-up time';
+    const changeLabel = language === 'fr' ? 'pour le changement déclaré' : 'for the reported change';
+    for (const [read, value] of [[shownText, shown], [spokenText, spoken]] as const) {
+      const all = plain(read(screen.getByRole('main')));
+      expect(all).toContain(`${follow} ${value}`);
+      expect(all).toContain(`${value} ${changeLabel}`);
+      expect(plain(read(row))).toContain(value);
+    }
   });
 
   it('sépare les deux origines, affiche les seuils atteints et le dénominateur complet à sept jours', async () => {

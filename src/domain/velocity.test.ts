@@ -118,6 +118,55 @@ describe('de l’observation au premier changement de plan', () => {
     expect(report.episodeCount).toBe(1);
   });
 
+  it('recense une preuve déterminante sans date même quand son choix reste masqué et qu’elle sert déjà d’appui', () => {
+    const data = project({
+      ...verified, evidence: [proof, { ...proof, id: 'bis', availableAt: undefined }, { ...proof, id: 'appui' }],
+      arbitrations: [
+        { ...decision, evidenceIds: [proof.id, 'bis', 'appui'] },
+        { ...decision, id: 'second', decisiveEvidenceId: 'bis', evidenceIds: ['bis'], decidedAt: at(250) },
+      ],
+    });
+    for (const hours of [200, 250]) {
+      const report = learningVelocity(data, week, start + hours * hour);
+      expect(report.quality.unplaced).toMatchObject([{ evidenceId: 'bis', reason: 'date' }]);
+      expect(report.cases).toMatchObject([{ evidenceId: proof.id, state: 'incomplete' }]);
+    }
+  });
+
+  it('écarte le délai et le bilan humain quand l’ancre d’observation est encore à venir', () => {
+    const experiment = { startedAt: at(-1), observationAnchorAt: at(250), observeAfterDays: 7 };
+    const data = project({ ...verified, experiment });
+    const report = learningVelocity(data, week, start + 200 * hour);
+    expect(report).toMatchObject({
+      cases: [{ state: 'inconsistent' }], verified: { cases: [] }, assessments: [], sevenDays: { eligible: 0, excluded: 1 },
+    });
+    expect(report.cases[0]).not.toHaveProperty('adaptationMs');
+    expect(JSON.stringify(report)).not.toContain(experiment.observationAnchorAt);
+    expect(weeklyLearning(data, week).facts[0]?.category).toBe('to_decide');
+    expect(learningVelocity(data, week, start + 250 * hour).verified.cases).toHaveLength(1);
+  });
+
+  it.each([3, 5, 25, 200])('ne fait pas attendre une application future déjà contredite par une clôture à %i h', (closed) => {
+    const future = { ...change, effectiveAt: at(250) };
+    const data = project({ ...verified, changes: [future] });
+    data.traces[0]!.at = start + closed * hour;
+    const report = learningVelocity(data, week, start + 200 * hour);
+    expect(report).toMatchObject({ open: [], sevenDays: { eligible: 0, waiting: 0, excluded: 1 } });
+    expect(report.cases[0]).not.toHaveProperty('ageMs');
+    expect(JSON.stringify(report)).not.toContain(future.reference);
+    expect(JSON.stringify(report)).not.toContain(future.effectiveAt);
+  });
+
+  it('conserve une attente avant la clôture et un premier changement antérieur à une autre clôture', () => {
+    const future = { ...change, effectiveAt: at(250) };
+    const data = project({ ...verified, changes: [future] });
+    expect(learningVelocity(data, week, start + 24 * hour).open).toMatchObject([{ state: 'to_apply' }]);
+    const earlier = { ...change, id: 'filet', basis: 'declared', reference: 'journal 9', effectiveAt: at(20) };
+    const report = learningVelocity(project({ ...verified, changes: [future, earlier] }), week, start + 200 * hour);
+    expect(report.cases).toMatchObject([{ state: 'declared', adaptationMs: 20 * hour }]);
+    expect(JSON.stringify(report)).not.toContain(future.reference);
+  });
+
   it('ne remplace jamais un premier changement incertain, même si une autre application est vérifiable', () => {
     const action = { ...change, id: 'autre', basis: 'declared', reference: 'relevé 2' };
     const read = (...changes: unknown[]) => learningVelocity(project({ ...verified, changes }), week, start + 96 * hour).cases[0]!;

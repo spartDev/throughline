@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { projectInSentence } from '../data/projectNames';
 import { useT } from '../i18n';
+import { focusContainer, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { LazyMetricsView } from '../metrics/LazyMetricsView';
 import { requestsVelocity } from '../paths';
@@ -24,6 +25,16 @@ export function MetricsPage() {
   const analyze = requestsVelocity(params);
   const words = analyze ? velocity : weekly;
   useDocumentTitle(analyze || review ? words.title : texts.title, project.name);
+
+  // Lien de retour ou Précédent : le titre des Métriques existe déjà même si la vue du flux est encore en chargement.
+  const analysisProject = useRef<string | null>(null);
+  useEffect(() => {
+    const returning = analysisProject.current === project.id && !analyze && !review;
+    analysisProject.current = analyze ? project.id : null;
+    if (!returning || !focusIsAdrift()) return;
+    const title = document.querySelector('main h1');
+    if (title && focusContainer(title)) revealOnReturn(title, 'center');
+  }, [analyze, review, project.id]);
 
   const warning = params.has('velocity') && !analyze
     ? <p role="status" aria-label={velocity.title} className="px-4 pt-4 text-ui text-ink-2">{velocity.invalidLink}</p> : null;

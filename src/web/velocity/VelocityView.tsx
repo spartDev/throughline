@@ -4,7 +4,6 @@ import { Link, useLocation, useNavigationType, useSearchParams } from 'react-rou
 import { learningVelocity, MIN_MEDIAN, MIN_P85, type LearningVelocity } from '../../domain/velocity';
 import { useProjectLearning } from '../data/hooks';
 import type { Project } from '../data/types';
-import { Elapsed } from '../epics/Figure';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
@@ -16,7 +15,7 @@ import { PRESET_DAYS, PRESETS } from '../metrics/params';
 import { Page, SectionTitle } from '../pages/Page';
 import { paths } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
-import { Age, CaseList, Coverage, Effects } from './Cases';
+import { Age, CaseList, Coverage, Delay, Effects } from './Cases';
 import { velocityPeriod } from './period';
 
 function PeriodPicker({ choice }: { choice: ReturnType<typeof velocityPeriod> }) {
@@ -66,8 +65,8 @@ function Answer({ group, verified }: { group: LearningVelocity['verified']; veri
   return (
     <p className="flex flex-wrap items-baseline gap-x-2 text-ui">
       <strong className="tnum inline-flex flex-wrap gap-x-1 text-xl font-bold text-accent sm:text-2xl">
-        {medianMs !== null ? <Elapsed ms={medianMs} /> : cases.map((item, index) => (
-          <span key={index}>{index ? ' · ' : null}<Elapsed ms={item.adaptationMs} /></span>
+        {medianMs !== null ? <Delay ms={medianMs} /> : cases.map((item, index) => (
+          <span key={index}>{index ? ' · ' : null}<Delay ms={item.adaptationMs} /></span>
         ))}
       </strong>{' '}
       {medianMs !== null ? words.medianDelay(count, verified) : words.delays(count, cases.length, verified)}
@@ -116,14 +115,14 @@ function Distribution({ report, kind, projectId }: { report: LearningVelocity; k
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h3 className="font-bold">{words[kind]} · {words.cases(formatCount(cases.length))}</h3>
           {medianMs !== null ? (
-            <p className="tnum text-ui">{words.median} <strong className="text-lg"><Elapsed ms={medianMs} /></strong>
-              {p85Ms !== null ? <> · {words.p85} <strong className="text-lg"><Elapsed ms={p85Ms} /></strong></> : null}
+            <p className="tnum text-ui">{words.median} <strong className="text-lg"><Delay ms={medianMs} /></strong>
+              {p85Ms !== null ? <> · {words.p85} <strong className="text-lg"><Delay ms={p85Ms} /></strong></> : null}
             </p>
           ) : null}
         </div>
         {decisionMedianMs !== null && applicationMedianMs !== null ? (
           <p className="tnum text-ui text-ink-2">
-            {words.stages} · <Elapsed ms={decisionMedianMs} /> {learning.deciding} · <Elapsed ms={applicationMedianMs} /> {learning.applying}
+            {words.stages} · <Delay ms={decisionMedianMs} /> {learning.deciding} · <Delay ms={applicationMedianMs} /> {learning.applying}
           </p>
         ) : null}
       </div>
