@@ -8,9 +8,11 @@ Le calcul reprend les [contrôles de l’Epic](0012-apprentissage-sur-l-epic.md)
 
 - **À appliquer** apparaît une fois par choix de changer encore en attente, à partir de **D** + 168 heures écoulées, borne comprise. **D** est l’instant déclaré de l’Arbitrage. L’application retire ce rappel.
 - **Effet à mesurer** apparaît dès qu’un changement exploitable est vérifié ou déclaré, une fois par épisode. L’âge et la provenance se rapportent à la dernière application fiable. Des applications simultanées peuvent établir un changement même sans Délai d’adaptation. À égalité, les deux provenances sont indiquées si nécessaire. La question ouverte prime sur la cible de départ puis sur le nouveau plan. Un autre choix encore à appliquer reste distinct.
-- Seul un bilan humain valide, strictement postérieur aux applications, retire le contrôle, quel que soit le verdict. Un bilan incomplet ou incohérent demande vérification. Une clôture douteuse ne prouve aucune action.
+- Seul un bilan humain valide, strictement postérieur aux applications, retire le contrôle, quel que soit le verdict. Un bilan incomplet ou incohérent demande vérification. Sans effet fiable auquel rattacher cet avertissement, le Brief signale une lecture partielle.
 
-À âge égal, l’ordre suit les identifiants du Projet, de l’Epic, de l’épisode puis de l’Arbitrage. Le lien vers l’épisode ajoute `brief=effect` ou `brief=apply&arbitration=…`. Ces identifiants suffisent à retrouver la ligne même depuis un lien partagé.
+Une clôture déjà connue peut contredire la date annoncée pour une application à venir. Elle rend la lecture partielle et invalide l’attente ou les premiers changements qu’elle précède ou rejoint, même ex æquo. Un premier changement strictement antérieur reste fiable. Si la lignée devient indisponible, le Brief écarte les seuls Arbitrages qui dépendent de ces vérifications.
+
+À âge égal, l’ordre suit les identifiants du Projet, de l’Epic, de l’épisode puis de l’Arbitrage. Le lien vers l’épisode ajoute `brief=effect` ou `brief=apply&arbitration=…`. Ces identifiants suffisent à retrouver la ligne même depuis un lien partagé. Pour « Précédent », chaque entrée de l’historique de l’accueil garde une seule ligne de départ, celle du Brief ou celle de la File.
 
 ## Une lecture à la demande
 

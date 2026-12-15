@@ -1,6 +1,6 @@
 import { ABANDON_LINK_TYPES, DECLINED_LABEL } from '../../domain/abandon';
 import { analyzeLearning, type Learning, type TicketTrace } from '../../domain/learning';
-import { parseLearning, type LearningInput } from '../../domain/learning-input';
+import { historyReference, parseLearning, type LearningInput } from '../../domain/learning-input';
 import type { ProjectLearning } from '../../domain/weekly';
 import { isMeasured } from '../../domain/measured';
 import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
@@ -127,8 +127,9 @@ function inputOf(row: Row): LearningInput {
 
 function collectReferences(input: LearningInput, local: Set<string>) {
   for (const { changes } of input.episodes) {
-    for (const { kind, basis, reference } of changes) {
-      if (basis === 'history' && (kind === 'declined_ticket' || kind === 'delivered_ticket') && reference && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,254}$/u.test(reference)) local.add(reference);
+    for (const change of changes) {
+      const reference = historyReference(change);
+      if (reference) local.add(reference);
     }
   }
 }

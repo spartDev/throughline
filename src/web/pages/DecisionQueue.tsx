@@ -1,6 +1,6 @@
 import { ArrowRight, Clock, FileText, GitMerge, MessageSquareText, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { type MouseEvent, useEffect, useId, useRef } from 'react';
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { Link, type To, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { ticketTitle } from '../data/helpers';
 import type { DecisionLoad, DecisionQueue, DecisionQueueItem, Project, SignalsResponse } from '../data/types';
 import { typeMeta } from '../design/issue-palette';
@@ -62,15 +62,29 @@ export interface Refresh {
 }
 
 /**
- * La ligne d'où l'on est parti vers le Panneau d'un ticket, écrite dans l'état de l'entrée d'historique de la page qu'on quitte (comme `openedFromCard` l'est dans
- * celle qu'ouvre une carte) : au retour sur cette entrée (« Retour » du navigateur, ou la fermeture du Panneau, qui revient d'autant d'entrées : un `POP`), le
+ * La ligne d'où l'on est parti vers un ticket ou un épisode reste dans l'état de l'entrée d'historique de la page qu'on quitte.
+ * Au retour sur cette entrée (« Retour » du navigateur, ou la fermeture du Panneau, qui revient d'autant d'entrées : un `POP`), le
  * focus revient sur le lien de cette ligne, ou sur le titre de la file si elle a disparu entre-temps. Le navigateur garde l'état d'une entrée d'un rechargement à
  * l'autre, et le rend à chaque retour sur elle (« Retour », « Suivant », « Retour ») ; une page chargée à neuf (adresse tapée, favori, onglet ouvert à côté) a une
  * entrée à elle, sans état : rien n'y revient. L'état d'une entrée vient du navigateur : on ne se fie pas à sa forme.
  */
-const leftFromRow = (state: unknown, row: string) => ({ ...(typeof state === 'object' && state !== null ? state : {}), leftFromQueueRow: row });
+export function useOpenFromSignals() {
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  return (event: MouseEvent<HTMLAnchorElement>, to: To, row: { leftFromQueueRow: string } | { briefTarget: string }) => {
+    if (!opensHere(event)) return;
+    event.preventDefault();
+    // Seul le dernier départ compte. Attendre le remplacement de l'entrée avant d'en ouvrir une autre.
+    const kept = typeof state === 'object' && state !== null ? state : {};
+    const from = { ...kept, leftFromQueueRow: undefined, briefTarget: undefined, ...row };
+    void (async () => {
+      await navigate({ pathname, search, hash }, { replace: true, state: from });
+      await navigate(to);
+    })();
+  };
+}
 
-/** La ligne que l'état de l'entrée dit avoir quittée (voir `leftFromRow`), ou `null`. */
+/** La ligne que l'état de l'entrée dit avoir quittée (voir `useOpenFromSignals`), ou `null`. */
 function rowLeftFrom(state: unknown): string | null {
   const row = typeof state === 'object' && state !== null && 'leftFromQueueRow' in state ? state.leftFromQueueRow : null;
   return typeof row === 'string' ? row : null;
@@ -138,7 +152,7 @@ export function DecisionQueueSection({
     });
   }, []);
 
-  // Le retour à sa place, quand la page revient sur l'entrée d'où l'on était parti vers un ticket (voir `leftFromRow`), une fois par arrivée sur elle. Après le
+  // Le retour à sa place, quand la page revient sur l'entrée d'où l'on était parti vers un ticket (voir `useOpenFromSignals`), une fois par arrivée sur elle. Après le
   // Panneau, qui rend le focus en se fermant (au contenu principal : sa carte d'origine n'est pas là) : un effet qui suit le sien. Un retour vient d'une autre
   // entrée de ce document : la page rechargée sur cette entrée même (la première que l'application voit) n'y revient pas, elle est chargée à neuf. Le focus que
   // l'utilisateur a mis ailleurs n'est pas déplacé.
@@ -278,23 +292,11 @@ export function Freshness({ generatedAt, refresh, computed }: { generatedAt: str
 function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: NamedProject[]; local: boolean }) {
   const { t } = useLanguage();
   const text = t.shell.decisionQueue;
-  const { pathname, search, hash, state } = useLocation();
-  const navigate = useNavigate();
+  const open = useOpenFromSignals();
   const only = !local && queue.items.length === 1;
   const Wrapper = only ? 'div' : 'ol';
   const Row = only ? 'article' : 'li';
   if (!queue.items.length) return null;
-
-  function openRequest(event: MouseEvent<HTMLAnchorElement>, item: DecisionQueueItem) {
-    if (!opensHere(event)) return;
-    // L'entrée qu'on quitte garde sa ligne, puis le Panneau s'ouvre dans l'entrée suivante : deux navigations, l'une après l'autre (lancée pendant la
-    // première, la seconde l'interromprait, et l'entrée ne garderait rien).
-    event.preventDefault();
-    void (async () => {
-      await navigate({ pathname, search, hash }, { replace: true, state: leftFromRow(state, rowKey(item)) });
-      await navigate(paths.issue(item.project, item.ticket.id));
-    })();
-  }
 
   return (
     <Wrapper
@@ -314,7 +316,8 @@ function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: 
               featured ? 'gap-2 p-3 sm:gap-3 sm:p-5' : 'gap-1 px-3 py-2.5',
             )}
           >
-            <Request item={item} projects={projects} featured={featured} onOpen={(event) => openRequest(event, item)} />
+            <Request item={item} projects={projects} featured={featured}
+              onOpen={(event) => open(event, paths.issue(item.project, item.ticket.id), { leftFromQueueRow: rowKey(item) })} />
           </Row>
         );
       })}

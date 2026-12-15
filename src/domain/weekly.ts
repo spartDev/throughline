@@ -1,6 +1,6 @@
 import { addDays, calendarElapsed, dayOf, MIN_CUSTOM_DAY, startOfDay, weeksUntil } from './calendar';
 import { analyzeLearning, type LearningEpisode, type LearningStep, type ProjectedEpisode, type TicketTrace } from './learning';
-import type { Change, Episode, LearningInput } from './learning-input';
+import { type Change, type Episode, historyReference, type LearningInput } from './learning-input';
 
 /** Au Dernier commit. Le serveur ne transmet que les clés décodées et les clôtures des tickets cités (ADR 0013). */
 export interface ProjectLearning {
@@ -116,32 +116,38 @@ function atCutoff(episode: Episode, week: Cutoff): ProjectedEpisode {
 }
 
 /** Conserver les contraintes du Dernier commit sans remettre un choix ou une application à venir dans le récit. */
-function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff, closures: ReadonlyMap<string, number>): ReviewEpisode {
+function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff, closures: ReadonlyMap<string, number>) {
   // Avant le choix, ne réunir les appuis qu’à partir du moment où la preuve déterminante est disponible.
   const available = new Set(episode.evidence.filter((item) => item.availableAt).map((item) => item.id));
   const groups = original.arbitrations.filter((item) => available.has(item.decisiveEvidenceId));
   const cited = new Set(groups.flatMap((item) => item.evidenceIds));
   const steps: ReviewEpisode['steps'] = [];
+  let conflictingClosure = false;
   for (const step of episode.steps) {
     const { evidenceId, arbitration, changes } = step;
     const group = arbitration ?? groups.find((item) => item.decisiveEvidenceId === evidenceId);
     if (!group && available.has(evidenceId) && cited.has(evidenceId)) continue;
     const evidenceIds = arbitration?.evidenceIds ?? group?.evidenceIds.filter((id) => available.has(id)) ?? [evidenceId];
-    const first = 'changeId' in step ? changes.find((change) => change.id === step.changeId) : undefined;
-    // À la lecture, une clôture déjà connue contredit aussi l'attente, mais pas un premier changement strictement antérieur.
-    if (first || (week.end === undefined && step.state === 'to_apply')) {
-      const at = first ? Date.parse(first.effectiveAt!) : week.asOf;
-      const disputed = original.changes.some((change) => change.arbitrationId === arbitration?.id
-        && later(change.effectiveAt, week) && change.basis === 'history' && change.kind !== 'control_applied'
-        && change.reference && (closures.get(change.reference) ?? Infinity) <= at);
-      if (disputed) {
+    // Une clôture déjà connue contredit l'attente ou les premiers changements, ex æquo compris.
+    // Strictement postérieure, elle laisse le premier changement fiable mais le Brief signale le désaccord.
+    const applied = 'changeId' in step || (step.state === 'uncertain' && step.simultaneous);
+    if (applied || (week.end === undefined && step.state === 'to_apply')) {
+      let closed = Infinity;
+      for (const change of original.changes) {
+        if (change.arbitrationId !== arbitration?.id || !later(change.effectiveAt, week)) continue;
+        const reference = historyReference(change);
+        if (reference) closed = Math.min(closed, closures.get(reference) ?? Infinity);
+      }
+      if (closed <= week.asOf) conflictingClosure = true;
+      const at = applied ? Math.min(...changes.map((change) => Date.parse(change.effectiveAt!))) : week.asOf;
+      if (closed <= at) {
         steps.push({ evidenceId, evidenceIds, arbitration, changes, state: 'uncertain' });
         continue;
       }
     }
     steps.push({ ...step, evidenceIds });
   }
-  return { ...episode, steps };
+  return { episode: { ...episode, steps }, conflictingClosure };
 }
 
 /** Le délai prévu suit l'heure du mur (ADR 0004). Il ne date ni un résultat ni une preuve. */
@@ -199,7 +205,7 @@ export function projectedEpisodes(source: ProjectLearning, cutoff: Cutoff) {
   const { episodes } = analyzeLearning({ episodes: entries.map((entry) => entry.input), invalid: false }, cutoff.asOf, source.traces);
   const closures = new Map(source.traces.map((trace) => [trace.id, trace.at]));
   return entries.map((entry, index) => ({
-    ...entry, episode: reviewEpisode(episodes[index]!, entry.original, cutoff, closures),
+    ...entry, ...reviewEpisode(episodes[index]!, entry.original, cutoff, closures),
   }));
 }
 

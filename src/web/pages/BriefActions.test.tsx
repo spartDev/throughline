@@ -1,6 +1,6 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BriefActions } from '../../domain/brief';
+import { briefOf, type BriefActions } from '../../domain/brief';
 import { analyzeLearning } from '../../domain/learning';
 import { parseLearning } from '../../domain/learning-input';
 import { signalsQuery } from '../data/hooks';
@@ -131,6 +131,25 @@ describe('Suites du Brief à l’accueil', () => {
     expect(screen.queryByText(/apprentissages.*incomplets ou invérifiables/)).toBeNull();
   });
 
+  it('avertit d’un relevé prématuré sans inventer d’effet ni conclure que rien ne demande attention', async () => {
+    const input = parseLearning({ version: 1, episodes: [{
+      id: origin.episodeId,
+      evidence: [{ id: 'p', availableAt: '2026-12-01T07:00:00Z', sourceKind: 'metric', reference: 'journal', observation: 'Deux retards.' }],
+      arbitrations: [{
+        id: 'tri', decisiveEvidenceId: 'p', evidenceIds: ['p'], decidedAt: '2026-12-01T08:00:00Z', choice: 'adjust',
+        reason: 'Lots en retard.', planBefore: 'Attendre.', planAfter: next.planAfter,
+      }],
+      followUp: { question: effect.text, observedAt: '2026-12-01T09:00:00Z', reference: 'registre', observation: 'Un retard.', verdict: 'missed' },
+    }] });
+    const learning = { epicCount: 1, epics: [{ ...epic, input }], traces: [] };
+    serve(briefOf([{ id: atelier.id, learning }], now));
+    renderApp('/');
+    await screen.findByRole('button', { name: 'Actualiser' });
+    expect(screen.queryByText('Rien à regarder')).toBeNull();
+    expect(screen.queryByText('Effet à mesurer')).toBeNull();
+    expect(screen.getByText(/apprentissages.*incomplets ou invérifiables/)).toBeTruthy();
+  });
+
   it('garde le calcul à l’écran si Actualiser échoue, puis retire les actions résolues au prochain calcul', async () => {
     const { fetch, update } = serve();
     const { user } = renderApp('/');
@@ -174,6 +193,97 @@ describe('Suites du Brief à l’accueil', () => {
 });
 
 describe('De l’accueil à l’épisode et retour', () => {
+  async function expectReturned() {
+    await apply();
+    await waitFor(() => expect(document.activeElement).toBe(link(next.planAfter)));
+    expect(link(next.planAfter).closest('details')?.open).toBe(true);
+  }
+
+  it('retrouve la ligne après un rechargement sur l’épisode, sans la cibler au chargement de l’accueil même', async () => {
+    serve();
+    const view = renderApp({ pathname: '/', state: { leftFromQueueRow: 'at/at-2' } });
+    let home = view.router.state.location;
+    const stop = view.router.subscribe(({ location }) => {
+      if (location.pathname === '/') home = location;
+    });
+    await view.user.click((await apply()).querySelector('summary')!);
+    await view.user.click(link(next.planAfter));
+    await article();
+    const episode = view.router.state.location;
+    stop();
+    view.unmount();
+    expect(home.state?.leftFromQueueRow).toBeUndefined();
+
+    // Le navigateur garde l’état des entrées d’historique. L’application repart de zéro.
+    vi.resetModules();
+    const fresh = await import('../test/render');
+    const reloaded = fresh.renderApp([home, episode]);
+    await article();
+    await act(() => reloaded.router.navigate(-1));
+    await expectReturned();
+    reloaded.unmount();
+    fresh.renderApp(home);
+    expect((await apply()).querySelector('details')!.open).toBe(false);
+  });
+
+  it('retrouve aussi la ligne par Suivant après un retour depuis un lien direct', async () => {
+    serve();
+    const { router, user } = renderApp(address);
+    await article();
+    await user.click(screen.getByRole('link', { name: 'Retour au Brief' }));
+    await expectReturned();
+    await act(() => router.navigate(-1));
+    await article();
+    await act(() => router.navigate(1));
+    await expectReturned();
+  });
+
+  it('laisse les clics modifiés au navigateur sans marquer la ligne comme quittée', async () => {
+    serve();
+    const { router } = renderApp('/');
+    await apply();
+    const home = router.state.location;
+    const stay = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stay);
+    try {
+      for (const init of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { button: 1 }]) {
+        fireEvent.click(link(first.planAfter), init);
+      }
+    } finally {
+      document.removeEventListener('click', stay);
+    }
+    expect(router.state.location).toEqual(home);
+  });
+
+  it('attend la réponse à jour si un calcul partiel sans la ligne est en cache', async () => {
+    const { update, reads } = serve({ ...empty, partial: true });
+    const { router, user } = renderApp(address);
+    await article();
+    await user.click(screen.getByRole('link', { name: 'Retour au Brief' }));
+    await screen.findByText(/apprentissages.*incomplets ou invérifiables/);
+    expect(document.activeElement).toBe(title());
+    await act(() => router.navigate(-1));
+    await article();
+    update(actions());
+    vi.setSystemTime(now + 20_000);
+    await user.click(screen.getByRole('link', { name: 'Retour au Brief' }));
+    await expectReturned();
+    expect(reads().filter((url) => url === signals)).toHaveLength(2);
+  });
+
+  it('retrouve la ligne après Réessayer quand le premier retour a échoué', async () => {
+    const { fetch } = serve();
+    const restore = failRequests(fetch, (url) => url === signals);
+    const { user } = renderApp(address);
+    await article();
+    await user.click(screen.getByRole('link', { name: 'Retour au Brief' }));
+    const error = await screen.findByText('Impossible de lire les Signaux');
+    expect(document.activeElement).toBe(title());
+    restore();
+    await user.click(within(error.closest('[role=alert]')!).getByRole('button', { name: 'Réessayer' }));
+    await expectReturned();
+  });
+
   it.each(['lien', 'Précédent', 'lien direct'])('rouvre la suite sur le bon Arbitrage du même épisode par %s', async (back) => {
     serve();
     const { user, router } = renderApp(back === 'lien direct' ? address : '/', { strict: true });

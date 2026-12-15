@@ -96,6 +96,12 @@ export type Arbitration = ReturnType<typeof arbitrationOf>;
 export type Change = ReturnType<typeof changeOf>;
 export type Episode = ReturnType<typeof episodeOf>;
 
+/** Seuls ces changements peuvent dépendre d'une clôture dans la lignée du Projet (ADR 0012). */
+export function historyReference({ basis, kind, reference }: Change): string | undefined {
+  if (basis !== 'history' || (kind !== 'declined_ticket' && kind !== 'delivered_ticket')) return;
+  return reference && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,254}$/u.test(reference) ? reference : undefined;
+}
+
 function episodeOf(value: unknown) {
   const row = fields(value);
   const evidence = list(row.evidence === undefined ? [] : row.evidence).map(evidenceOf);

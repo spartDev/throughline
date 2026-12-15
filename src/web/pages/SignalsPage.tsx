@@ -80,7 +80,9 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
 
   return (
     <Page title={t.shell.sections.signals} description={description} banner={banner}>
-      {!project ? <BriefActions actions={response?.brief} projects={projects} loading={query.isPending} /> : null}
+      {!project ? (
+        <BriefActions actions={response?.brief} projects={projects} loading={query.isPending || query.isFetching} failed={query.isLoadingError} />
+      ) : null}
       {response ? (
         <>
           <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />

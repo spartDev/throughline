@@ -316,6 +316,15 @@ describe('la fraîcheur du calcul', () => {
 });
 
 describe('le trajet accueil → ticket → retour (A17)', () => {
+  it('un départ par la file remplace la cible d’un retour au Brief sur la même entrée', async () => {
+    serve();
+    const { user, router } = renderApp({ pathname: '/', state: { briefTarget: 'ligne disparue' } });
+    await user.click(within(rows(await queueRegion())[2]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
+  });
+
   it('fermer le Panneau ramène le focus sur le lien de la ligne d’où l’on vient', async () => {
     serve();
     const { user, router } = renderApp('/');

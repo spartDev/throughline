@@ -1,3 +1,4 @@
+import { historyReference } from './learning-input';
 import { SEVEN_DAYS } from './velocity';
 import { episodesAt, type ProjectLearning, uncertainApplication } from './weekly';
 
@@ -55,9 +56,10 @@ export function briefOf(projects: readonly { id: string; learning: ProjectLearni
       continue;
     }
     if (learning.historyUnavailable || learning.epics.some(({ input }) => input.invalid)) partial = true;
-    for (const { episode, epic, input, original } of episodesAt(learning, now)) {
+    for (const { episode, epic, input, original, conflictingClosure } of episodesAt(learning, now)) {
       const origin = { project, epic, episodeId: episode.id };
       const applications: Application[] = [];
+      if (conflictingClosure) partial = true;
       // Une application précède son choix encore invisible.
       if (input.changes.some((change) => !input.arbitrations.some((choice) => choice.id === change.arbitrationId))) partial = true;
       let pendingPlan = false;
@@ -69,6 +71,8 @@ export function briefOf(projects: readonly { id: string; learning: ProjectLearni
         }
         if (!arbitration?.planAfter) continue;
         const { planAfter, id: arbitrationId } = arbitration;
+        // Même annoncée pour plus tard, une clôture pourrait contredire l'attente ou les premières applications.
+        if (learning.historyUnavailable && original.changes.some((change) => change.arbitrationId === arbitrationId && historyReference(change))) continue;
         if (step.state === 'to_apply') {
           pendingPlan = true;
           if (step.ageMs >= SEVEN_DAYS) apply.push({ ...origin, ageMs: step.ageMs, arbitrationId, planAfter });
@@ -81,12 +85,16 @@ export function briefOf(projects: readonly { id: string; learning: ProjectLearni
           } else partial = true;
         }
       }
-      const check = episode.followUp;
-      if (!applications.length || check?.state === 'observed') continue;
+      // La projection garde la question d’un relevé futur pour le Bilan. Le Brief masque tout ce relevé.
+      const check = original.followUp?.observedAt === input.followUp?.observedAt ? episode.followUp : undefined;
+      if (!applications.length) {
+        if (check?.state === 'invalid') partial = true;
+        continue;
+      }
+      if (check?.state === 'observed') continue;
       const latest = applications.sort((a, b) => b.at - a.at || compare(a.arbitrationId, b.arbitrationId))[0]!;
       const mixed = applications.some((item) => item.at === latest.at && item.status !== latest.status);
-      // La projection d’un relevé futur conserve sa question pour le Bilan. Le Brief ne cite qu’une question encore ouverte.
-      const question = check?.state === 'pending' && original.followUp?.observedAt === undefined ? check.question : undefined;
+      const question = check?.state === 'pending' ? check.question : undefined;
       effects.push({
         ...origin, ageMs: now - latest.at, status: mixed ? 'both' : latest.status,
         subject: question ? 'question' : episode.targetAtStart ? 'target' : 'plan',

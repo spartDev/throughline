@@ -9,6 +9,7 @@ import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../
 import { watchContent } from '../lib/zoneFocus';
 import { briefRow } from '../paths';
 import { episodePath } from '../weekly/WeeklyLink';
+import { useOpenFromSignals } from './DecisionQueue';
 import { type NamedProject, ProjectName } from './ProjectName';
 
 type Item = Actions['apply'][number] | Actions['effects'][number];
@@ -26,12 +27,15 @@ function restore(slot: Element, target?: string) {
 }
 
 /** L’emplacement demeure pendant les chargements et en cas d’échec. Une actualisation peut déplacer la ligne ou la retirer. */
-function useBriefFocus(loading: boolean) {
+function useBriefFocus(loading: boolean, failed: boolean) {
   const slot = useRef<HTMLDivElement>(null);
-  const served = useRef<string | null>(null);
+  const served = useRef<{ key: string; failed: boolean } | null>(null);
   const { key, state } = useLocation();
-  const visit = useVisits()?.get(key);
-  const target = useNavigationType() === 'POP' ? visit?.returnTarget : state?.briefTarget;
+  const visits = useVisits();
+  const navigation = useNavigationType();
+  // Lien de l'épisode ou retour sur une entrée de l'onglet. Le chargement initial ne demande aucun retour.
+  const returning = navigation === 'PUSH' || (navigation === 'POP' && (visits?.size ?? 0) > 1);
+  const target = returning ? state?.briefTarget : undefined;
   useEffect(() => {
     const area = slot.current;
     if (!area) return;
@@ -41,10 +45,13 @@ function useBriefFocus(loading: boolean) {
     });
   }, []);
   useEffect(() => {
-    if (served.current === key || typeof target !== 'string' || loading || !slot.current) return;
-    served.current = key;
-    if (focusIsAdrift() || document.activeElement === document.querySelector('main')) restore(slot.current, target);
-  }, [key, loading, target]);
+    if (typeof target !== 'string' || loading || !slot.current) return;
+    const previous = served.current?.key === key ? served.current : undefined;
+    if (previous && !previous.failed) return;
+    served.current = { key, failed };
+    // Après un échec, « Réessayer » rend le focus au contenu principal. S'il en est parti, respecter ce choix.
+    if (document.activeElement === document.querySelector('main') || (!previous && focusIsAdrift())) restore(slot.current, target);
+  }, [key, loading, failed, target]);
   return slot;
 }
 
@@ -56,11 +63,12 @@ function Action({ item, projects }: { item: Item; projects: NamedProject[] }) {
   const params = plan ? new URLSearchParams({ brief: 'apply', arbitration: item.arbitrationId }) : new URLSearchParams({ brief: 'effect' });
   const to = episodePath(item.project, item.epic.id, item.episodeId, params);
   const target = rowOf(item);
+  const open = useOpenFromSignals();
   const status = plan ? words.declared : item.status === 'both' ? words.both : t.epics.learning.state[item.status];
   return (
     <Link
       to={to}
-      state={{ returnTarget: target }}
+      onClick={(event) => open(event, to, { briefTarget: target })}
       data-brief-link={target}
       className="group flex min-h-11 min-w-0 scroll-mt-16 scroll-mb-20 items-start gap-2 rounded-lg px-3 py-2 wrap-anywhere text-ink hover:bg-hover"
     >
@@ -125,8 +133,8 @@ function Group({ items, partial, projects }: { items: Item[]; partial: boolean; 
 }
 
 /** Un aperçu par geste, avant la File de décisions. Sur une page sans apprentissage, rien à réserver. */
-export function BriefActions({ actions, projects, loading }: { actions?: Actions; projects: NamedProject[]; loading: boolean }) {
-  const slot = useBriefFocus(loading);
+export function BriefActions({ actions, projects, loading, failed = false }: { actions?: Actions; projects: NamedProject[]; loading: boolean; failed?: boolean }) {
+  const slot = useBriefFocus(loading, failed);
   const words = useT().shell.brief.actions;
   return (
     <div ref={slot} className="contents">

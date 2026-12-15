@@ -69,9 +69,73 @@ describe('Brief du matin, depuis le choix et non depuis la preuve', () => {
       { ...applied, arbitrations: [{ ...choice, decidedAt: at(SEVEN_DAYS + 1) }] },
     ]) expect(read(source(item))).toEqual({ ...empty, partial: true });
   });
+
+  it('ne recrée pas une attente en perdant la lignée et conserve les choix et effets indépendants', () => {
+    const future = { ...change, effectiveAt: at(SEVEN_DAYS + 1) };
+    const data = source(
+      { ...waiting, arbitrations: [choice, second], changes: [future] },
+      { ...waiting, id: 'autre', changes: [declared] },
+    );
+    const expected = {
+      partial: true, apply: [{ arbitrationId: second.id }], effects: [{ episodeId: 'autre', status: 'declared' }],
+    };
+    expect(read(data)).toMatchObject(expected);
+    expect(read({ ...data, traces: [], historyUnavailable: true })).toMatchObject(expected);
+    expect(read({ ...data, traces: [] }).apply).toHaveLength(2);
+  });
 });
 
 describe('Une seule mesure d’effet par épisode', () => {
+  it('écarte même les premiers changements ex æquo si une clôture antérieure ou simultanée contredit leur ordre', () => {
+    const future = { ...change, effectiveAt: at(SEVEN_DAYS + 1) };
+    const same = { ...declared, id: 'bis', reference: 'fiche 3' };
+    const data = source({ ...waiting, changes: [same, future, declared] });
+    for (const offset of [-1, 29, 30]) {
+      data.traces[0]!.at = decision + offset;
+      expect(read(data)).toEqual({ ...empty, partial: true });
+      expect(read(data, now + 1)).toEqual({ ...empty, partial: true });
+    }
+  });
+
+  it('garde l’effet antérieur et signale la contradiction dès la clôture, sans anticiper le changement annoncé', () => {
+    const future = { ...change, effectiveAt: at(SEVEN_DAYS + 1) };
+    const same = { ...declared, id: 'bis', reference: 'fiche 3' };
+    for (const changes of [[declared], [declared, same]]) {
+      const data = source({ ...waiting, changes: [future, ...changes] });
+      data.traces[0]!.at = decision + 31;
+      const earlier = source({ ...waiting, changes });
+      expect(read(data, decision + 30)).toEqual(read(earlier, decision + 30));
+      for (const instant of [decision + 31, now, now + 1]) {
+        expect(read(data, instant)).toEqual({ ...read(earlier, instant), partial: true });
+      }
+    }
+  });
+
+  it('sans lignée, réserve le doute aux Arbitrages qui dépendent d’une clôture vérifiable', () => {
+    const future = { ...change, effectiveAt: at(SEVEN_DAYS + 1) };
+    const same = { ...declared, id: 'bis', reference: 'fiche 3' };
+    const other = { ...declared, id: 'autre', arbitrationId: second.id, effectiveAt: at(15) };
+    const withoutHistory = (item: object) => read({ ...source(item), traces: [], historyUnavailable: true });
+    for (const changes of [[declared], [declared, same]]) {
+      expect(withoutHistory({ ...waiting, changes: [...changes, future] })).toEqual({ ...empty, partial: true });
+      expect(withoutHistory({ ...waiting, arbitrations: [choice, second], changes: [...changes, other, future] }))
+        .toMatchObject({ effects: [{ text: second.planAfter, ageMs: SEVEN_DAYS - 15 }], partial: true });
+    }
+    for (const ignored of [{ ...future, kind: 'control_applied' }, { ...future, reference: 'journal privé' }]) {
+      expect(withoutHistory({ ...waiting, changes: [declared, ignored] }))
+        .toMatchObject({ effects: [{ text: choice.planAfter, status: 'declared' }], partial: true });
+    }
+  });
+
+  it('signale un relevé prématuré dès sa date même sans ligne d’effet, en gardant le choix à appliquer à son échéance', () => {
+    for (const question of [followUp.question, undefined]) {
+      const data = source({ ...waiting, followUp: { ...followUp, question } });
+      expect(read(data, decision + 99)).toEqual(empty);
+      expect(read(data, decision + 100)).toEqual({ ...empty, partial: true });
+      expect(read(data)).toEqual({ ...read(source(waiting)), partial: true });
+    }
+  });
+
   it('retient la dernière application, même dans le désordre et avec plusieurs Arbitrages, sans transmettre les sources', () => {
     const data = source({ ...applied, arbitrations: [choice, second], changes: [{ ...declared, arbitrationId: second.id }, change] });
     expect(read(data)).toEqual({
