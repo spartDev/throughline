@@ -418,7 +418,7 @@ Les tickets À valider, du plus ancien au plus récent, chacun avec son attente 
 _English_: Decision queue
 
 **Brief du matin**:
-La présentation de « À regarder » à l'ouverture de l'application, à toute heure. Le jour et la salutation suivent l'heure du navigateur. Le nombre de validations, les attentes au-delà de 24 h et la charge contre la Capacité de décision sont ceux du dernier calcul. Le Brief distingue une File de décisions vide, l'absence de statut À valider, une lecture partielle et une file indisponible. Il met en avant la plus ancienne demande détaillée avec ses pièces, puis les suivantes dans l'ordre de la file. Le titre du ticket ne dit pas quelle question trancher. Ouvrir le ticket ne prend aucune Décision. Les Questions bloquantes viennent ensuite, avant « Depuis votre dernière visite » et les autres Signaux.
+La présentation de « À regarder » à l'ouverture de l'application, à toute heure. Le jour et la salutation suivent l'heure du navigateur. Le nombre de validations, les attentes au-delà de 24 h et la charge contre la Capacité de décision sont ceux du dernier calcul. Avant la file, le Brief rappelle les Arbitrages de changement qui attendent leur application depuis au moins 168 heures et les effets à mesurer depuis la dernière application fiable de chaque Épisode d’apprentissage sans bilan humain valide (ADR 0015). Ces rappels ont leurs propres effectifs. Le Brief distingue une File de décisions vide, l'absence de statut À valider, une lecture partielle et une file indisponible. Il met en avant la plus ancienne demande détaillée avec ses pièces, puis les suivantes dans l'ordre de la file. Le titre du ticket ne dit pas quelle question trancher. Ouvrir le ticket ne prend aucune Décision. Les Questions bloquantes viennent ensuite, avant « Depuis votre dernière visite » et les autres Signaux.
 _English_: Morning brief
 
 **Renoncement**:
@@ -477,6 +477,7 @@ _Avoid_: Débit, vélocité de livraison
 - Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint ; l'onglet Décisions compte, au **Dernier commit** et quelle que soit la période, la part des **Epics** démarrées (un **Enfant** au moins l'a été) qui en portent un
 - La **Porte humaine saturée** compare les tickets À valider de tous les **Projets** à la **Capacité de décision**
 - Le **Brief du matin** présente la **File de décisions** de tous les **Projets** et distingue les **Barrières** humaines des tickets À valider
+- Les rappels des **Épisodes d’apprentissage** dans le **Brief du matin** ne comptent ni dans la **File de décisions** ni dans la **Capacité de décision**
 - La **File de décisions** range les tickets À valider ; son compte, celui de tous les **Projets**, se mesure à la **Capacité de décision** ; une **Validation qui attend** s'y marque sur sa ligne
 - Les **Statuts de relais** sont des **Statuts de travail** : leur temps compte dans le **Cycle Time**, et un ticket n'est que dans un statut à la fois
 - Un **Retour** n'est pas du **Retravail** : il revient au développement avant la **Livraison**, pas après

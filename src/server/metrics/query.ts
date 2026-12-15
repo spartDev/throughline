@@ -60,8 +60,9 @@ export function parseMetricsQuery(query: Record<string, unknown>): MetricsQuery 
 }
 
 const SIGNALS_PARAMETERS = ['project', 'timeZone', 'include'];
-/** Ce que `include` peut ajouter à la réponse des Signaux : la File de décisions (bdesk-3e9.6). */
+/** Seul l’accueil global demande le Brief en plus de la File de décisions (ADR 0015). */
 const SIGNALS_INCLUDES = ['decisionQueue'];
+const HOME_INCLUDES = [...SIGNALS_INCLUDES, 'decisionQueueAndBrief'];
 
 function unknownParameter(name: string, expected: readonly string[]): InvalidMetricsQueryError {
   return new InvalidMetricsQueryError(`Paramètre inconnu : « ${name} » (attendus : ${expected.join(', ')}).`, {
@@ -76,7 +77,7 @@ const EMPTY_TIME_ZONE = () =>
 
 /**
  * Lit les paramètres de `GET /api/signals` : `project` (répétable ; aucun pour la Vue globale) et `timeZone`, comme `parseMetricsQuery`, et `include`, qui
- * demande la File de décisions (`include=decisionQueue`, bdesk-3e9.6). Sans lui, la réponse et son coût sont ceux d'avant : le kanban, qui ne lit que les
+ * demande la File de décisions, seule ou avec le Brief. Sans lui, la réponse et son coût sont ceux d'avant : le kanban, qui ne lit que les
  * marques de ses cartes, ne le donne pas, et sa requête ne lit aucun autre Projet. Une autre valeur, vide ou répétée, est refusée (400) : une faute de
  * frappe ne doit pas faire disparaître la file en silence.
  */
@@ -92,13 +93,19 @@ export function parseSignalsQuery(query: Record<string, unknown>): SignalsQuery 
   if (requestedZone === '') throw EMPTY_TIME_ZONE();
   const timeZone = canonicalTimeZone(requestedZone);
   const include = single(query, 'include');
-  if (include !== undefined && !SIGNALS_INCLUDES.includes(include)) {
-    throw new InvalidMetricsQueryError(`« include » doit valoir ${SIGNALS_INCLUDES.join(', ')} : reçu « ${include} ».`, {
+  const expected = projects.length ? SIGNALS_INCLUDES : HOME_INCLUDES;
+  if (include !== undefined && !expected.includes(include)) {
+    throw new InvalidMetricsQueryError(`« include » doit valoir ${expected.join(' ou ')} : reçu « ${include} ».`, {
       code: 'query-invalid-value',
-      params: { parameter: 'include', received: include, expected: [...SIGNALS_INCLUDES] },
+      params: { parameter: 'include', received: include, expected: [...expected] },
     });
   }
-  return { projects: [...new Set(projects)], ...(timeZone === undefined ? {} : { timeZone }), ...(include === undefined ? {} : { decisionQueue: true }) };
+  return {
+    projects: [...new Set(projects)],
+    ...(timeZone === undefined ? {} : { timeZone }),
+    ...(include === undefined ? {} : { decisionQueue: true }),
+    ...(include === 'decisionQueueAndBrief' ? { brief: true } : {}),
+  };
 }
 
 const SINCE_LAST_VISIT_PARAMETERS = ['since'];

@@ -1,6 +1,6 @@
 import { ArrowRight, Clock, FileText, GitMerge, MessageSquareText, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { type MouseEvent, useEffect, useId, useRef } from 'react';
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { Link, type LinkProps, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { ticketTitle } from '../data/helpers';
 import type { DecisionLoad, DecisionQueue, DecisionQueueItem, Project, SignalsResponse } from '../data/types';
 import { typeMeta } from '../design/issue-palette';
@@ -61,22 +61,44 @@ export interface Refresh {
   isRefetchError: boolean;
 }
 
-/**
- * La ligne d'où l'on est parti vers le Panneau d'un ticket, écrite dans l'état de l'entrée d'historique de la page qu'on quitte (comme `openedFromCard` l'est dans
- * celle qu'ouvre une carte) : au retour sur cette entrée (« Retour » du navigateur, ou la fermeture du Panneau, qui revient d'autant d'entrées : un `POP`), le
- * focus revient sur le lien de cette ligne, ou sur le titre de la file si elle a disparu entre-temps. Le navigateur garde l'état d'une entrée d'un rechargement à
- * l'autre, et le rend à chaque retour sur elle (« Retour », « Suivant », « Retour ») ; une page chargée à neuf (adresse tapée, favori, onglet ouvert à côté) a une
- * entrée à elle, sans état : rien n'y revient. L'état d'une entrée vient du navigateur : on ne se fie pas à sa forme.
- */
-const leftFromRow = (state: unknown, row: string) => ({ ...(typeof state === 'object' && state !== null ? state : {}), leftFromQueueRow: row });
+type SignalsLinkProps = Pick<LinkProps, 'to' | 'className' | 'children' | 'aria-describedby'> & {
+  row?: { leftFromQueueRow: string } | { briefTarget: string };
+};
 
-/** La ligne que l'état de l'entrée dit avoir quittée (voir `leftFromRow`), ou `null`. */
-function rowLeftFrom(state: unknown): string | null {
-  const row = typeof state === 'object' && state !== null && 'leftFromQueueRow' in state ? state.leftFromQueueRow : null;
-  return typeof row === 'string' ? row : null;
+/**
+ * L’entrée des Signaux garde la ligne à retrouver par « Précédent », même après un rechargement sur le ticket
+ * ou l’épisode. Un départ par une autre section efface cette ligne dans la même entrée. Sans ligne à inscrire
+ * ni à effacer, le lien suit son cours normal.
+ */
+export function SignalsLink({ to, row, ...props }: SignalsLinkProps) {
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  const open = async (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || !opensHere(event)) return;
+    if (!row && typeof state?.briefTarget !== 'string' && typeof state?.leftFromQueueRow !== 'string') return;
+    event.preventDefault();
+    const kept = typeof state === 'object' && state !== null ? state : {};
+    const from = { ...kept, leftFromQueueRow: undefined, briefTarget: undefined, ...row };
+    await navigate({ pathname, search, hash }, { replace: true, state: from });
+    await navigate(to, row ? { state: { returnTarget: from.briefTarget ?? from.leftFromQueueRow } } : undefined);
+  };
+  return <Link to={to} onClick={open} {...props} />;
 }
 
-/** Un clic principal sans touche de modification : celui qui ouvre le Panneau dans l'onglet (les autres ouvrent un autre onglet ou une autre fenêtre). */
+/** Un départ connu depuis une autre section annule le précédent. Après un rechargement sur le ticket
+ * ou l’épisode, ou par « Suivant » sans départ connu, seul l’état de l’entrée permet de retrouver la ligne. */
+export function useSignalsReturn(field: 'leftFromQueueRow' | 'briefTarget') {
+  const { key, state } = useLocation();
+  const navigation = useNavigationType();
+  const visits = useVisits();
+  const last = visits?.get(key)?.returnTarget;
+  const row: unknown = state?.[field];
+  const back = navigation === 'POP' && (visits?.size ?? 0) > 1 && (last === undefined || last === row);
+  const direct = navigation === 'PUSH' && field === 'briefTarget';
+  return { key, target: (back || direct) && typeof row === 'string' ? row : undefined };
+}
+
+/** Seul un clic principal sans touche de modification quitte la page dans cet onglet. */
 const opensHere = (event: MouseEvent<HTMLAnchorElement>) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 const rowKey = ({ project, ticket }: Pick<DecisionQueueItem, 'project' | 'ticket'>) => `${project}/${ticket.id}`;
@@ -118,9 +140,7 @@ export function DecisionQueueSection({
   const titleRef = useRef<HTMLDivElement>(null);
   const shown = queueShown(response, project);
   const queue = shown === 'hidden' ? undefined : response.decisionQueue;
-  const { key, state } = useLocation();
-  const navigation = useNavigationType();
-  const visits = useVisits();
+  const { key, target } = useSignalsReturn('leftFromQueueRow');
   // Le retour a été servi sur cette arrivée : une relecture des données qui remontre la file ne le sert pas de nouveau. Remis à zéro à chaque entrée.
   const served = useRef(false);
 
@@ -138,7 +158,7 @@ export function DecisionQueueSection({
     });
   }, []);
 
-  // Le retour à sa place, quand la page revient sur l'entrée d'où l'on était parti vers un ticket (voir `leftFromRow`), une fois par arrivée sur elle. Après le
+  // Le retour à sa place, quand la page revient sur l'entrée d'où l'on était parti vers un ticket (voir `SignalsLink`), une fois par arrivée sur elle. Après le
   // Panneau, qui rend le focus en se fermant (au contenu principal : sa carte d'origine n'est pas là) : un effet qui suit le sien. Un retour vient d'une autre
   // entrée de ce document : la page rechargée sur cette entrée même (la première que l'application voit) n'y revient pas, elle est chargée à neuf. Le focus que
   // l'utilisateur a mis ailleurs n'est pas déplacé.
@@ -151,13 +171,12 @@ export function DecisionQueueSection({
   useEffect(() => {
     if (served.current) return;
     served.current = true;
-    const row = rowLeftFrom(state);
-    if (row === null || navigation !== 'POP' || (visits?.size ?? 0) < 2) return;
+    if (target === undefined) return;
     const main = document.querySelector('main');
     if (!focusIsAdrift() && document.activeElement !== main) return;
     const slot = slotRef.current;
-    if (slot && !focusRequest(slot, row)) focusHeading(slot, titleRef.current);
-  }, [key, state, navigation, visits]);
+    if (slot && !focusRequest(slot, target)) focusHeading(slot, titleRef.current);
+  }, [key, target]);
 
   const local = project !== undefined;
   if (!queue || (!local && (shown !== 'shown' || queue.items.length === 0))) return <div ref={slotRef} className="contents" />;
@@ -278,23 +297,10 @@ export function Freshness({ generatedAt, refresh, computed }: { generatedAt: str
 function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: NamedProject[]; local: boolean }) {
   const { t } = useLanguage();
   const text = t.shell.decisionQueue;
-  const { pathname, search, hash, state } = useLocation();
-  const navigate = useNavigate();
   const only = !local && queue.items.length === 1;
   const Wrapper = only ? 'div' : 'ol';
   const Row = only ? 'article' : 'li';
   if (!queue.items.length) return null;
-
-  function openRequest(event: MouseEvent<HTMLAnchorElement>, item: DecisionQueueItem) {
-    if (!opensHere(event)) return;
-    // L'entrée qu'on quitte garde sa ligne, puis le Panneau s'ouvre dans l'entrée suivante : deux navigations, l'une après l'autre (lancée pendant la
-    // première, la seconde l'interromprait, et l'entrée ne garderait rien).
-    event.preventDefault();
-    void (async () => {
-      await navigate({ pathname, search, hash }, { replace: true, state: leftFromRow(state, rowKey(item)) });
-      await navigate(paths.issue(item.project, item.ticket.id));
-    })();
-  }
 
   return (
     <Wrapper
@@ -314,7 +320,7 @@ function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: 
               featured ? 'gap-2 p-3 sm:gap-3 sm:p-5' : 'gap-1 px-3 py-2.5',
             )}
           >
-            <Request item={item} projects={projects} featured={featured} onOpen={(event) => openRequest(event, item)} />
+            <Request item={item} projects={projects} featured={featured} />
           </Row>
         );
       })}
@@ -325,15 +331,16 @@ function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: 
 interface RequestProps {
   item: DecisionQueueItem;
   projects: NamedProject[];
-  onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
+  featured: boolean;
 }
 
 /** La carte du Brief et les lignes de la file décrivent la même demande, à deux niveaux de lecture. */
-function Request({ item, projects, onOpen, featured }: RequestProps & { featured: boolean }) {
+function Request({ item, projects, featured }: RequestProps) {
   const { language, t } = useLanguage();
   const format = useFormat();
   const { decisionQueue: text, brief } = t.shell;
   const { ticket, sendBacks } = item;
+  const link = { to: paths.issue(item.project, ticket.id), row: { leftFromQueueRow: rowKey(item) } };
   const titleId = useId();
   const origins = (['review', 'integration', 'validation'] as const).filter((origin) => sendBacks[origin] > 0);
   const evidence = [
@@ -392,15 +399,14 @@ function Request({ item, projects, onOpen, featured }: RequestProps & { featured
           })}
         </ul>
         {other ? <p className="order-last wrap-anywhere text-xs sm:order-none">{other}</p> : null}
-        <Link
-          to={paths.issue(item.project, ticket.id)}
-          onClick={onOpen}
+        <SignalsLink
+          {...link}
           aria-describedby={titleId}
           className="inline-flex min-h-11 max-w-full items-center gap-2 self-start rounded-lg bg-accent px-4 py-2 text-ui font-semibold text-accent-ink hover:underline sm:min-h-9"
         >
           {brief.open}
           <ArrowRight size={16} aria-hidden="true" />
-        </Link>
+        </SignalsLink>
       </>
     );
   }
@@ -411,9 +417,9 @@ function Request({ item, projects, onOpen, featured }: RequestProps & { featured
       <p className="relative min-w-0 wrap-anywhere pl-[22px]">
         <TypeGlyph type={ticket.type} size={14} className="absolute left-0 top-[calc(0.5lh-7px)]" />
         <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
-        <Link to={paths.issue(item.project, ticket.id)} onClick={onOpen} className="mr-2 font-medium text-ink hover:underline">
+        <SignalsLink {...link} className="mr-2 font-medium text-ink hover:underline">
           {ticketTitle(ticket, language)}
-        </Link>
+        </SignalsLink>
         <span className="mr-2 font-mono text-xs text-ink-3">{ticket.id}</span>
         <PriorityBadge priority={ticket.priority} className="text-xs" />
       </p>

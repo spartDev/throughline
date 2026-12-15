@@ -96,6 +96,12 @@ export type Arbitration = ReturnType<typeof arbitrationOf>;
 export type Change = ReturnType<typeof changeOf>;
 export type Episode = ReturnType<typeof episodeOf>;
 
+/** Une clôture déjà connue du Projet peut contredire une date même si le type du changement manque. */
+export function closureReference({ basis, kind, reference }: Change): string | undefined {
+  if (basis !== 'history' || kind === 'control_applied') return;
+  return reference && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,254}$/u.test(reference) ? reference : undefined;
+}
+
 function episodeOf(value: unknown) {
   const row = fields(value);
   const evidence = list(row.evidence === undefined ? [] : row.evidence).map(evidenceOf);
@@ -131,6 +137,17 @@ export interface LearningInput {
   episodes: Episode[];
   /** Une partie au moins n'est pas interprétable. */
   invalid: boolean;
+}
+
+/** En revanche, seuls un Renoncement ou une Livraison justifient de lire la lignée du Projet (ADR 0012). */
+export function collectHistoryReferences(input: LearningInput, local: Set<string>) {
+  for (const { changes } of input.episodes) {
+    for (const change of changes) {
+      if (change.kind !== 'declined_ticket' && change.kind !== 'delivered_ticket') continue;
+      const reference = closureReference(change);
+      if (reference) local.add(reference);
+    }
+  }
 }
 
 /** Les épisodes sont autonomes. Deux homonymes sont tous deux ambigus, même si l'un des deux est par ailleurs illisible. */

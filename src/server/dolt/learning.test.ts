@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { briefOf } from '../../domain/brief';
 import { ReadAborted } from '../abort';
 import { readsOutsideHead } from '../testing/reads-at-head';
 import { type DoltDatabase, DoltQueryError, type QueryOptions, type Row } from './client';
@@ -112,6 +113,35 @@ describe('lecture groupée de l’apprentissage du Projet', () => {
     const sqls = calls.flatMap((call) => call.sqls);
     expect(readsOutsideHead(sqls)).toEqual([]);
     for (const sql of sqls) assertReadOnly(sql);
+  });
+
+  it('ne recherche pas de clôture pour un changement sans type ou un contrôle', async () => {
+    const changes = [{ ...change, kind: undefined }, { ...change, id: 'autre', kind: 'control_applied', reference: 's-3' }];
+    const { db, calls } = database([], { version: 1, episodes: [{ ...episode, changes }] });
+    const data = await readProjectLearning(db, now);
+    expect(data.epics[0]?.input.invalid).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('une clôture indatable rend douteux le seul Arbitrage concerné, sans confusion avec un ticket ouvert ou une clôture à venir', async () => {
+    const instant = Date.parse('2026-12-01T10:00:00Z');
+    const future = { ...change, effectiveAt: new Date(instant + 1).toISOString() };
+    const learning = { version: 1, episodes: [{ ...episode, changes: [future] }, { ...episode, id: 'autre', changes: [] }] };
+    const read = async (history: Row[][], at = instant) => {
+      const data = await readProjectLearning(database(history, learning).db, at);
+      const { partial, apply, effects } = briefOf([{ id: 'atelier', learning: data }], instant);
+      return { partial, apply: apply.map((row) => row.episodeId), effects };
+    };
+    const both = { partial: false, apply: ['autre', episode.id], effects: [] };
+    const one = { partial: true, apply: ['autre'], effects: [] };
+    const open = records.map((row) => ({ ...row, status: 'open' }));
+    const tomorrow = [log[0]!, log[1]!, { ...log[2], date: '2026-12-02 10:00:00' }];
+    expect(await read([log, open])).toEqual(both);
+    expect(await read([log, [...open, { ...records[1], id: 'S-2' }]])).toEqual(both);
+    expect(await read([tomorrow, [records[1]!, { ...records[2], status: 'open' }]], instant + 86_400_000)).toEqual(both);
+    expect(await read([log, records])).toEqual(one);
+    expect(await read([log, records.filter((row) => row.seq !== '1')])).toEqual(one);
+    expect(await read([[log[0]!, { ...log[1], date: '2026-11-19 12:00:00' }, log[2]!], records])).toEqual(one);
   });
 
   it('ne consulte aucune lignée sans ticket vérifiable et ne publie aucun champ inconnu', async () => {

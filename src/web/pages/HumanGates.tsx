@@ -1,5 +1,4 @@
 import { Fragment, useId } from 'react';
-import { Link } from 'react-router';
 import { ticketTitle } from '../data/helpers';
 import type { HumanGate } from '../data/types';
 import { useFormat, useLanguage } from '../i18n';
@@ -8,6 +7,7 @@ import { ageIsDate } from '../lib/relativeTime';
 import { useNow } from '../lib/useNow';
 import { paths } from '../paths';
 import { TypeGlyph } from '../ui/IssueBadges';
+import { SignalsLink } from './DecisionQueue';
 import { SectionTitle } from './Page';
 import { type NamedProject, ProjectName } from './ProjectName';
 
@@ -61,9 +61,9 @@ function GateRow({ gate, projects, now }: { gate: HumanGate; projects: NamedProj
     <>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span className={cx('wrap-anywhere', reason ? 'font-medium text-ink' : 'text-ink-2')}>{reason ?? text.noReason}</span>
-        <Link to={paths.issue(project, gate.id)} className="wrap-anywhere font-mono text-xs text-ink-3 hover:text-ink hover:underline">
+        <SignalsLink to={paths.issue(project, gate.id)} className="wrap-anywhere font-mono text-xs text-ink-3 hover:text-ink hover:underline">
           <span className="sr-only">{text.link}</span> {gate.id}
-        </Link>
+        </SignalsLink>
       </p>
       <p className="wrap-anywhere text-xs text-ink-2">
         <ProjectName id={project} projects={projects} /> ·{' '}
@@ -75,7 +75,7 @@ function GateRow({ gate, projects, now }: { gate: HumanGate; projects: NamedProj
             {holds.map((held, index) => (
               <Fragment key={held.id}>
                 {index > 0 ? ', ' : null}
-                <Link to={held.epic ? paths.epics(project, held.id) : paths.issue(project, held.id)} className="text-ink hover:underline">
+                <SignalsLink to={held.epic ? paths.epics(project, held.id) : paths.issue(project, held.id)} className="text-ink hover:underline">
                   {held.epic ? (
                     <>
                       <TypeGlyph type="epic" size={12} className="inline align-[-0.125em]" />
@@ -83,7 +83,7 @@ function GateRow({ gate, projects, now }: { gate: HumanGate; projects: NamedProj
                     </>
                   ) : null}
                   {ticketTitle(held, language)}
-                </Link>{' '}
+                </SignalsLink>{' '}
                 <span className="font-mono text-ink-3">{held.id}</span>
               </Fragment>
             ))}

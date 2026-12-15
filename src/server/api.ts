@@ -76,7 +76,11 @@ export async function registerApi(
 
   app.get<{ Params: { projectId: string } }>(
     '/api/projects/:projectId/learning',
-    (req): Promise<ProjectLearningResponse> => projects.projectLearning(req.params.projectId, { signal: req.signal }),
+    async (req): Promise<ProjectLearningResponse> => {
+      // Le Brief seul tient compte des clôtures sans date. Le Bilan conserve son contrat (ADR 0013).
+      const { epics, epicCount, traces, historyUnavailable } = await projects.projectLearning(req.params.projectId, { signal: req.signal });
+      return { epics, epicCount, traces, historyUnavailable };
+    },
   );
 
   app.get('/api/projects', (): Promise<ProjectsResponse> => projects.list());

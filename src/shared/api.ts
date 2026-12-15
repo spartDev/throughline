@@ -2,6 +2,7 @@
  * Contrat de l'API HTTP (`src/server`), partagé avec l'interface.
  * Types seulement : aucun code d'exécution, importable des deux côtés.
  */
+import type { BriefActions } from '../domain/brief';
 import type { ProjectLearning } from '../domain/weekly';
 import type { Learning } from '../domain/learning';
 import type { ApiErrorDetail, ProjectReasonDetail } from './errors';
@@ -386,10 +387,12 @@ export interface SignalsResponse {
    */
   humanGates: HumanGate[];
   /**
-   * La File de décisions (bdesk-3e9.6, ADR 0011), seulement quand la requête la demande (`include=decisionQueue`) : les pages « À regarder » et le Rapport de
+   * La File de décisions (bdesk-3e9.6, ADR 0011), seulement quand la requête la demande (les deux valeurs de `include`) : les pages « À regarder » et le Rapport de
    * rétrospective la demandent, le kanban non, et sa requête garde le coût d'avant.
    */
   decisionQueue?: DecisionQueue;
+  /** Suites du Brief du matin au même instant, uniquement sur l’accueil global (include=decisionQueueAndBrief). */
+  brief?: BriefActions;
 }
 
 /** L'Intention écrite d'un ticket : présente, absente, ou inconnue quand l'historique ne permet pas de la lire (jamais une absence). */

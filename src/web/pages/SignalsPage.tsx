@@ -1,6 +1,5 @@
 import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
-import { Link } from 'react-router';
 import { useProjects, useSignals } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
 import { UnreadableProjects } from '../metrics/Notices';
@@ -14,7 +13,8 @@ import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { Brief } from './Brief';
-import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially } from './DecisionQueue';
+import { BriefActions } from './BriefActions';
+import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially, SignalsLink } from './DecisionQueue';
 import { NoProjects } from './GlobalPage';
 import { HumanGates } from './HumanGates';
 import { Page } from './Page';
@@ -35,6 +35,7 @@ export function GlobalSignalsPage() {
   if (projects.data?.projects.length === 0) {
     return (
       <Page title={t.shell.sections.signals} description={t.shell.signalsPage.globalDescription}>
+        <BriefActions projects={[]} loading={false} />
         <NoProjects />
       </Page>
     );
@@ -78,6 +79,9 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
 
   return (
     <Page title={t.shell.sections.signals} description={description} banner={banner}>
+      {!project ? (
+        <BriefActions actions={response?.brief} projects={projects} loading={query.isPending || query.isFetching} failed={query.isLoadingError} />
+      ) : null}
       {response ? (
         <>
           <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />
@@ -93,7 +97,7 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
         </div>
       )}
       {lead}
-      {response ? <SignalGroups response={response} queue={queueShown(response, project)} local={project !== undefined} /> : null}
+      {response ? <SignalGroups response={response} queue={queueShown(response, project)} local={project !== undefined} stale={query.isRefetchError} /> : null}
     </Page>
   );
 }
@@ -111,17 +115,19 @@ const NOT_GROUPED: readonly ApiSignal['kind'][] = ['waitingValidation'];
  *
  * Sans Signal à grouper, le titre de l'avis ne dit que ce qui est sûr : « Rien à regarder » seulement quand tout a été lu et que rien n'attend ; « Aucun Signal »
  * sous des Barrières ou des demandes ; « Aucun autre Signal » sous une file qui en porte déjà un ; et, quand un compte manque ou qu'un Projet de la page n'a pas pu
- * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet ») : ce qui manque ne peut pas se dire absent. L'icône d'alerte n'accompagne
- * que « … dans les Projets lus », sous l'avis des Projets illisibles qui dit ce qui manque ; « … dans ce Projet » parle d'un Projet lu en entier (sinon les Signaux
- * sont indisponibles) : il garde l'icône de réussite, rien de ce qui manque ailleurs ne le concerne.
+ * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet »). L'icône d'alerte accompagne les lectures partielles de l'accueil,
+ * y compris quand seul le Brief est incomplet. La page d'un Projet lu en entier garde son icône de réussite.
  */
-function SignalGroups({ response, queue, local }: { response: SignalsResponse; queue: QueueShown; local: boolean }) {
+function SignalGroups({ response, queue, local, stale }: { response: SignalsResponse; queue: QueueShown; local: boolean; stale: boolean }) {
   const named = useProjectNamer();
   const { language, t } = useLanguage();
   const projects = response.projects.map(named);
   const saturated = queue === 'hidden' && response.decisionQueue?.global.state === 'over' ? response.decisionQueue.global : null;
-  // Sous des Barrières ou des demandes, « Rien à regarder » contredirait la page : il n'y a alors qu'aucun Signal.
-  const awaiting = response.humanGates.length > 0 || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
+  // Rien de rassurant quand un rappel attend, quand l’apprentissage est incomplet ou quand le dernier calcul a échoué.
+  const brief = local ? undefined : response.brief;
+  const incomplete = !local && (brief?.partial || brief?.effects.some((item) => item.invalid) || stale);
+  const awaiting = incomplete || brief?.apply.length || brief?.effects.length || response.humanGates.length > 0
+    || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
   const other = queueCarriesSignal(response, queue);
   const scope = readsPartially(response) ? (local ? 'project' : 'read') : 'all';
   const title = awaiting || other || scope !== 'all' ? t.shell.signalsPage.noSignalsTitle(other, scope) : t.shell.signalsPage.nothingTitle;
@@ -147,7 +153,7 @@ function SignalGroups({ response, queue, local }: { response: SignalsResponse; q
           <p>{local ? t.shell.signalsPage.unavailableHere : t.shell.signalsPage.unavailable}</p>
         </Notice>
       ) : groups.length === 0 && !saturated ? (
-        <Notice icon={scope === 'read' ? CircleAlert : CircleCheck} title={title}>
+        <Notice icon={scope === 'read' || incomplete ? CircleAlert : CircleCheck} title={title}>
           <p>{t.shell.signalsPage.nothing}</p>
         </Notice>
       ) : (
@@ -174,9 +180,9 @@ function SaturatedGate({ load }: { load: DecisionLoad }) {
       <p className="flex min-w-0 items-start gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-ink-2">
         <TriangleAlert size={14} aria-hidden="true" className="mt-1 shrink-0 text-danger" />
         <span className="wrap-anywhere">
-          <Link to={paths.home()} className="font-medium text-ink hover:underline">
+          <SignalsLink to={paths.home()} className="font-medium text-ink hover:underline">
             {t.shell.decisionQueue.allProjects}
-          </Link>
+          </SignalsLink>
           {t.shell.signalsPage.separator}
           {t.shell.signals.saturatedGateSentence(format.formatCount(load.observed), format.formatCount(load.capacity), load.unreadable > 0)}
         </span>
@@ -218,9 +224,9 @@ function SignalRow({ signal, projects }: { signal: ApiSignal; projects: NamedPro
   if (!('ticket' in signal)) {
     return (
       <p className="wrap-anywhere text-ink-2">
-        <Link to={paths.kanban(signal.project)} className="font-medium text-ink hover:underline">
+        <SignalsLink to={paths.kanban(signal.project)} className="font-medium text-ink hover:underline">
           <ProjectName id={signal.project} projects={projects} />
-        </Link>
+        </SignalsLink>
         {t.shell.signalsPage.separator}
         {signalSentence(signal, language)}
       </p>
@@ -230,9 +236,9 @@ function SignalRow({ signal, projects }: { signal: ApiSignal; projects: NamedPro
   return (
     <>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <Link to={paths.issue(signal.project, signal.ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
+        <SignalsLink to={paths.issue(signal.project, signal.ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
           {title}
-        </Link>
+        </SignalsLink>
         <span className="wrap-anywhere font-mono text-xs text-ink-3">{signal.ticket.id}</span>
       </p>
       <p className="wrap-anywhere text-xs text-ink-2">

@@ -316,6 +316,67 @@ describe('la fraîcheur du calcul', () => {
 });
 
 describe('le trajet accueil → ticket → retour (A17)', () => {
+  it('un départ par la file remplace la cible d’un retour au Brief sur la même entrée', async () => {
+    serve();
+    const { user, router } = renderApp({ pathname: '/', state: { briefTarget: 'ligne disparue' } });
+    await user.click(within(rows(await queueRegion())[2]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
+  });
+
+  it('ne reprend pas la ligne de la file après un autre départ depuis la même entrée', async () => {
+    serve();
+    const { user, router } = renderApp('/');
+    await user.click(within(rows(await queueRegion())[2]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
+    await act(() => router.navigate('/p/atelier/t/at-12'));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await queueRegion();
+    expect(document.activeElement?.closest('[data-queue-row]')).toBeNull();
+  });
+
+  it('recharger une question bloquante ne rend pas le focus à une demande quittée plus tôt', async () => {
+    stubApi({
+      projects: THREE,
+      issues: {
+        atelier: [
+          issue({ id: 'at-13', title: 'Titre de at-13', status: 'awaiting_human' }),
+          issue({ id: 'at-21', type: 'gate', title: 'Gate: human', gate: { awaits: 'human' } }),
+        ],
+        rivage: [], colline: [],
+      },
+      decisionQueue: queueOf(DEMO, OVER),
+    });
+    const view = renderApp('/');
+    const { router, user } = view;
+    await user.click(within(rows(await queueRegion())[2]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
+
+    let home = router.state.location;
+    const stop = router.subscribe(({ location }) => {
+      if (location.pathname === '/') home = location;
+    });
+    const gates = await screen.findByRole('region', { name: 'Questions bloquantes' });
+    await user.click(within(gates).getByRole('link'));
+    await screen.findByRole('dialog');
+    stop();
+    view.unmount();
+
+    vi.resetModules();
+    const fresh = await import('../test/render');
+    const reloaded = fresh.renderApp([home, router.state.location]);
+    await screen.findByRole('dialog');
+    await act(() => reloaded.router.navigate(-1));
+    await queueRegion();
+    expect(document.activeElement?.closest('[data-queue-row]')).toBeNull();
+  });
+
   it('fermer le Panneau ramène le focus sur le lien de la ligne d’où l’on vient', async () => {
     serve();
     const { user, router } = renderApp('/');
