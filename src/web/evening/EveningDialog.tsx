@@ -2,22 +2,20 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { BookOpen, Check, MoonStar, Plus, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBlocker } from 'react-router';
-import type { BriefActions } from '../../domain/brief';
 import { useT } from '../i18n';
 import { cx } from '../lib/cx';
 import { focusElement } from '../lib/focus';
-import type { NamedProject } from '../pages/ProjectName';
 import { dialogOverlay } from '../ui/dialog';
-import { type Book, writeNote } from './book';
+import { type Book, nextCreated, writeNote } from './book';
 import { NoteForm } from './NoteForm';
-import { answers, type Draft, draftOf, hasAnswer, type Note } from './notes';
+import { answers, type Draft, draftOf, type EpisodeChoice, hasAnswer, type Note, type NoteProject } from './notes';
 import { action, CopyNote, History, ReadNote } from './ReadNote';
 
 interface Props {
   book: Book;
   day: string;
-  projects: NamedProject[];
-  actions?: BriefActions;
+  projects: NoteProject[];
+  episodes: EpisodeChoice[];
   from: HTMLElement;
   initialId?: string;
   refresh: () => void;
@@ -25,7 +23,7 @@ interface Props {
 }
 
 type Panel =
-  | { kind: 'write'; base?: Note; initial: Draft; draft: Draft }
+  | { kind: 'write'; base?: Note; initial: Draft; draft: Draft; pending?: Note }
   | { kind: 'read'; id: string }
   | { kind: 'history' };
 
@@ -62,7 +60,7 @@ function Confirm({ remove, accept, cancel }: { remove: boolean; accept: () => vo
   );
 }
 
-export default function EveningDialog({ book, day, projects, actions, from, initialId, refresh, close }: Props) {
+export default function EveningDialog({ book, day, projects, episodes, from, initialId, refresh, close }: Props) {
   const { evening, shell } = useT();
   const [panel, setPanel] = useState<Panel>(() => initialId ? { kind: 'read', id: initialId } : writing(day));
   const [confirm, setConfirm] = useState<Exit | Note>();
@@ -72,9 +70,16 @@ export default function EveningDialog({ book, day, projects, actions, from, init
   const note = panel.kind === 'read' ? book.notes.find(({ id }) => id === panel.id) : undefined;
   const draft = panel.kind === 'write' ? panel : undefined;
   const dirty = !!draft && JSON.stringify(draft.draft) !== JSON.stringify(draft.initial);
-  const conflict = draft?.base && book.problem !== 'blocked' && JSON.stringify(book.notes.find(({ id }) => id === draft.base!.id)) !== JSON.stringify(draft.base);
+  const source = draft?.pending ?? draft?.base;
+  const stored = source && book.notes.find(({ id }) => id === source.id);
+  const conflict = source && book.problem !== 'blocked' && JSON.stringify(stored) !== JSON.stringify(draft?.base)
+    && JSON.stringify(stored) !== JSON.stringify(source);
   const error = conflict ? 'conflict' : feedback === 'failed' || feedback === 'conflict' ? feedback : undefined;
   const blocker = useBlocker(dirty);
+  // Si Retour intervient pendant l'écriture, attendre son issue avant de proposer l'abandon.
+  useEffect(() => {
+    if (!dirty && blocker.state === 'blocked') blocker.reset();
+  }, [blocker, dirty]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -107,12 +112,16 @@ export default function EveningDialog({ book, day, projects, actions, from, init
     show({ kind: 'history' });
   }
 
-  async function persist(before: Note | null, after: Note | null) {
+  async function persist(before: Note | null, after: Note | null, pending?: Note) {
     if (busy) return;
     setBusy(true);
-    const result = await writeNote(before, after);
+    const result = await writeNote(before, after, pending);
     refresh();
     setBusy(false);
+    if (result === 'unverified' || result === 'failed') {
+      if (draft && after && (!pending || result === 'unverified')) setPanel({ ...draft, base: before ?? undefined, pending: after });
+      return setFeedback('failed');
+    }
     if (result !== 'ok') return setFeedback(result);
     if (!after) {
       setPanel({ kind: 'history' });
@@ -126,15 +135,16 @@ export default function EveningDialog({ book, day, projects, actions, from, init
   function save() {
     if (!draft || !hasAnswer(draft.draft)) return;
     const base = error === 'conflict' ? null : draft.base ?? null;
-    const data = answers(draft.draft, draft.base);
+    const pending = error === 'conflict' ? undefined : draft.pending;
+    const data = answers(draft.draft, draft.base ?? draft.pending);
     const latest = book.notes.find((other) => other.day === data.day);
-    const created = base?.created ?? Math.max(Date.now(), (latest?.created ?? 0) + 1);
-    const id = base?.id ?? crypto.getRandomValues(new Uint32Array(4)).join('-');
-    void persist(base, { version: 1, id, created, ...data });
+    const created = pending?.created ?? base?.created ?? nextCreated(latest?.created);
+    const id = pending?.id ?? base?.id ?? crypto.getRandomValues(new Uint32Array(4)).join('-');
+    void persist(base, { version: 1, id, created, ...data }, pending);
   }
 
   const warning = error && <p role="alert" className="rounded-lg bg-danger-soft p-2 text-ink">{evening[error]}</p>;
-  const blocking = blocker.state === 'blocked';
+  const blocking = blocker.state === 'blocked' && dirty && !busy;
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) leave('close'); }}>
@@ -187,11 +197,11 @@ export default function EveningDialog({ book, day, projects, actions, from, init
             )}
             {draft ? (
               <>
-                <NoteForm draft={draft.draft} today={day} initialDay={draft.initial.day} projects={projects} actions={actions}
+                <NoteForm draft={draft.draft} today={day} initialDay={draft.initial.day} projects={projects} episodes={episodes}
                   change={(value) => { if (!busy) setPanel({ ...draft, draft: value }); }} />
                 {warning}
                 <div className="flex flex-wrap items-start justify-end gap-2">
-                  {(error || book.problem === 'blocked') && hasAnswer(draft.draft) && <CopyNote note={answers(draft.draft, draft.base)} projects={projects} />}
+                  {(error || book.problem === 'blocked') && hasAnswer(draft.draft) && <CopyNote note={answers(draft.draft, draft.base ?? draft.pending)} projects={projects} />}
                   {draft.base && <button type="button" className={action} onClick={() => leave('cancel')}>{evening.cancel}</button>}
                   <button type="button" className={primary} disabled={!hasAnswer(draft.draft) || busy} onClick={save}>
                     {busy ? evening.saving : error === 'conflict' ? evening.separate : evening.save}

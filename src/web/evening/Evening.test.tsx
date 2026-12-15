@@ -24,6 +24,12 @@ const change = (field: HTMLElement, value: string) => fireEvent.change(field, { 
 const wake = () => fireEvent(document, new Event('visibilitychange'));
 type User = ReturnType<typeof renderApp>['user'];
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 async function start(user: User) {
   await user.click(button('Brief du soir'));
   return screen.findByRole('dialog', { name: 'Brief du soir' });
@@ -42,6 +48,42 @@ afterEach(() => {
 });
 
 describe('Le Brief du soir depuis la page d’accueil', () => {
+  it('rend le focus au bouton du paysage quand les signaux arrivent pendant la navigation au clavier', async () => {
+    const requests = serve();
+    const fetch = requests.getMockImplementation()!;
+    const pending = deferred();
+    requests.mockImplementation(async (url) => {
+      if (String(url).startsWith('/api/signals')) await pending.promise;
+      return fetch(url);
+    });
+    renderApp('/');
+    (await screen.findByRole('button', { name: 'Brief du soir' })).focus();
+    pending.resolve();
+    await screen.findByText(episode.planAfter);
+    expect(document.activeElement).toBe(button('Brief du soir'));
+  });
+
+  it('distingue deux Epics homonymes et efface la ligne de retour précédente en partant par la note', async () => {
+    const other = { ...episode, epic: { ...episode.epic, id: 'lv-2' } };
+    stubApi({ projects: { projects: [project], ignored: [] }, brief: () => ({ apply: [episode, other], effects: [], partial: false }) });
+    const { user, router } = renderApp({ pathname: '/', state: { briefTarget: 'avant', leftFromQueueRow: 'lv/avant' } });
+    await screen.findByRole('region', { name: 'À appliquer' });
+    await start(user);
+    const choices = picker('Projet (facultatif)');
+    const options = within(choices).getAllByRole('option', { name: /Les retours.*essai/ });
+    expect(options.map((option) => option.textContent)).toEqual([expect.stringContaining('lv-1'), expect.stringContaining('lv-2')]);
+    await user.selectOptions(choices, options[1]!);
+    change(learned(), 'Autre atelier');
+    await save(user);
+    let home = router.state.location;
+    const stop = router.subscribe(({ location }) => { if (location.pathname === '/') home = location; });
+    await user.click(screen.getByRole('link', { name: /essai/ }));
+    await waitFor(() => expect(router.state.location.search).toBe('?epic=lv-2&episode=essai'));
+    stop();
+    expect(home.state?.briefTarget).toBeUndefined();
+    expect(home.state?.leftFromQueueRow).toBeUndefined();
+  });
+
   it('s’ouvre au clavier, garde les réponses pendant la nuit et rappelle les questions depuis leur note', async () => {
     const requests = serve();
     const { user, router } = renderApp('/');
@@ -74,6 +116,10 @@ describe('Le Brief du soir depuis la page d’accueil', () => {
     }
     expect(text).not.toContain(episode.planAfter);
     expect(text).not.toContain(project.path);
+    const origin = readBook().notes[0]!.context!.origin!;
+    expect(origin).toMatch(/^[0-9a-f]{16}$/);
+    expect(text).not.toContain(origin);
+    expect(dialog.innerHTML).not.toContain(origin);
     expect(JSON.stringify(readBook())).not.toContain(project.path);
     expect(router.state.location.search).toBe('');
     expect(requests.mock.calls.filter(([input]) => String(input).startsWith('/api/signals'))).toHaveLength(1);
@@ -89,6 +135,56 @@ describe('Le Brief du soir depuis la page d’accueil', () => {
 });
 
 describe('Les saisies et l’historique', () => {
+  it('garde les identifiants sans nom ni lien quand une ancienne note ne donne pas son origine', async () => {
+    serve();
+    await writeNote(null, {
+      version: 1, id: 'ancienne', day: '2026-12-14', created: 1, learned: '', decisions: '',
+      context: { project: project.id, episode: { epic: episode.epic.id, id: episode.episodeId } },
+      questions: [{ text: 'Quel atelier ?', resolved: false }],
+    });
+    const { user } = renderApp('/');
+    await screen.findByText(episode.planAfter);
+    await user.click(button(/Quel atelier/));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(project.id)).toBeTruthy();
+    expect(dialog.queryByText(project.name)).toBeNull();
+    expect(dialog.queryByRole('link')).toBeNull();
+  });
+
+  it('ne rattache jamais une note à un autre Projet au même identifiant et au même préfixe', async () => {
+    serve();
+    const view = renderApp('/');
+    await screen.findByText(episode.planAfter);
+    await start(view.user);
+    const choices = picker('Projet (facultatif)');
+    await view.user.selectOptions(choices, within(choices).getByRole('option', { name: /Les retours/ }));
+    change(learned(), 'Ancienne note');
+    await save(view.user);
+    const saved = readBook().notes[0]!;
+    view.unmount();
+
+    const other = { ...project, path: '/autre/secret', name: 'Les livraisons' };
+    serve([other]);
+    const { user } = renderApp('/');
+    await screen.findByText(episode.planAfter);
+    const dialog = within(await start(user));
+    await user.click(button('Historique'));
+    expect(button(/Ancienne note/).textContent).not.toContain(other.name);
+    await user.click(button(/Ancienne note/));
+    expect(dialog.queryByRole('link')).toBeNull();
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    await user.click(button('Copier pour l’agent'));
+    expect(copy.mock.calls[0]![0]).not.toContain(other.name);
+    expect(copy.mock.calls[0]![0]).toContain('lv-1');
+    await user.click(button('Modifier'));
+    const selected = picker('Projet (facultatif)').selectedOptions[0]!;
+    expect(selected.textContent).toBe('lv · lv-1 · essai');
+    change(learned(), 'Révision');
+    await save(user);
+    expect(readBook().notes[0]?.context).toEqual(saved.context);
+    expect(dialog.queryByRole('link')).toBeNull();
+  });
+
   it('garde la saisie lors d’une relecture et demande confirmation pour Échap, l’historique et le retour du navigateur', async () => {
     const projects = [project];
     serve(projects);
@@ -219,6 +315,80 @@ describe('Les saisies et l’historique', () => {
 });
 
 describe('Échecs locaux et accès depuis un autre onglet', () => {
+  it('ne résout pas la question qui remplace celle qui avait le focus dans un autre onglet', async () => {
+    serve([]);
+    const { user } = renderApp('/');
+    await screen.findByText('Aucun Projet trouvé');
+    await start(user);
+    change(questions(), 'Quand ?\nOù ?\nQuand ?');
+    await save(user);
+    const note = readBook().notes[0]!;
+    screen.getAllByRole('button', { name: 'Résoudre', description: 'Quand ?' })[0]!.focus();
+    const [first, second, third] = note.questions;
+    await writeNote(note, { ...note, questions: [second!, first!, third!] });
+    fireEvent(window, new StorageEvent('storage', { key: EVENING_KEY + note.id }));
+    await user.keyboard('{Enter}');
+    expect(readBook().notes[0]!.questions[0]).toEqual(second);
+    expect(readBook().notes[0]!.questions[2]).toEqual(third);
+  });
+
+  it.each([true, false])('ne demande d’abandonner le texte après Retour que si l’écriture échoue (succès %s)', async (success) => {
+    serve([]);
+    const { user, router } = renderApp(['/overview', '/']);
+    await screen.findByText('Aucun Projet trouvé');
+    await start(user);
+    change(learned(), 'Retard');
+    const pending = deferred();
+    const request = async (_key: string, write: () => string) => {
+      await pending.promise;
+      if (!success) throw new DOMException('Accès');
+      return write();
+    };
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    try {
+      await user.click(button('Enregistrer'));
+      await screen.findByText('Enregistrement…');
+      await act(() => router.navigate(-1));
+      await act(async () => pending.resolve());
+      if (success) {
+        await screen.findByText('Note enregistrée.');
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(readBook().notes[0]?.learned).toBe('Retard');
+      } else {
+        await screen.findByRole('alertdialog');
+        await user.click(button('Continuer à écrire'));
+        expect(learned().value).toBe('Retard');
+        expect(readBook().notes).toEqual([]);
+      }
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
+  it.each([true, false])('garde le même identifiant après un refus de vérification persistant (saisie poursuivie %s)', async (edit) => {
+    serve([]);
+    const { user } = renderApp('/');
+    await screen.findByText('Aucun Projet trouvé');
+    await start(user);
+    change(questions(), 'Quand ?');
+    const get = localStorage.getItem.bind(localStorage);
+    const blocked = vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+      const value = get(key);
+      if (key.startsWith(EVENING_KEY) && value) throw new DOMException('Accès');
+      return value;
+    });
+    await user.click(button('Enregistrer'));
+    await screen.findByText(/Modification non enregistrée/);
+    expect(questions().value).toBe('Quand ?');
+    blocked.mockRestore();
+    const id = readBook().notes[0]!.id;
+    if (edit) change(questions(), 'Quand ?\nOù ?');
+    await save(user);
+    const notes = readBook().notes;
+    expect(notes).toMatchObject([{ id }]);
+    expect(notes[0]!.questions.map(({ text }) => text)).toEqual(edit ? ['Quand ?', 'Où ?'] : ['Quand ?']);
+  });
+
   it('signale une note illisible sans la modifier, puis garde la saisie en cas de quota dépassé et propose la copie manuelle', async () => {
     localStorage.setItem(EVENING_KEY + 'future', '{"version":2}');
     serve();

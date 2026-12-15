@@ -1,12 +1,11 @@
 import { Check, ChevronRight, Copy, Pencil, Trash2, Undo2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { Link } from 'react-router';
 import { type Messages, useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
-import type { NamedProject } from '../pages/ProjectName';
+import { SignalsLink } from '../pages/DecisionQueue';
 import { episodePath } from '../weekly/WeeklyLink';
 import { projectText } from './NoteForm';
-import type { Note } from './notes';
+import { type Note, type NoteProject, sourceOf } from './notes';
 
 export const action = 'inline-flex min-h-11 min-w-11 max-w-full items-center justify-center gap-2 rounded-lg px-2.5 py-1.5 text-ui font-semibold text-accent hover:bg-accent-soft';
 
@@ -32,11 +31,11 @@ function forAgent(note: Content, label: string, words: Messages['evening']) {
 }
 
 /** Le texte proposé en repli est celui du clic, même si un autre onglet modifie ensuite la note. */
-export function CopyNote({ note, projects }: { note: Content; projects: NamedProject[] }) {
+export function CopyNote({ note, projects }: { note: Content; projects: NoteProject[] }) {
   const { language, t: { evening } } = useLanguage();
   const [result, setResult] = useState<{ text: string; ok: boolean }>();
   const copy = async () => {
-    const label = note.context ? projectText(note.context.project, projects, language) : '';
+    const label = note.context ? projectText(note.context, projects, language) : '';
     const text = forAgent(note, label, evening);
     try {
       await navigator.clipboard.writeText(text);
@@ -64,7 +63,7 @@ export function CopyNote({ note, projects }: { note: Content; projects: NamedPro
 
 interface ListProps {
   notes: Note[];
-  projects: NamedProject[];
+  projects: NoteProject[];
   read: (id: string) => void;
 }
 
@@ -91,7 +90,7 @@ export function History({ notes, projects, read }: ListProps) {
               <li key={note.id}>
                 <button type="button" onClick={() => read(note.id)} className="flex min-h-11 w-full items-center gap-3 rounded-lg p-3 text-left hover:bg-hover">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-xs text-ink-2">{note.context ? projectText(note.context.project, projects, language) : evening.general}</span>
+                    <span className="block text-xs text-ink-2">{note.context ? projectText(note.context, projects, language) : evening.general}</span>
                     <span className="line-clamp-2 font-medium">{note.learned || note.decisions || note.questions[0]?.text}</span>
                   </span>
                   <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-accent" />
@@ -107,7 +106,7 @@ export function History({ notes, projects, read }: ListProps) {
 
 interface NoteProps {
   note: Note;
-  projects: NamedProject[];
+  projects: NoteProject[];
   edit: () => void;
   remove: () => void;
   toggle: (index: number) => void;
@@ -120,16 +119,23 @@ export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
   const entry = useId();
   const context = note.context;
   const episode = context?.episode;
+  // Si un autre onglet réordonne les lignes, le bouton qui a le focus doit suivre sa question.
+  const occurrences = new Map<string, number>();
+  const questionKey = (text: string) => {
+    const rank = (occurrences.get(text) ?? 0) + 1;
+    occurrences.set(text, rank);
+    return rank + '/' + text;
+  };
   return (
     <>
       <div>
         <h3 tabIndex={-1} className="w-fit text-lg font-bold"><time dateTime={note.day}>{formatDay(note.day, { weekday: true, year: true })}</time></h3>
-        {context && <p className="text-ink-2">{projectText(context.project, projects, language)}</p>}
-        {context && episode && (projects.some(({ id }) => id === context.project) ? (
-          <Link className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2"
+        {context && <p className="text-ink-2">{projectText(context, projects, language)}</p>}
+        {context && episode && (sourceOf(context, projects) ? (
+          <SignalsLink className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2"
             to={episodePath(context.project, episode.epic, episode.id, new URLSearchParams())}>
             {t.metrics.weekly.see(episode.id, episode.epic)}
-          </Link>
+          </SignalsLink>
         ) : <p className="text-ink-2">{episode.epic} · {episode.id}</p>)}
       </div>
       {(['learned', 'decisions'] as const).map((key) => note[key] && (
@@ -143,7 +149,7 @@ export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
           <h4 className="font-bold">{evening.allQuestions}</h4>
           <ul className="mt-1 divide-y divide-line">
             {note.questions.map(({ text, resolved }, index) => (
-              <li key={index} className="flex flex-wrap items-center gap-x-3 py-1">
+              <li key={questionKey(text)} className="flex flex-wrap items-center gap-x-3 py-1">
                 <span id={entry + index} className="min-w-0 flex-1 basis-36 text-ink-2">
                   {resolved && <span className="mr-2 inline-block rounded bg-accent-soft px-1.5 text-xs font-semibold text-accent">{evening.resolved}</span>}
                   {text}

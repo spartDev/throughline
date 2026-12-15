@@ -1,12 +1,12 @@
 import { ArrowUpRight, MessageCircleQuestion, Moon } from 'lucide-react';
-import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../../domain/calendar';
-import type { SignalsResponse } from '../data/types';
+import type { Project, SignalsResponse } from '../data/types';
 import { useFormat, useT } from '../i18n';
+import { focusElement, focusIsAdrift } from '../lib/focus';
 import { browserTimeZone } from '../lib/instant';
-import type { NamedProject } from '../pages/ProjectName';
 import { EVENING_KEY, readBook } from './book';
-import { toResume } from './notes';
+import { type EpisodeChoice, projectOrigin, toResume } from './notes';
 
 const EveningDialog = lazy(() => import('./EveningDialog'));
 const today = () => dayOf(Date.now(), browserTimeZone());
@@ -35,17 +35,19 @@ function useToday() {
 
 interface Opening {
   from: HTMLElement;
-  actions?: SignalsResponse['brief'];
-  projects?: NamedProject[];
+  episodes: EpisodeChoice[];
   id?: string;
 }
 
 /** Le dialogue appartient à l'accueil, au-dessus de ses états de chargement, de réussite, d'erreur et d'absence de Projet. */
-export function useEvening(projects?: NamedProject[]) {
+export function useEvening(known?: Project[]) {
   const { evening: words, shell } = useT();
   const day = useToday();
   const [book, setBook] = useState(readBook);
   const [opening, setOpening] = useState<Opening>();
+  const projects = useMemo(() => (known ?? []).map((project) => ({
+    id: project.id, name: project.name, unnamed: project.unnamed, origin: projectOrigin(project),
+  })), [known]);
   const refresh = () => setBook(readBook());
   useEffect(() => {
     const changed = (event: StorageEvent) => {
@@ -59,14 +61,29 @@ export function useEvening(projects?: NamedProject[]) {
     };
   }, []);
 
+  // Le paysage remplace le bouton de chargement. Seul le bouton qui détenait le focus le transmet.
+  const restore = useRef(false);
+  const triggerRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    if (restore.current && focusIsAdrift()) focusElement(button);
+    return () => { restore.current = document.activeElement === button; };
+  }, []);
+
   const open = (from: HTMLElement, response?: SignalsResponse, id?: string) => {
     refresh();
-    setOpening({ from, id, actions: response?.brief, projects: response?.projects });
+    // Figer l'origine des rappels à l'ouverture, même si la liste des Projets change pendant la saisie.
+    const brief = response?.brief;
+    const episodes: EpisodeChoice[] = [];
+    for (const { project, epic, episodeId } of brief ? [...brief.apply, ...brief.effects] : []) {
+      const source = projects.find((candidate) => candidate.id === project);
+      if (source) episodes.push({ context: { project, origin: source.origin, episode: { epic: epic.id, id: episodeId } }, epic });
+    }
+    setOpening({ from, id, episodes });
   };
   const pending = toResume(book.notes, day);
   return {
     trigger: (response?: SignalsResponse) => (
-      <button type="button" data-evening="" aria-haspopup="dialog" onClick={(event) => open(event.currentTarget, response)}
+      <button ref={triggerRef} type="button" data-evening="" aria-haspopup="dialog" onClick={(event) => open(event.currentTarget, response)}
         className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-full border border-side-line bg-side px-3 py-1.5 wrap-anywhere text-ui font-semibold text-side-ink shadow-panel hover:underline focus-visible:ring-2 focus-visible:ring-panel">
         <Moon size={16} aria-hidden="true" className="shrink-0 fill-mark text-mark" />
         {words.title}
@@ -79,8 +96,8 @@ export function useEvening(projects?: NamedProject[]) {
     dialog: opening && (
       <Suspense fallback={<p role="status">{shell.common.loading}</p>}>
         <EveningDialog
-          day={day} book={book} refresh={refresh} projects={projects ?? opening.projects ?? []}
-          actions={opening.actions} from={opening.from} initialId={opening.id} close={() => setOpening(undefined)}
+          day={day} book={book} refresh={refresh} projects={projects}
+          episodes={opening.episodes} from={opening.from} initialId={opening.id} close={() => setOpening(undefined)}
         />
       </Suspense>
     ),

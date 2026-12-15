@@ -59,9 +59,36 @@ describe('Le carnet de ce navigateur', () => {
     expect(readBook().notes).toEqual([]);
   });
 
+  it('compare les données d’une note relue même si son JSON a été indenté', async () => {
+    const key = EVENING_KEY + sample.id;
+    localStorage.setItem(key, JSON.stringify(sample, null, 2));
+    const edited = { ...sample, decisions: 'Ouvrir plus tard.' };
+    expect(await writeNote(readBook().notes[0]!, edited)).toBe('ok');
+    localStorage.setItem(key, JSON.stringify(edited, null, 2));
+    expect(await writeNote(sample, null)).toBe('conflict');
+    expect(await writeNote(edited, null)).toBe('ok');
+  });
+
+  it('confirme une écriture par une seconde lecture après un refus passager', async () => {
+    const get = localStorage.getItem.bind(localStorage);
+    vi.spyOn(localStorage, 'getItem').mockReturnValueOnce(null)
+      .mockImplementationOnce(() => { throw new DOMException('Accès'); }).mockImplementation(get);
+    expect(await writeNote(null, sample)).toBe('ok');
+    expect(readBook().notes).toEqual([sample]);
+  });
+
+  it('ne remplace pas une correction concurrente au réessai d’une écriture non vérifiée', async () => {
+    const corrected = { ...sample, learned: 'Autre onglet' };
+    expect(await writeNote(null, corrected)).toBe('ok');
+    expect(await writeNote(null, { ...sample, learned: 'Suite' }, sample)).toBe('conflict');
+    expect(readBook().notes).toEqual([corrected]);
+  });
+
   it.each([
     '!', 'null', '[]', JSON.stringify({ ...sample, version: 2 }), JSON.stringify({ ...sample, id: 'autre' }),
     JSON.stringify({ ...sample, day: '2026-02-29' }), JSON.stringify({ ...sample, context: { project: 42 } }),
+    JSON.stringify({ ...sample, created: Number.MAX_SAFE_INTEGER }), JSON.stringify({ ...sample, created: -1 }),
+    JSON.stringify({ ...sample, context: { project: 'lv', origin: '/dev/secret', episode: null } }),
     JSON.stringify({ ...sample, questions: [{ text: 'Quand ?', resolved: 'non' }] }),
     JSON.stringify({ ...sample, questions: [], learned: '\u200B' }),
   ])('isole et protège une note illisible (%s)', async (raw) => {
