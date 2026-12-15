@@ -4,7 +4,7 @@ import { briefOf, type BriefActions } from '../../domain/brief';
 import { analyzeLearning } from '../../domain/learning';
 import { parseLearning } from '../../domain/learning-input';
 import { signalsQuery } from '../data/hooks';
-import type { Project } from '../data/types';
+import type { Issue, Project } from '../data/types';
 import { plain, shownText, spokenText } from '../metrics/testing';
 import { withAsyncTimeout } from '../test/asyncTimeout';
 import { classesOf, declared, lengthOf, ownRules, rulesFor } from '../test/compiledCss';
@@ -39,11 +39,11 @@ const title = () => screen.getByRole('heading', { level: 1, name: 'À regarder' 
 const article = () => screen.findByRole('article', { name: 'Épisode départ' });
 const link = (plan: string) => screen.getByText(plan).closest('a')!;
 
-function serve(data = actions(), name = atelier.name) {
+function serve(data = actions(), name = atelier.name, extra: Issue[] = []) {
   const project = { ...atelier, name };
   const fetch = stubApi({
     projects: { projects: [project], ignored: [] },
-    issues: { at: [issue({ ...epic, type: 'epic', hasLearning: true })] },
+    issues: { at: [issue({ ...epic, type: 'epic', hasLearning: true }), ...extra] },
     brief: () => data,
   });
   const base = fetch.getMockImplementation()!;
@@ -236,6 +236,25 @@ describe('De l’accueil à l’épisode et retour', () => {
     await article();
     await act(() => router.navigate(1));
     await expectReturned();
+  });
+
+  it.each(['Précédent', 'Retour au Brief'])('oublie la ligne après %s si on repart de la même entrée par une question bloquante', async (back) => {
+    serve(actions(), atelier.name, [issue({ id: 'at-2', type: 'gate', title: 'Gate: human', gate: { awaits: 'human' } })]);
+    const { router, user } = renderApp('/');
+    await user.click((await apply()).querySelector('summary')!);
+    await user.click(link(next.planAfter));
+    await article();
+    if (back === 'Précédent') await act(() => router.navigate(-1));
+    else await user.click(screen.getByRole('link', { name: back }));
+    await expectReturned();
+    await user.click((await apply()).querySelector('summary')!);
+    const gates = await screen.findByRole('region', { name: 'Questions bloquantes' });
+    await user.click(within(gates).getByRole('link'));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect((await apply()).querySelector('details')!.open).toBe(false);
+    expect(document.activeElement).not.toBe(link(next.planAfter));
   });
 
   it('laisse les clics modifiés au navigateur sans marquer la ligne comme quittée', async () => {

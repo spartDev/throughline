@@ -1,15 +1,14 @@
 import { ArrowUpRight, ListChecks, ScanEye, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
-import { Link, useLocation, useNavigationType } from 'react-router';
+import { Link } from 'react-router';
 import type { BriefActions as Actions } from '../../domain/brief';
 import { useFormat, useT } from '../i18n';
-import { useVisits } from '../issue/HistoryTrail';
 import { epicName } from '../kanban/epics';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { watchContent } from '../lib/zoneFocus';
 import { briefRow } from '../paths';
 import { episodePath } from '../weekly/WeeklyLink';
-import { useOpenFromSignals } from './DecisionQueue';
+import { useOpenFromSignals, useSignalsReturn } from './DecisionQueue';
 import { type NamedProject, ProjectName } from './ProjectName';
 
 type Item = Actions['apply'][number] | Actions['effects'][number];
@@ -30,12 +29,7 @@ function restore(slot: Element, target?: string) {
 function useBriefFocus(loading: boolean, failed: boolean) {
   const slot = useRef<HTMLDivElement>(null);
   const served = useRef<{ key: string; failed: boolean } | null>(null);
-  const { key, state } = useLocation();
-  const visits = useVisits();
-  const navigation = useNavigationType();
-  // Lien de l'épisode ou retour sur une entrée de l'onglet. Le chargement initial ne demande aucun retour.
-  const returning = navigation === 'PUSH' || (navigation === 'POP' && (visits?.size ?? 0) > 1);
-  const target = returning ? state?.briefTarget : undefined;
+  const { key, target } = useSignalsReturn('briefTarget');
   useEffect(() => {
     const area = slot.current;
     if (!area) return;

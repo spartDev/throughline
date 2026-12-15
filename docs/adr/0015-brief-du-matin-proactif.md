@@ -10,9 +10,11 @@ Le calcul reprend les [contrôles de l’Epic](0012-apprentissage-sur-l-epic.md)
 - **Effet à mesurer** apparaît dès qu’un changement exploitable est vérifié ou déclaré, une fois par épisode. L’âge et la provenance se rapportent à la dernière application fiable. Des applications simultanées peuvent établir un changement même sans Délai d’adaptation. À égalité, les deux provenances sont indiquées si nécessaire. La question ouverte prime sur la cible de départ puis sur le nouveau plan. Un autre choix encore à appliquer reste distinct.
 - Seul un bilan humain valide, strictement postérieur aux applications, retire le contrôle, quel que soit le verdict. Un bilan incomplet ou incohérent demande vérification. Sans effet fiable auquel rattacher cet avertissement, le Brief signale une lecture partielle.
 
-Une clôture déjà connue peut contredire la date annoncée pour une application à venir. Elle rend la lecture partielle et invalide l’attente ou les premiers changements qu’elle précède ou rejoint, même ex æquo. Un premier changement strictement antérieur reste fiable. Si la lignée devient indisponible, le Brief écarte les seuls Arbitrages qui dépendent de ces vérifications.
+Une clôture connue contredit une application annoncée pour plus tard, même avant le choix ou en cas de maintien. Dès la clôture, la lecture est partielle. L’attente et les premiers changements que la clôture précède ou rejoint sont incertains, même ex æquo. Un premier changement strictement antérieur reste fiable.
 
-À âge égal, l’ordre suit les identifiants du Projet, de l’Epic, de l’épisode puis de l’Arbitrage. Le lien vers l’épisode ajoute `brief=effect` ou `brief=apply&arbitration=…`. Ces identifiants suffisent à retrouver la ligne même depuis un lien partagé. Pour « Précédent », chaque entrée de l’historique de l’accueil garde une seule ligne de départ, celle du Brief ou celle de la File.
+Seules les Livraisons et les Renoncements cités justifient la lecture de la lignée. Une clôture ainsi connue contraint aussi les autres épisodes qui citent la même référence historique sans préciser le type. Si la clôture est indatable ou la lignée indisponible, le Brief écarte les seuls Arbitrages concernés. Les références des clôtures indatables restent sur le serveur.
+
+À âge égal, l’ordre suit les identifiants du Projet, de l’Epic, de l’épisode puis de l’Arbitrage. Le lien vers l’épisode ajoute `brief=effect` ou `brief=apply&arbitration=…`. Ces identifiants suffisent à retrouver la ligne même depuis un lien partagé. Pour « Précédent », chaque entrée de l’historique de l’accueil garde une seule ligne de départ, celle du Brief ou celle de la File. Un nouveau départ depuis une autre section de la même page annule ce retour à la ligne.
 
 ## Une lecture à la demande
 

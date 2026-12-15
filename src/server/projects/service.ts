@@ -1,5 +1,6 @@
+import type { BriefLearning } from '../../domain/brief';
 import type { Learning } from '../../domain/learning';
-import type { Issue, IssueDetail, IssuesResponse, Project, ProjectLearningResponse, ProjectsResponse } from '../../shared/api';
+import type { Issue, IssueDetail, IssuesResponse, Project, ProjectsResponse } from '../../shared/api';
 import type { ApiErrorDetail, ProjectReasonDetail } from '../../shared/errors';
 import { projectReason } from '../../shared/project-reasons';
 import { ReadAborted } from '../abort';
@@ -79,8 +80,8 @@ export interface ProjectService {
   /** Les tickets du kanban, sans les statuts déclarés : ce que lisent les métriques et la Chronologie. Même lecture que `board`. */
   issues(projectId: string, options?: ReadOptions): Promise<Issue[]>;
   issue(projectId: string, issueId: string, options?: ReadOptions): Promise<IssueDetail>;
-  /** Apprentissage du Projet pour le bilan, sur la voie des analyses (ADR 0013). */
-  projectLearning(projectId: string, options?: ReadOptions): Promise<ProjectLearningResponse>;
+  /** Apprentissage du Projet pour le Bilan et le Brief, sur la voie des analyses (ADR 0013 et 0015). */
+  projectLearning(projectId: string, options?: ReadOptions): Promise<BriefLearning>;
   /** Apprentissage d'une Epic, vérifications comprises (ADR 0012). */
   learning(projectId: string, issueId: string, options?: ReadOptions): Promise<Learning | null>;
   /** Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`). */

@@ -1,6 +1,6 @@
 import { addDays, calendarElapsed, dayOf, MIN_CUSTOM_DAY, startOfDay, weeksUntil } from './calendar';
 import { analyzeLearning, type LearningEpisode, type LearningStep, type ProjectedEpisode, type TicketTrace } from './learning';
-import { type Change, type Episode, historyReference, type LearningInput } from './learning-input';
+import { type Change, closureReference, type Episode, type LearningInput } from './learning-input';
 
 /** Au Dernier commit. Le serveur ne transmet que les clés décodées et les clôtures des tickets cités (ADR 0013). */
 export interface ProjectLearning {
@@ -115,6 +115,21 @@ function atCutoff(episode: Episode, week: Cutoff): ProjectedEpisode {
   };
 }
 
+/** Même avant la preuve ou le choix, une clôture déjà connue contredit une application annoncée pour plus tard. */
+function conflictingClosures(original: Episode, week: Cutoff, closures: ReadonlyMap<string, number>) {
+  const byArbitration = new Map<string, number>();
+  for (const change of original.changes) {
+    if (!later(change.effectiveAt, week)) continue;
+    const reference = closureReference(change);
+    if (!reference) continue;
+    const closed = closures.get(reference);
+    if (closed === undefined || closed > week.asOf || closed === week.end) continue;
+    const id = change.arbitrationId;
+    byArbitration.set(id, Math.min(closed, byArbitration.get(id) ?? Infinity));
+  }
+  return byArbitration;
+}
+
 /** Conserver les contraintes du Dernier commit sans remettre un choix ou une application à venir dans le récit. */
 function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff, closures: ReadonlyMap<string, number>) {
   // Avant le choix, ne réunir les appuis qu’à partir du moment où la preuve déterminante est disponible.
@@ -122,7 +137,7 @@ function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff
   const groups = original.arbitrations.filter((item) => available.has(item.decisiveEvidenceId));
   const cited = new Set(groups.flatMap((item) => item.evidenceIds));
   const steps: ReviewEpisode['steps'] = [];
-  let conflictingClosure = false;
+  const conflicts = conflictingClosures(original, week, closures);
   for (const step of episode.steps) {
     const { evidenceId, arbitration, changes } = step;
     const group = arbitration ?? groups.find((item) => item.decisiveEvidenceId === evidenceId);
@@ -131,14 +146,8 @@ function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff
     // Une clôture déjà connue contredit l'attente ou les premiers changements, ex æquo compris.
     // Strictement postérieure, elle laisse le premier changement fiable mais le Brief signale le désaccord.
     const applied = 'changeId' in step || (step.state === 'uncertain' && step.simultaneous);
-    if (applied || (week.end === undefined && step.state === 'to_apply')) {
-      let closed = Infinity;
-      for (const change of original.changes) {
-        if (change.arbitrationId !== arbitration?.id || !later(change.effectiveAt, week)) continue;
-        const reference = historyReference(change);
-        if (reference) closed = Math.min(closed, closures.get(reference) ?? Infinity);
-      }
-      if (closed <= week.asOf) conflictingClosure = true;
+    const closed = arbitration && conflicts.get(arbitration.id);
+    if (closed !== undefined && (applied || (week.end === undefined && step.state === 'to_apply'))) {
       const at = applied ? Math.min(...changes.map((change) => Date.parse(change.effectiveAt!))) : week.asOf;
       if (closed <= at) {
         steps.push({ evidenceId, evidenceIds, arbitration, changes, state: 'uncertain' });
@@ -147,7 +156,7 @@ function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff
     }
     steps.push({ ...step, evidenceIds });
   }
-  return { episode: { ...episode, steps }, conflictingClosure };
+  return { episode: { ...episode, steps }, conflictingClosure: conflicts.size > 0 };
 }
 
 /** Le délai prévu suit l'heure du mur (ADR 0004). Il ne date ni un résultat ni une preuve. */

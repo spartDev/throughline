@@ -70,6 +70,31 @@ describe('Brief du matin, depuis le choix et non depuis la preuve', () => {
     ]) expect(read(source(item))).toEqual({ ...empty, partial: true });
   });
 
+  it('tient compte d’une clôture connue par un autre épisode même sans type, et reste prudent en cas de perte de la lignée', () => {
+    const future = { ...change, kind: undefined, effectiveAt: at(SEVEN_DAYS + 1) };
+    for (const changes of [[future], [future, declared]]) {
+      const data = source(applied, { ...waiting, id: 'autre', changes });
+      expect(read(data)).toEqual({ ...read(source(applied)), partial: true });
+      expect(read({ ...data, traces: [], historyUnavailable: true })).toEqual({ ...empty, partial: true });
+    }
+  });
+
+  it('signale la contradiction dès la clôture même avant la preuve, avant le choix ou pour un maintien', () => {
+    const future = { ...change, effectiveAt: at(SEVEN_DAYS + 3) };
+    const later = { ...choice, decidedAt: at(SEVEN_DAYS + 2) };
+    for (const item of [
+      { ...waiting, evidence: waiting.evidence.map((proof) => ({ ...proof, availableAt: at(SEVEN_DAYS + 1) })), arbitrations: [later] },
+      { ...waiting, arbitrations: [later] },
+      { ...waiting, arbitrations: [{ ...choice, choice: 'maintain', planAfter: choice.planBefore }] },
+    ]) {
+      const data = source({ ...item, changes: [future] });
+      expect(read({ ...data, traces: [] })).toEqual(empty);
+      expect(read(data, decision + 9)).toEqual(empty);
+      expect(read(data, decision + 10)).toEqual({ ...empty, partial: true });
+      expect(read(data)).toEqual({ ...empty, partial: true });
+    }
+  });
+
   it('ne recrée pas une attente en perdant la lignée et conserve les choix et effets indépendants', () => {
     const future = { ...change, effectiveAt: at(SEVEN_DAYS + 1) };
     const data = source(

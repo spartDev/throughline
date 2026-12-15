@@ -79,15 +79,23 @@ export function useOpenFromSignals() {
     const from = { ...kept, leftFromQueueRow: undefined, briefTarget: undefined, ...row };
     void (async () => {
       await navigate({ pathname, search, hash }, { replace: true, state: from });
-      await navigate(to);
+      const returnTarget = 'briefTarget' in row ? row.briefTarget : row.leftFromQueueRow;
+      await navigate(to, { state: { returnTarget } });
     })();
   };
 }
 
-/** La ligne que l'état de l'entrée dit avoir quittée (voir `useOpenFromSignals`), ou `null`. */
-function rowLeftFrom(state: unknown): string | null {
-  const row = typeof state === 'object' && state !== null && 'leftFromQueueRow' in state ? state.leftFromQueueRow : null;
-  return typeof row === 'string' ? row : null;
+/** Un départ connu depuis une autre section annule le précédent. Après un rechargement sur le ticket
+ * ou l’épisode, ou par « Suivant » sans départ connu, seul l’état de l’entrée permet de retrouver la ligne. */
+export function useSignalsReturn(field: 'leftFromQueueRow' | 'briefTarget') {
+  const { key, state } = useLocation();
+  const navigation = useNavigationType();
+  const visits = useVisits();
+  const last = visits?.get(key)?.returnTarget;
+  const row: unknown = state?.[field];
+  const back = navigation === 'POP' && (visits?.size ?? 0) > 1 && (last === undefined || last === row);
+  const direct = navigation === 'PUSH' && field === 'briefTarget';
+  return { key, target: (back || direct) && typeof row === 'string' ? row : undefined };
 }
 
 /** Un clic principal sans touche de modification : celui qui ouvre le Panneau dans l'onglet (les autres ouvrent un autre onglet ou une autre fenêtre). */
@@ -132,9 +140,7 @@ export function DecisionQueueSection({
   const titleRef = useRef<HTMLDivElement>(null);
   const shown = queueShown(response, project);
   const queue = shown === 'hidden' ? undefined : response.decisionQueue;
-  const { key, state } = useLocation();
-  const navigation = useNavigationType();
-  const visits = useVisits();
+  const { key, target } = useSignalsReturn('leftFromQueueRow');
   // Le retour a été servi sur cette arrivée : une relecture des données qui remontre la file ne le sert pas de nouveau. Remis à zéro à chaque entrée.
   const served = useRef(false);
 
@@ -165,13 +171,12 @@ export function DecisionQueueSection({
   useEffect(() => {
     if (served.current) return;
     served.current = true;
-    const row = rowLeftFrom(state);
-    if (row === null || navigation !== 'POP' || (visits?.size ?? 0) < 2) return;
+    if (target === undefined) return;
     const main = document.querySelector('main');
     if (!focusIsAdrift() && document.activeElement !== main) return;
     const slot = slotRef.current;
-    if (slot && !focusRequest(slot, row)) focusHeading(slot, titleRef.current);
-  }, [key, state, navigation, visits]);
+    if (slot && !focusRequest(slot, target)) focusHeading(slot, titleRef.current);
+  }, [key, target]);
 
   const local = project !== undefined;
   if (!queue || (!local && (shown !== 'shown' || queue.items.length === 0))) return <div ref={slotRef} className="contents" />;

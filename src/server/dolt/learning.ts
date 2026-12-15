@@ -1,7 +1,7 @@
 import { ABANDON_LINK_TYPES, DECLINED_LABEL } from '../../domain/abandon';
+import type { BriefLearning } from '../../domain/brief';
 import { analyzeLearning, type Learning, type TicketTrace } from '../../domain/learning';
-import { historyReference, parseLearning, type LearningInput } from '../../domain/learning-input';
-import type { ProjectLearning } from '../../domain/weekly';
+import { collectHistoryReferences, parseLearning, type LearningInput } from '../../domain/learning-input';
 import { isMeasured } from '../../domain/measured';
 import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
 import { ascendingDates } from './commit-dates';
@@ -112,26 +112,19 @@ function checkHistory(epicId: string | undefined, head: string, [log = [], recor
     if (!row || row.type !== 'epic') break;
     if (row.hasLearning) firstRecordedAt = dates[index]?.toISOString();
   }
+  const undatedClosures: string[] = [];
   for (const [id, rows] of byId) {
     const trace = transition(id, rows, dates, unknownIds);
     if (trace) traces.push(trace);
+    else if (rows[0]?.status === 'closed') undatedClosures.push(id);
   }
-  return { traces, firstRecordedAt };
+  return { traces, firstRecordedAt, undatedClosures };
 }
 
 function inputOf(row: Row): LearningInput {
   // Dolt seul tranche le type. Dans les fichiers, l'objet arrive déjà décodé, derrière un serveur sous forme de texte.
   // json_unquote sur un objet déferait aussi les échappements de ses textes, notamment les sauts de ligne.
   return parseLearning(row.learning_kind === 'OBJECT' ? row.learning : undefined);
-}
-
-function collectReferences(input: LearningInput, local: Set<string>) {
-  for (const { changes } of input.episodes) {
-    for (const change of changes) {
-      const reference = historyReference(change);
-      if (reference) local.add(reference);
-    }
-  }
 }
 
 /** Une histoire indisponible n'efface pas les déclarations. L'abandon du demandeur remonte au service. */
@@ -154,26 +147,28 @@ export async function readLearning(db: DoltDatabase, id: string, now = Date.now(
   const input = inputOf(row);
   if (!input.episodes.length) return analyzeLearning(input, now);
   const local = new Set<string>();
-  collectReferences(input, local);
+  collectHistoryReferences(input, local);
   const { traces, firstRecordedAt } = await verify(db, id, asText(row.head), local, now);
   return { ...analyzeLearning(input, now, traces), firstRecordedAt };
 }
 
 /** Une seule lecture des Epics, titre compris. La semaine et les âges sont calculés dans le navigateur. */
-export async function readProjectLearning(db: DoltDatabase, now = Date.now()): Promise<ProjectLearning> {
+export async function readProjectLearning(db: DoltDatabase, now = Date.now()): Promise<BriefLearning> {
   const rows = (await db.query(episodeSql(), { lane: 'analysis' })).filter((row) => row.issue_type === 'epic');
   const local = new Set<string>();
   const epics = rows.flatMap((row) => {
     if (row.learning_kind == null) return [];
     const input = inputOf(row);
-    collectReferences(input, local);
+    collectHistoryReferences(input, local);
     return [{ id: asText(row.id), title: asText(row.title), input }];
   });
-  const data: ProjectLearning = { epics, epicCount: rows.length, traces: [] };
+  const data: BriefLearning = { epics, epicCount: rows.length, traces: [] };
   if (local.size) {
-    const { traces, historyUnavailable } = await verify(db, undefined, asText(rows[0]?.head), local, now);
+    const { traces, historyUnavailable, undatedClosures } = await verify(db, undefined, asText(rows[0]?.head), local, now);
     // Une collation insensible à la casse peut avoir trouvé d'autres tickets. Seuls les identifiants exacts sortent.
     data.traces = traces.filter((trace) => local.has(trace.id));
+    const undated = undatedClosures?.filter((id) => local.has(id));
+    if (undated?.length) data.undatedClosures = new Set(undated);
     if (historyUnavailable) data.historyUnavailable = true;
   }
   return data;

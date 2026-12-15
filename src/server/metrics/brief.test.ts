@@ -104,6 +104,23 @@ describe('Lectures du Brief du matin', () => {
     expect(projectLearning).toHaveBeenCalled();
   });
 
+  it('garde les clôtures indatables sur le serveur même quand le Bilan demande le Projet', async () => {
+    const { projects, metrics, projectLearning } = setup();
+    const internal = { ...data, undatedClosures: new Set(['privé']) };
+    projectLearning.mockResolvedValue(internal);
+    const app = buildServer({ config: { roots: [], projects: [], hiddenProjects: [] }, projects, metrics });
+    try {
+      const result = await app.inject({ method: 'GET', url: '/api/projects/a/learning' });
+      expect(result.statusCode).toBe(200);
+      expect(result.json()).toEqual(data);
+      const response = await app.inject({ method: 'GET', url: '/api/signals?include=decisionQueueAndBrief' });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).not.toContain('undatedClosures');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('sert les seuls champs utiles à l’accueil et refuse la même option avec un Projet', async () => {
     const { projects, metrics, projectLearning } = setup();
     const app = buildServer({ config: { roots: [], projects: [], hiddenProjects: [] }, projects, metrics });

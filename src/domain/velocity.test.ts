@@ -157,6 +157,15 @@ describe('de l’observation au premier changement de plan', () => {
     expect(JSON.stringify(report)).not.toContain(future.effectiveAt);
   });
 
+  it('oppose la clôture connue par un autre épisode à une application future même sans type de changement', () => {
+    const future = { ...change, id: 'futur', kind: undefined, effectiveAt: at(250) };
+    const data = project(verified, { ...waiting, changes: [future] }, { ...declared, changes: [...declared.changes, future] });
+    const now = start + 200 * hour;
+    expect(learningVelocity(data, week, now).sevenDays).toMatchObject({ eligible: 1, verified: 1, waiting: 0, declared: 0, excluded: 2 });
+    const review = weeklyLearning(data, reviewWeek('2026-10-26', now, 'Europe/Paris'));
+    expect(review.facts.find((item) => item.id === declared.id)?.category).toBe('uncertain');
+  });
+
   it('conserve une attente avant la clôture et un premier changement antérieur à une autre clôture', () => {
     const future = { ...change, effectiveAt: at(250) };
     const data = project({ ...verified, changes: [future] });

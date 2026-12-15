@@ -325,6 +325,20 @@ describe('le trajet accueil → ticket → retour (A17)', () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
   });
 
+  it('ne reprend pas la ligne de la file après un autre départ depuis la même entrée', async () => {
+    serve();
+    const { user, router } = renderApp('/');
+    await user.click(within(rows(await queueRegion())[2]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
+    await act(() => router.navigate('/p/atelier/t/at-12'));
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await queueRegion();
+    expect(document.activeElement?.closest('[data-queue-row]')).toBeNull();
+  });
+
   it('fermer le Panneau ramène le focus sur le lien de la ligne d’où l’on vient', async () => {
     serve();
     const { user, router } = renderApp('/');
