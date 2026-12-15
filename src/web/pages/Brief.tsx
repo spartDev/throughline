@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import type { DecisionQueue } from '../data/types';
 import { useFormat, useT } from '../i18n';
 import { calendarDaysAgo } from '../lib/localDay';
@@ -16,9 +16,10 @@ interface BriefProps {
   missingHistory: boolean;
   refresh: Refresh;
   summaryId: string;
+  evening?: ReactNode;
 }
 
-export function Brief({ queue, generatedAt, missingHistory, refresh, summaryId }: BriefProps) {
+export function Brief({ queue, generatedAt, missingHistory, refresh, summaryId, evening }: BriefProps) {
   const { brief } = useT().shell;
   const format = useFormat();
   // À chaque rendu (notamment « Actualiser »), lire l'heure du navigateur. Entre deux rendus, se réveiller à la minute ronde
@@ -32,6 +33,7 @@ export function Brief({ queue, generatedAt, missingHistory, refresh, summaryId }
   return (
     <div data-brief="" className="@container relative isolate rounded-xl border border-line bg-panel">
       <Landscape />
+      {evening && <div className="float-right mt-2 mr-2 ml-2 max-w-[calc(100%-1rem)] sm:mr-4">{evening}</div>}
       <div className="px-3 pb-2 pt-2 sm:px-5 sm:pb-4 @min-[38rem]:w-[61%]">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 text-xs text-ink-2">
           <p className="wrap-anywhere font-bold uppercase tracking-wider">{format.formatWeekdayAndDate(now)}</p>

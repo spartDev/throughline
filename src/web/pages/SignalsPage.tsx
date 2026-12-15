@@ -5,6 +5,7 @@ import { projectInSentence } from '../data/projectNames';
 import { UnreadableProjects } from '../metrics/Notices';
 import { MetricHelp } from '../metrics/MetricHelp';
 import type { ApiSignal, DecisionLoad, Project, SignalsResponse } from '../data/types';
+import { useEvening } from '../evening/Evening';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { isInvisibleText } from '../lib/invisibleText';
 import { signalKinds, signalSentence } from '../lib/signals';
@@ -26,21 +27,28 @@ import { SinceLastVisit } from './SinceLastVisit';
  * L'accueil : « À regarder » tous Projets confondus. En tête, le Brief du matin et la File de décisions (`DecisionQueueSection`), puis les
  * Barrières humaines ouvertes (« Questions bloquantes » : `HumanGates`) ; puis « Depuis votre dernière visite » (là seulement : la Dernière visite est unique) ; puis
  * les Signaux de tous les Projets suivis (bdesk-3e9.6). Sans aucun Projet suivi, rien de cela : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
- * et l'accueil dit plutôt comment en faire suivre (`NoProjects`, l'avis de la Vue globale).
+ * et l'accueil dit plutôt comment en faire suivre (`NoProjects`, l'avis de la Vue globale). Le Brief du soir reste disponible dans tous les cas.
  */
 export function GlobalSignalsPage() {
   const t = useT();
   const projects = useProjects();
   useDocumentTitle(t.shell.sections.signals);
-  if (projects.data?.projects.length === 0) {
-    return (
-      <Page title={t.shell.sections.signals} description={t.shell.signalsPage.globalDescription}>
-        <BriefActions projects={[]} loading={false} />
-        <NoProjects />
-      </Page>
-    );
-  }
-  return <SignalsView description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} />;
+  const evening = useEvening(projects.data?.projects);
+  return (
+    <>
+      {projects.data?.projects.length === 0 ? (
+        <Page title={t.shell.sections.signals} description={t.shell.signalsPage.globalDescription}>
+          {evening.trigger()}
+          {evening.reminder()}
+          <BriefActions projects={[]} loading={false} />
+          <NoProjects />
+        </Page>
+      ) : (
+        <SignalsView description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} evening={evening} />
+      )}
+      {evening.dialog}
+    </>
+  );
 }
 
 /**
@@ -61,7 +69,7 @@ export function ProjectSignalsPage() {
  * plus en excès d'abord) : la même réponse porte la file, les Barrières et les Signaux. Un Signal vit tant que sa condition est vraie : il n'y a rien à écarter, la
  * page se relit avec les données ; l'accueil n'est pas relu en direct (`queryKeys.signals`), d'où l'instant du calcul et « Actualiser » dans le Brief ou l'en-tête de la file du Projet.
  */
-function SignalsView({ project, description, lead }: { project?: Project; description: string; lead?: ReactNode }) {
+function SignalsView({ project, description, lead, evening }: { project?: Project; description: string; lead?: ReactNode; evening?: ReturnType<typeof useEvening> }) {
   const query = useSignals(project?.id);
   const retry = useRetryFocus(query);
   const named = useProjectNamer();
@@ -73,12 +81,14 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
   const banner = !project && response?.decisionQueue
     ? {
         summaryId,
-        content: <Brief queue={response.decisionQueue} generatedAt={response.generatedAt} missingHistory={response.unreadable.length > 0} refresh={query} summaryId={summaryId} />,
+        content: <Brief evening={evening?.trigger(response)} queue={response.decisionQueue} generatedAt={response.generatedAt} missingHistory={response.unreadable.length > 0} refresh={query} summaryId={summaryId} />,
       }
     : undefined;
 
   return (
     <Page title={t.shell.sections.signals} description={description} banner={banner}>
+      {!banner && evening?.trigger(response)}
+      {evening?.reminder(response)}
       {!project ? (
         <BriefActions actions={response?.brief} projects={projects} loading={query.isPending || query.isFetching} failed={query.isLoadingError} />
       ) : null}
@@ -97,7 +107,7 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
         </div>
       )}
       {lead}
-      {response ? <SignalGroups response={response} queue={queueShown(response, project)} local={project !== undefined} stale={query.isRefetchError} /> : null}
+      {response ? <SignalGroups pending={evening?.pending} response={response} queue={queueShown(response, project)} local={project !== undefined} stale={query.isRefetchError} /> : null}
     </Page>
   );
 }
@@ -118,7 +128,7 @@ const NOT_GROUPED: readonly ApiSignal['kind'][] = ['waitingValidation'];
  * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet »). L'icône d'alerte accompagne les lectures partielles de l'accueil,
  * y compris quand seul le Brief est incomplet. La page d'un Projet lu en entier garde son icône de réussite.
  */
-function SignalGroups({ response, queue, local, stale }: { response: SignalsResponse; queue: QueueShown; local: boolean; stale: boolean }) {
+function SignalGroups({ response, queue, local, stale, pending }: { pending?: boolean; response: SignalsResponse; queue: QueueShown; local: boolean; stale: boolean }) {
   const named = useProjectNamer();
   const { language, t } = useLanguage();
   const projects = response.projects.map(named);
@@ -126,7 +136,7 @@ function SignalGroups({ response, queue, local, stale }: { response: SignalsResp
   // Rien de rassurant quand un rappel attend, quand l’apprentissage est incomplet ou quand le dernier calcul a échoué.
   const brief = local ? undefined : response.brief;
   const incomplete = !local && (brief?.partial || brief?.effects.some((item) => item.invalid) || stale);
-  const awaiting = incomplete || brief?.apply.length || brief?.effects.length || response.humanGates.length > 0
+  const awaiting = pending || incomplete || brief?.apply.length || brief?.effects.length || response.humanGates.length > 0
     || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
   const other = queueCarriesSignal(response, queue);
   const scope = readsPartially(response) ? (local ? 'project' : 'read') : 'all';

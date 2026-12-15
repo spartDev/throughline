@@ -1,0 +1,122 @@
+import { ArrowUpRight, MessageCircleQuestion, Moon } from 'lucide-react';
+import { lazy, Suspense, useEffect, useId, useState } from 'react';
+import { dayOf } from '../../domain/calendar';
+import type { SignalsResponse } from '../data/types';
+import { useFormat, useT } from '../i18n';
+import { browserTimeZone } from '../lib/instant';
+import type { NamedProject } from '../pages/ProjectName';
+import { EVENING_KEY, readBook } from './book';
+import { toResume } from './notes';
+
+const EveningDialog = lazy(() => import('./EveningDialog'));
+const today = () => dayOf(Date.now(), browserTimeZone());
+
+/** Le jour peut changer sans lecture du serveur, à minuit ou en voyage. Le jour d'une saisie en cours, lui, est fixé à l'ouverture. */
+function useToday() {
+  const [day, setDay] = useState(today);
+  useEffect(() => {
+    let timer: number;
+    const tick = () => {
+      setDay(today());
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, 60_000 - Date.now() % 60_000);
+    };
+    tick();
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  return day;
+}
+
+interface Opening {
+  from: HTMLElement;
+  actions?: SignalsResponse['brief'];
+  projects?: NamedProject[];
+  id?: string;
+}
+
+/** Le dialogue appartient à l'accueil, au-dessus de ses états de chargement, de réussite, d'erreur et d'absence de Projet. */
+export function useEvening(projects?: NamedProject[]) {
+  const { evening: words, shell } = useT();
+  const day = useToday();
+  const [book, setBook] = useState(readBook);
+  const [opening, setOpening] = useState<Opening>();
+  const refresh = () => setBook(readBook());
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(EVENING_KEY)) refresh();
+    };
+    window.addEventListener('storage', changed);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
+
+  const open = (from: HTMLElement, response?: SignalsResponse, id?: string) => {
+    refresh();
+    setOpening({ from, id, actions: response?.brief, projects: response?.projects });
+  };
+  const pending = toResume(book.notes, day);
+  return {
+    trigger: (response?: SignalsResponse) => (
+      <button type="button" data-evening="" aria-haspopup="dialog" onClick={(event) => open(event.currentTarget, response)}
+        className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-full border border-side-line bg-side px-3 py-1.5 wrap-anywhere text-ui font-semibold text-side-ink shadow-panel hover:underline focus-visible:ring-2 focus-visible:ring-panel">
+        <Moon size={16} aria-hidden="true" className="shrink-0 fill-mark text-mark" />
+        {words.title}
+      </button>
+    ),
+    pending: pending.length > 0,
+    reminder: (response?: SignalsResponse) => pending.length > 0 && (
+      <Reminder items={pending} show={(from, id) => open(from, response, id)} />
+    ),
+    dialog: opening && (
+      <Suspense fallback={<p role="status">{shell.common.loading}</p>}>
+        <EveningDialog
+          day={day} book={book} refresh={refresh} projects={projects ?? opening.projects ?? []}
+          actions={opening.actions} from={opening.from} initialId={opening.id} close={() => setOpening(undefined)}
+        />
+      </Suspense>
+    ),
+  };
+}
+
+function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (from: HTMLElement, id: string) => void }) {
+  const heading = useId();
+  const { evening } = useT();
+  const { formatCount, formatDay } = useFormat();
+  const [first, ...rest] = items;
+  const row = ({ note, index }: (typeof items)[number]) => (
+    <button type="button" aria-haspopup="dialog" onClick={(event) => show(event.currentTarget, note.id)}
+      className="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left wrap-anywhere hover:bg-hover">
+      <span className="sr-only">{evening.source}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 font-medium text-ink group-hover:underline">{note.questions[index]!.text}</span>
+      <time className="text-xs text-ink-2" dateTime={note.day}>{formatDay(note.day)}</time>
+      <ArrowUpRight size={16} aria-hidden="true" className="shrink-0 text-accent" />
+    </button>
+  );
+  return (
+    <section aria-labelledby={heading} className="min-w-0 rounded-xl border border-line bg-panel pt-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 wrap-anywhere">
+        <MessageCircleQuestion size={16} aria-hidden="true" className="shrink-0 text-accent" />
+        <h2 id={heading} className="font-bold text-ink">{evening.resume}</h2>
+        <span className="tnum text-xs text-ink-2">{evening.count(formatCount(items.length), items.length)}</span>
+      </div>
+      {row(first!)}
+      {rest.length > 0 && (
+        <details className="border-t border-line">
+          <summary className="min-h-11 cursor-pointer px-3 py-3 font-medium text-accent hover:underline">{evening.more}</summary>
+          <ol className="divide-y divide-line">
+            {rest.map((item) => <li key={item.note.id + '/' + item.index}>{row(item)}</li>)}
+          </ol>
+        </details>
+      )}
+    </section>
+  );
+}
