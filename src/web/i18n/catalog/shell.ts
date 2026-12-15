@@ -306,6 +306,29 @@ const fr = {
     /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
     link: 'Barrière',
   },
+  /** Le Brief de l'accueil. Une validation de plus de 24 h n'est connue que par sa ligne : si des lignes manquent, ce nombre est un minimum. */
+  brief: {
+    greeting: (hour: number): string => (hour < 18 ? 'Bonjour' : 'Bonsoir'),
+    computedToday: (time: string) => `calculé à ${time}`,
+    computedEarlier: (instant: string) => `calculé le ${instant}`,
+    none: 'Aucune validation ne vous attend.',
+    unknownTracking: 'Aucune validation en attente. Le suivi des validations n’a pas pu être vérifié pour tous les Projets.',
+    untracked: 'Aucun Projet n’utilise le statut « À valider ».',
+    summary: (count: string, n: number, partial: boolean, late: string, allLate: boolean, latePartial: boolean, capacity: string) => {
+      const start = `${partial ? 'Au moins ' : ''}${count} ${n === 1 ? 'validation vous attend' : 'validations vous attendent'}`;
+      const overdue = allLate
+        ? n === 1 ? ' depuis plus de 24 h' : ', toutes depuis plus de 24 h'
+        : late ? `, dont ${latePartial ? 'au moins ' : ''}${late} depuis plus de 24 h` : '';
+      return `${start}${overdue}, pour une capacité de ${capacity}.`;
+    },
+    title: 'À vous de décider',
+    requests: (count: string, n: number, partial: boolean) => `${partial ? 'Au moins ' : ''}${count} ${n === 1 ? 'demande' : 'demandes'}`,
+    overdue: (duration: string) => `À valider depuis ${duration}, soit plus de 24 h`,
+    questionMissing: 'Question non renseignée',
+    evidence: 'Pièces',
+    writtenIntent: { present: 'Intention écrite présente', absent: 'Intention écrite absente', unknown: 'Intention écrite inconnue' },
+    open: 'Ouvrir le ticket',
+  },
   /**
    * La File de décisions (bdesk-3e9.6), en tête de « À regarder » : les tickets À valider, du plus ancien au plus récent, et le compte de tous les Projets contre la
    * Capacité de décision. Les nombres et les durées arrivent écrits ; `n` : le nombre, pour l'accord.
@@ -340,7 +363,6 @@ const fr = {
     refresh: 'Actualiser',
     /** Une relecture a échoué : ce qui est affiché est le calcul d'avant (le bandeau de l'échec l'annonce, cette ligne le montre près de l'instant du calcul). */
     stale: 'Données du dernier calcul : l’actualisation a échoué.',
-    empty: 'Aucune validation en attente',
     unavailable: 'File de décisions indisponible : aucun Projet n’a pu être lu.',
     /** Le nom de la liste des demandes, pour les lecteurs d'écran. */
     list: 'Demandes, de la plus ancienne à la plus récente',
@@ -646,6 +668,28 @@ const en: typeof fr = {
     placed: (age: string, dated: boolean) => (dated ? `placed on ${age}` : `placed ${age}`),
     link: 'Barrier',
   },
+  brief: {
+    greeting: (hour) => (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'),
+    computedToday: (time) => `computed at ${time}`,
+    computedEarlier: (instant) => `computed on ${instant}`,
+    none: 'No ticket awaits your validation.',
+    unknownTracking: 'No validations are pending. We couldn’t verify whether every project tracks validations.',
+    untracked: 'No project uses the “Awaiting validation” status.',
+    summary: (count, n, partial, late, allLate, latePartial, capacity) => {
+      const waiting = n === 1 ? (allLate ? 'ticket has awaited' : 'ticket awaits') : 'tickets await';
+      const overdue = allLate
+        ? n === 1 ? ' for over 24 hours' : ', all for over 24 hours'
+        : late ? `, ${latePartial ? 'at least ' : ''}${late} of them for over 24 hours` : '';
+      return `${partial ? 'At least ' : ''}${count} ${waiting} your validation${overdue}, with a decision capacity of ${capacity}.`;
+    },
+    title: 'Yours to decide',
+    requests: (count, n, partial) => `${partial ? 'At least ' : ''}${count} ${n === 1 ? 'request' : 'requests'}`,
+    overdue: (duration) => `Awaiting validation for ${duration}, over 24 hours`,
+    questionMissing: 'No question provided',
+    evidence: 'Evidence',
+    writtenIntent: { present: 'Written intent present', absent: 'Written intent absent', unknown: 'Written intent unknown' },
+    open: 'Open ticket',
+  },
   decisionQueue: {
     title: 'Decision queue',
     help:
@@ -663,7 +707,6 @@ const en: typeof fr = {
     computedAt: (instant: string) => `Computed ${instant}`,
     refresh: 'Refresh',
     stale: 'Showing the last available results: the refresh failed.',
-    empty: 'No tickets awaiting validation',
     unavailable: 'Decision queue unavailable: no project could be read.',
     list: 'Requests, oldest first',
     waiting: (duration: string) => `Awaiting validation for ${duration}`,

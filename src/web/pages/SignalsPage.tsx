@@ -13,6 +13,7 @@ import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
+import { Brief } from './Brief';
 import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially } from './DecisionQueue';
 import { NoProjects } from './GlobalPage';
 import { HumanGates } from './HumanGates';
@@ -22,7 +23,7 @@ import { useProject } from './ProjectGate';
 import { SinceLastVisit } from './SinceLastVisit';
 
 /**
- * L'accueil : « À regarder » tous Projets confondus. En tête, ce qui attend le jugement de l'utilisateur : la File de décisions (`DecisionQueueSection`), puis les
+ * L'accueil : « À regarder » tous Projets confondus. En tête, le Brief du matin et la File de décisions (`DecisionQueueSection`), puis les
  * Barrières humaines ouvertes (« Questions bloquantes » : `HumanGates`) ; puis « Depuis votre dernière visite » (là seulement : la Dernière visite est unique) ; puis
  * les Signaux de tous les Projets suivis (bdesk-3e9.6). Sans aucun Projet suivi, rien de cela : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
  * et l'accueil dit plutôt comment en faire suivre (`NoProjects`, l'avis de la Vue globale).
@@ -57,7 +58,7 @@ export function ProjectSignalsPage() {
  * La File de décisions et les Barrières humaines ouvertes (« Questions bloquantes », `HumanGates`), puis `lead` (« Depuis votre dernière visite », sur l'accueil), puis
  * les Signaux, groupés par sorte (l'ordre du serveur : Dérive, Blocage long, Prêt qui stagne, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Boucle de Retours, le
  * plus en excès d'abord) : la même réponse porte la file, les Barrières et les Signaux. Un Signal vit tant que sa condition est vraie : il n'y a rien à écarter, la
- * page se relit avec les données ; l'accueil n'est pas relu en direct (`queryKeys.signals`), d'où l'instant du calcul et « Actualiser » dans l'en-tête de la file.
+ * page se relit avec les données ; l'accueil n'est pas relu en direct (`queryKeys.signals`), d'où l'instant du calcul et « Actualiser » dans le Brief ou l'en-tête de la file du Projet.
  */
 function SignalsView({ project, description, lead }: { project?: Project; description: string; lead?: ReactNode }) {
   const query = useSignals(project?.id);
@@ -67,9 +68,16 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
   const text = t.shell.signalsPage;
   const response = query.data;
   const projects = response ? response.projects.map(named) : [];
+  const summaryId = useId();
+  const banner = !project && response?.decisionQueue
+    ? {
+        summaryId,
+        content: <Brief queue={response.decisionQueue} generatedAt={response.generatedAt} missingHistory={response.unreadable.length > 0} refresh={query} summaryId={summaryId} />,
+      }
+    : undefined;
 
   return (
-    <Page title={t.shell.sections.signals} description={description}>
+    <Page title={t.shell.sections.signals} description={description} banner={banner}>
       {response ? (
         <>
           <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />
