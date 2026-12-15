@@ -123,11 +123,13 @@ const fr = {
     /** Le compte quand l'état de la Porte humaine saturée est inconnu : les Signaux établis, un minimum ; aucun, ce n'est pas « 0 Signal ». */
     signalsEstablished: (count: string, n: number) => (n === 0 ? 'aucun Signal établi' : `au moins ${count} ${n >= 2 ? 'Signaux' : 'Signal'}`),
     /**
-     * L'état inconnu de la Porte humaine saturée, qui ne se compte pas parmi les Signaux : le compte vu (`observed`, `null` quand rien n'a été vu), la capacité, et
-     * les Projets dont le compte manque (`unreadable` écrit, `n` leur nombre).
+     * L'état inconnu de la Porte humaine saturée, qui ne se compte pas parmi les Signaux : le compte vu (`observed` écrit, `seen` le nombre : 0 quand rien n'a été
+     * vu), la capacité, et les Projets dont le compte manque (`unreadable` écrit, `n` leur nombre).
      */
-    gateUnknown: (observed: string | null, capacity: string, unreadable: string, n: number) =>
-      `Porte humaine saturée : état inconnu. ${observed === null ? 'Aucun ticket À valider dans les Projets lus' : `Au moins ${observed} tickets À valider`} pour une Capacité de décision de ${capacity}, ${n >= 2 ? `${unreadable} Projets illisibles` : 'un Projet illisible'}.`,
+    gateUnknown: (observed: string, seen: number, capacity: string, unreadable: string, n: number) =>
+      `Porte humaine saturée : état inconnu. ${seen === 0 ? 'Aucun ticket À valider dans les Projets lus' : `Au moins ${observed} ${seen >= 2 ? 'tickets' : 'ticket'} À valider`} pour une Capacité de décision de ${capacity}, ${n >= 2 ? `${unreadable} Projets illisibles` : 'un Projet illisible'}.`,
+    /** Le même, quand aucun Projet n'a pu être compté : rien n'a été lu, la file est indisponible (comme son en-tête le dit à l'écran). */
+    gateUnavailable: 'Porte humaine saturée : état inconnu. File de décisions indisponible : aucun Projet n’a pu être lu.',
     signalsUnreadable: 'Les Signaux n’ont pas pu être lus.',
     noSignals:
       'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse, aucune Validation qui attend ni aucune Boucle de Retours en ce moment.',
@@ -241,8 +243,9 @@ const en: typeof fr = {
     signalsHeadingAt: (signals, at) => `Current Signals (${signals}, as of ${at})`,
     signals: (count, n) => `${count} ${n === 1 ? 'Signal' : 'Signals'}`,
     signalsEstablished: (count, n) => (n === 0 ? 'no Signal established' : `at least ${count} ${n === 1 ? 'Signal' : 'Signals'}`),
-    gateUnknown: (observed, capacity, unreadable, n) =>
-      `Decision capacity: state unknown. ${observed === null ? 'No ticket awaiting validation in the projects read' : `At least ${observed} tickets awaiting validation`}, decision capacity ${capacity}; ${n === 1 ? 'one project' : `${unreadable} projects`} could not be read.`,
+    gateUnknown: (observed, seen, capacity, unreadable, n) =>
+      `Decision capacity: state unknown. ${seen === 0 ? 'No ticket awaiting validation in the projects read' : `At least ${observed} ${seen === 1 ? 'ticket' : 'tickets'} awaiting validation`}, decision capacity ${capacity}; ${n === 1 ? 'one project' : `${unreadable} projects`} could not be read.`,
+    gateUnavailable: 'Decision capacity: state unknown. Decision queue unavailable: no project could be read.',
     signalsUnreadable: 'The Signals could not be read.',
     noSignals:
       'No Drift, no Long blockage, no Stale ready, no Unusual WIP, no Stalled flow, no Rising inventory, no Waiting validation and no Send-back loop right now.',

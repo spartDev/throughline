@@ -143,7 +143,7 @@ export function createMetricsService(
   /**
    * Une analyse par Projet : celle du HEAD le plus récent vu. Elle sert aussi les requêtes simultanées, qui l'attendent ensemble :
    * elle est abandonnée dès que la dernière part (voir `Flight`), et une analyse abandonnée n'est pas gardée. `analyzed` : son résultat, une fois là ; le
-   * compte de la File de décisions le lit sans attendre une analyse en cours (`countOf`).
+   * compte de la File de décisions le lit sans attendre une analyse en cours, tant que le résumé du Projet se lit (`countOf`).
    */
   const cache = new Map<string, { head: string; analysis: Flight<Analyzed>; analyzed?: Analyzed }>();
 
@@ -197,9 +197,11 @@ export function createMetricsService(
    */
   const readHead = createHeadReader(projects);
 
-  /** L'analyse du Projet à son HEAD actuel, avec ses Barrières humaines ouvertes : relue seulement si HEAD a changé depuis la dernière. */
-  async function analysisOf(projectId: string, signal: AbortSignal | undefined): Promise<Analyzed> {
-    const head = await readHead(projectId, signal); // avant toute lecture : le cache ne peut être qu'en retard sur la base, jamais en avance
+  /**
+   * L'analyse du Projet à son HEAD actuel (`head`, que l'appelant vient de lire), avec ses Barrières humaines ouvertes : relue seulement si HEAD a changé depuis la
+   * dernière. Le HEAD se lit avant toute autre lecture : le cache ne peut être qu'en retard sur la base, jamais en avance.
+   */
+  async function analysisOf(projectId: string, head: string, signal: AbortSignal | undefined): Promise<Analyzed> {
     const cached = cache.get(projectId);
     if (cached?.head === head && !cached.analysis.abandoned) return cached.analysis.join(signal);
     if (signal?.aborted) throw new ReadAborted(); // parti pendant la lecture du HEAD : inutile de lire l'historique pour personne
@@ -237,17 +239,25 @@ export function createMetricsService(
 
   /**
    * Le compte À valider d'un Projet que la requête n'a pas analysé (hors de la requête, ou dont l'analyse vient d'échouer), par la règle de tous les comptes
-   * (ADR 0011) : celui de son analyse au HEAD courant quand elle est en cache, sinon celui de son résumé léger. Une analyse en cours n'est pas attendue (elle lit
-   * l'historique) : le résumé, au même HEAD, donne le même compte. `null` quand rien ne se lit (illisible à la liste, lecture qui échoue, Projet disparu entre
-   * la liste et sa lecture). Un demandeur qui part l'est aussitôt (`ReadAborted`).
+   * (ADR 0011) : celui de son analyse au HEAD courant quand elle est en cache, sinon celui de son résumé léger. Une analyse en cours n'est pas attendue tant que le
+   * résumé se lit (elle lit l'historique, et le résumé, au même HEAD, donne le même compte) ; quand le résumé échoue, elle l'est, et son compte sert : c'est celui
+   * que la requête qui l'a lancée rendra, et le compte d'un Projet ne manque pas ici quand il est là ailleurs. `null` quand rien ne se lit (illisible à la liste,
+   * lecture qui échoue, Projet disparu entre la liste et sa lecture). `head` : le HEAD que la requête a déjà lu pour ce Projet (une lecture par requête), s'il y en a
+   * un. Un demandeur qui part l'est aussitôt (`ReadAborted`).
    */
-  async function countOf(project: Project, signal: AbortSignal | undefined): Promise<number | null> {
+  async function countOf(project: Project, signal: AbortSignal | undefined, head?: string): Promise<number | null> {
     if (project.status !== 'ok') return null;
     try {
-      const head = await readHead(project.id, signal);
+      const at = head ?? (await readHead(project.id, signal));
       const cached = cache.get(project.id);
-      if (cached?.head === head && cached.analyzed) return awaitingValidationCount(cached.analyzed.analysis);
-      return await summaryOf(project.id, head, signal);
+      if (cached?.head === at && cached.analyzed) return awaitingValidationCount(cached.analyzed.analysis);
+      try {
+        return await summaryOf(project.id, at, signal);
+      } catch (err) {
+        const running = cache.get(project.id);
+        if (!(err instanceof ProjectUnreadableError) || running?.head !== at || running.analysis.abandoned) throw err;
+        return awaitingValidationCount((await running.analysis.join(signal)).analysis);
+      }
     } catch (err) {
       if (err instanceof ProjectUnreadableError || err instanceof ProjectNotFoundError) return null;
       throw err;
@@ -257,7 +267,8 @@ export function createMetricsService(
   /**
    * Les analyses des Projets demandés (tous pour une liste vide), dans l'ordre de la liste des Projets, et ceux qu'on n'a pas pu lire. Un Projet que la
    * liste ne connaît pas lève `ProjectNotFoundError` ; un Projet illisible, ou qui disparaît entre la liste et sa lecture, est rangé dans `unreadable`.
-   * `known` : la liste des Projets, quand l'appelant l'a déjà lue.
+   * `known` : la liste des Projets, quand l'appelant l'a déjà lue. `heads` : le HEAD lu pour chaque Projet demandé, même quand son analyse échoue ensuite (son
+   * compte de la File de décisions se prend au même HEAD, sans le relire).
    */
   async function measure(ids: string[], signal: AbortSignal | undefined, known?: Project[]) {
     known ??= (await projects.list()).projects;
@@ -274,11 +285,14 @@ export function createMetricsService(
 
     const unreadable: MetricsUnreadableProject[] = [];
     const measured: Array<MetricsInput & Pick<Analyzed, 'humanGates'>> = [];
+    const heads = new Map<string, string>();
     await Promise.all(
       selected.map(async (project) => {
         if (project.status !== 'ok') return void unreadable.push(unreadableProject(project, project));
         try {
-          measured.push({ id: project.id, name: project.name, ...(await analysisOf(project.id, signal)) });
+          const head = await readHead(project.id, signal);
+          heads.set(project.id, head);
+          measured.push({ id: project.id, name: project.name, ...(await analysisOf(project.id, head, signal)) });
         } catch (err) {
           // La liste le connaissait il y a un instant : s'il n'est plus là à la lecture, il a disparu entre-temps (dossier
           // supprimé, déplacé, masqué). Ce n'est pas un identifiant inconnu (404), mais un Projet qu'on ne peut plus lire.
@@ -292,7 +306,7 @@ export function createMetricsService(
     const byList = (a: { id: string }, b: { id: string }) => position(listed, a.id) - position(listed, b.id);
     measured.sort(byList);
     unreadable.sort(byList);
-    return { measured, unreadable };
+    return { measured, unreadable, heads };
   }
 
   return {
@@ -307,7 +321,7 @@ export function createMetricsService(
       // Un Projet inconnu est un 404 avant toute lecture, celles des autres Projets comprises.
       for (const id of ids) if (known && !known.some((project) => project.id === id)) throw new ProjectNotFoundError(id);
       const others = ids.length === 0 ? [] : (known?.filter((project) => !ids.includes(project.id)) ?? []);
-      const [{ measured, unreadable }, outside] = await Promise.all([measure(ids, signal, known), Promise.all(others.map((project) => countOf(project, signal)))]);
+      const [{ measured, unreadable, heads }, outside] = await Promise.all([measure(ids, signal, known), Promise.all(others.map((project) => countOf(project, signal)))]);
       const signals = signalsOf(measured, { now: at.getTime(), timeZone: zone });
       const response: SignalsResponse = {
         generatedAt: at.toISOString(),
@@ -319,9 +333,10 @@ export function createMetricsService(
         humanGates: measured.flatMap((project) => project.humanGates).sort(compareHumanGates),
       };
       if (!withQueue || !known) return response;
-      // Un Projet demandé dont l'analyse a échoué se compte par son résumé, comme partout ailleurs : ses demandes sont comptées sans ligne (`undetailed`).
+      // Un Projet demandé dont l'analyse a échoué se compte par son résumé, comme partout ailleurs, au HEAD que l'analyse a lu : ses demandes sont comptées sans
+      // ligne (`undetailed`).
       const unanalyzed = await Promise.all(
-        known.filter((project) => unreadable.some(({ id }) => id === project.id)).map((project) => countOf(project, signal)),
+        known.filter((project) => unreadable.some(({ id }) => id === project.id)).map((project) => countOf(project, signal, heads.get(project.id))),
       );
       const counts = [...measured.map((project) => awaitingValidationCount(project.analysis)), ...outside, ...unanalyzed];
       const read = counts.filter((count) => count !== null);

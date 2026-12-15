@@ -264,7 +264,12 @@ function signals(input: RetrospectiveSignals, timeZone: string, projectName: (id
   const heading = unknown ? texts.signalsEstablished(formatCount(count), count) : counted(language, count, texts.signals);
   const lines = [`## ${texts.signalsHeadingAt(heading, at)}`, ''];
   if (unknown) {
-    lines.push(`_${texts.gateUnknown(unknown.observed === 0 ? null : formatCount(unknown.observed), formatCount(unknown.capacity), formatCount(unknown.unreadable), unknown.unreadable)}_`);
+    // Aucun Projet compté : rien n'a été lu, la file est indisponible ; « aucun ticket dans les Projets lus » parlerait de Projets qui n'existent pas.
+    const line =
+      unknown.counted === 0
+        ? texts.gateUnavailable
+        : texts.gateUnknown(formatCount(unknown.observed), unknown.observed, formatCount(unknown.capacity), formatCount(unknown.unreadable), unknown.unreadable);
+    lines.push(`_${line}_`);
     if (count === 0) return lines;
     lines.push('');
   }

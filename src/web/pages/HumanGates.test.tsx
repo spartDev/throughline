@@ -118,6 +118,17 @@ describe('« Questions bloquantes » sur l’accueil : les Barrières humaines o
     expect(screen.queryByText('Rien à regarder')).toBeNull();
   });
 
+  it('avec un Projet illisible, la section et son compte restent, et l’avis du bas ne dit que ce qui a été lu, jamais « Rien à regarder »', async () => {
+    stubApi({ projects: projectsResponse, issues: { bdesk: BDESK, mpm: MPM }, signals: {} });
+    renderApp('/');
+
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
+    expect(visible(section)).toContain('Questions bloquantes3 Barrières');
+    expect(rows(section).map((row) => row.getAttribute('data-human-gate'))).toEqual(['bdesk-g4', 'mpm-g1', 'bdesk-g1']);
+    expect(await screen.findByRole('status', { name: 'Aucun Signal dans les Projets lus' })).toBeTruthy();
+    expect(screen.queryByText(/Rien à regarder/)).toBeNull();
+  });
+
   it('nomme le travail que retient une Barrière à travers une autre Barrière, jamais cette autre Barrière', async () => {
     stubGates({
       bdesk: [

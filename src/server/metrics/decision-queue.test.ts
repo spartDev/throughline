@@ -77,6 +77,10 @@ interface FakeProject {
   historiesFail?: boolean;
   /** Retarde la lecture de ses tickets. */
   issuesDelayMs?: number;
+  /** Les prochaines lectures de ses tickets qui échouent encore, une à une : une panne passagère. */
+  issuesFailures?: number;
+  /** Retarde la lecture de son historique : son analyse reste en cours. */
+  historiesDelayMs?: number;
 }
 
 /** Un service de Projets factice qui compte ses lectures ; `world` peut changer entre deux appels. */
@@ -109,11 +113,16 @@ function fakeProjects(world: Record<string, FakeProject>) {
         });
       }
       if (project.issuesFail) throw new ProjectUnreadableError(id, 'lecture interrompue');
+      if (project.issuesFailures) {
+        project.issuesFailures--;
+        throw new ProjectUnreadableError(id, 'lecture interrompue');
+      }
       return (project.tickets ?? []).map(({ issue }) => issue);
     },
     async histories(id) {
       calls.histories.push(id);
       const project = find(id);
+      if (project.historiesDelayMs) await new Promise((resolve) => setTimeout(resolve, project.historiesDelayMs));
       if (project.historiesFail) throw new ProjectUnreadableError(id, 'la lecture a dépassé 60 s');
       return (project.tickets ?? []).map(({ history }) => history);
     },
@@ -334,6 +343,35 @@ describe('File de décisions : le même compte, la même capacité et le même �
     expect(queueOf(await home(metrics)).global).toEqual(five);
     expect(queueOf(await pageOf(metrics, 'atelier')).global).toEqual(five);
   });
+
+  it('l’analyse d’un Projet en cours, puis ses tickets illisibles un instant au même HEAD : la page d’un autre attend cette analyse et garde le compte de l’accueil', async () => {
+    const world = fiveOnTwo();
+    world.rivage!.historiesDelayMs = 100;
+    const { metrics } = serviceOf(world);
+    const onHome = home(metrics); // analyse rivage : ses tickets se lisent, son historique tarde
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    world.rivage!.issuesFailures = 1; // le résumé de rivage, que lit la page d'atelier, échoue une fois
+
+    const page = await pageOf(metrics, 'atelier');
+
+    const five: DecisionLoad = { observed: 5, capacity: 5, state: 'at', counted: 2, unreadable: 0 };
+    expect(queueOf(page).global).toEqual(five);
+    expect(queueOf(await onHome).global).toEqual(five);
+  });
+
+  it('l’analyse d’un Projet en cours, son résumé lisible : la page d’un autre compte par le résumé, sans attendre l’analyse', async () => {
+    const world = fiveOnTwo();
+    world.rivage!.historiesDelayMs = 300;
+    const { metrics } = serviceOf(world);
+    let homeDone = false;
+    const onHome = home(metrics).then((response) => ((homeDone = true), response));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const page = await pageOf(metrics, 'atelier');
+
+    expect(homeDone).toBe(false);
+    expect(queueOf(page).global).toEqual(queueOf(await onHome).global);
+  });
 });
 
 describe('File de décisions : ce qu’elle coûte (ADR 0011)', () => {
@@ -380,6 +418,19 @@ describe('File de décisions : ce qu’elle coûte (ADR 0011)', () => {
     expect(sorted(calls.head)).toEqual(['atelier', 'colline', 'rivage']);
     expect(calls.issues).toEqual([]);
     expect(calls.histories).toEqual([]);
+  });
+
+  it('un Projet dont l’historique est refusé : sur l’accueil, son HEAD une fois par requête ; ses tickets, par son analyse retentée à chaque requête et par son résumé une fois par HEAD', async () => {
+    const { metrics, calls } = serviceOf({ atelier: { tickets: [waiting('at-1', ago(HOUR))] }, colline: { tickets: [waiting('co-1', ago(HOUR))], historiesFail: true } });
+    const readsOfColline = () => ({ head: calls.head.filter((id) => id === 'colline').length, issues: calls.issues.filter((id) => id === 'colline').length });
+
+    expect(queueOf(await home(metrics))).toMatchObject({ undetailed: 1, global: { observed: 2, counted: 2, unreadable: 0 } });
+    expect(readsOfColline()).toEqual({ head: 1, issues: 2 });
+    calls.head.length = 0;
+    calls.issues.length = 0;
+
+    expect(queueOf(await home(metrics))).toMatchObject({ undetailed: 1, global: { observed: 2, counted: 2, unreadable: 0 } });
+    expect(readsOfColline()).toEqual({ head: 1, issues: 1 });
   });
 
   it('la requête du kanban, sans file, ne lit aucun autre Projet', async () => {

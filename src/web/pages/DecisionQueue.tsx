@@ -1,11 +1,12 @@
 import { Clock, RefreshCw, TriangleAlert } from 'lucide-react';
 import { type MouseEvent, useEffect, useId, useRef } from 'react';
-import { Link, useLocation, useNavigationType } from 'react-router';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { ticketTitle } from '../data/helpers';
 import type { DecisionLoad, DecisionQueue, DecisionQueueItem, Project, SignalsResponse } from '../data/types';
 import { typeMeta } from '../design/issue-palette';
 import { useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
+import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift } from '../lib/focus';
 import { titleOf, watchContent, zoneOf } from '../lib/zoneFocus';
 import { MetricHelp } from '../metrics/MetricHelp';
@@ -61,36 +62,18 @@ interface Refresh {
 }
 
 /**
- * La ligne d'où l'on est parti vers le Panneau d'un ticket, et l'entrée d'historique de la page qui la montrait : au retour sur cette entrée (« Retour » du
- * navigateur, ou la fermeture du Panneau, qui revient d'autant d'entrées : un `POP`), le focus revient sur le lien de cette ligne, ou sur le titre de la file si
- * elle a disparu entre-temps. Une seule à la fois, dans le stockage de la session de l'onglet : un rechargement pendant le Panneau ne l'efface pas, et l'entrée
- * d'historique garde sa clé d'un rechargement à l'autre. Ce qu'on y relit vient du navigateur : on ne se fie pas à sa forme.
+ * La ligne d'où l'on est parti vers le Panneau d'un ticket, écrite dans l'état de l'entrée d'historique de la page qu'on quitte (comme `openedFromCard` l'est dans
+ * celle qu'ouvre une carte) : au retour sur cette entrée (« Retour » du navigateur, ou la fermeture du Panneau, qui revient d'autant d'entrées : un `POP`), le
+ * focus revient sur le lien de cette ligne, ou sur le titre de la file si elle a disparu entre-temps. Le navigateur garde l'état d'une entrée d'un rechargement à
+ * l'autre, et le rend à chaque retour sur elle (« Retour », « Suivant », « Retour ») ; une page chargée à neuf (adresse tapée, favori, onglet ouvert à côté) a une
+ * entrée à elle, sans état : rien n'y revient. L'état d'une entrée vient du navigateur : on ne se fie pas à sa forme.
  */
-const LEFT_FROM = 'throughline.decisionQueue.leftFrom';
+const leftFromRow = (state: unknown, row: string) => ({ ...(typeof state === 'object' && state !== null ? state : {}), leftFromQueueRow: row });
 
-function rememberRow(key: string, row: string): void {
-  try {
-    sessionStorage.setItem(LEFT_FROM, JSON.stringify({ key, row }));
-  } catch {
-    // Stockage refusé : le retour ne retrouvera pas la ligne, et le focus reste où le Panneau le rend.
-  }
-}
-
-/** La ligne d'où l'on était parti de l'entrée `key`, retirée du stockage : un retour ne la sert qu'une fois. `null` sans ligne, ou pour une autre entrée. */
-function takeRow(key: string): string | null {
-  let stored: unknown;
-  try {
-    stored = JSON.parse(sessionStorage.getItem(LEFT_FROM) ?? 'null');
-  } catch {
-    return null;
-  }
-  if (typeof stored !== 'object' || stored === null || !('key' in stored) || !('row' in stored) || stored.key !== key) return null;
-  try {
-    sessionStorage.removeItem(LEFT_FROM);
-  } catch {
-    // Rien à oublier : le stockage est refusé.
-  }
-  return typeof stored.row === 'string' ? stored.row : null;
+/** La ligne que l'état de l'entrée dit avoir quittée (voir `leftFromRow`), ou `null`. */
+function rowLeftFrom(state: unknown): string | null {
+  const row = typeof state === 'object' && state !== null && 'leftFromQueueRow' in state ? state.leftFromQueueRow : null;
+  return typeof row === 'string' ? row : null;
 }
 
 /** Un clic principal sans touche de modification : celui qui ouvre le Panneau dans l'onglet (les autres ouvrent un autre onglet ou une autre fenêtre). */
@@ -119,8 +102,11 @@ export function DecisionQueueSection({
   const titleRef = useRef<HTMLDivElement>(null);
   const shown = queueShown(response, project);
   const queue = shown === 'hidden' ? undefined : response.decisionQueue;
-  const { key } = useLocation();
+  const { key, state } = useLocation();
   const navigation = useNavigationType();
+  const visits = useVisits();
+  // Le retour a été servi sur cette arrivée : une relecture des données qui remontre la file ne le sert pas de nouveau. Remis à zéro à chaque entrée.
+  const served = useRef(false);
 
   // Ce qui a le focus dans la file et qu'une relecture retire ne le laisse jamais au corps de la page. Une ligne qui part (sa Décision est prise, ou la file devient
   // indisponible) le rend au titre de la file : c'est aussi ce que trouve le retour d'un Panneau quand la ligne d'où l'on venait, encore là dans le cache, disparaît à
@@ -137,19 +123,28 @@ export function DecisionQueueSection({
     });
   }, []);
 
-  // Le retour à sa place, quand la page revient sur l'entrée d'où l'on était parti vers un ticket (voir `LEFT_FROM`). Après le Panneau, qui rend le focus en se
-  // fermant (au contenu principal : sa carte d'origine n'est pas là) : un effet qui suit le sien. Le focus que l'utilisateur a mis ailleurs n'est pas déplacé.
+  // Le retour à sa place, quand la page revient sur l'entrée d'où l'on était parti vers un ticket (voir `leftFromRow`), une fois par arrivée sur elle. Après le
+  // Panneau, qui rend le focus en se fermant (au contenu principal : sa carte d'origine n'est pas là) : un effet qui suit le sien. Un retour vient d'une autre
+  // entrée de ce document : la page rechargée sur cette entrée même (la première que l'application voit) n'y revient pas, elle est chargée à neuf. Le focus que
+  // l'utilisateur a mis ailleurs n'est pas déplacé.
+  useEffect(
+    () => () => {
+      served.current = false;
+    },
+    [key],
+  );
   useEffect(() => {
-    if (shown !== 'shown') return;
-    const row = takeRow(key);
-    if (row === null || navigation !== 'POP') return;
+    if (shown !== 'shown' || served.current) return;
+    served.current = true;
+    const row = rowLeftFrom(state);
+    if (row === null || navigation !== 'POP' || (visits?.size ?? 0) < 2) return;
     const main = document.querySelector('main');
     if (!focusIsAdrift() && document.activeElement !== main) return;
     const link = slotRef.current?.querySelector(`[data-queue-row="${CSS.escape(row)}"] a`) ?? null;
     // La ligne entière à l'écran, pas seulement son titre : son attente et ses preuves sont ce qu'on revient lire.
     if (focusElement(link)) link?.closest('li')?.scrollIntoView?.({ block: 'nearest' });
     else focusContainer(titleRef.current?.querySelector('h2') ?? null);
-  }, [shown, key, navigation]);
+  }, [shown, key, state, navigation, visits]);
 
   const local = project !== undefined;
   if (!queue) return <div ref={slotRef} className="contents" />;
@@ -256,7 +251,8 @@ function Freshness({ generatedAt, refresh }: { generatedAt: string; refresh: Ref
 function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: NamedProject[]; local: boolean }) {
   const { t } = useLanguage();
   const text = t.shell.decisionQueue;
-  const { key } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
   if (queue.items.length === 0) {
     // Vide et mesurée : tout a été lu, et tout ce qui est compté a sa ligne. Une lecture partielle ne dit pas « aucune » (l'en-tête dit « au moins »), ni une
     // file dont des demandes sont comptées sans ligne (l'en-tête le dit) ; la page d'un Projet a dit son propre compte.
@@ -270,7 +266,14 @@ function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: 
             item={item}
             projects={projects}
             onOpen={(event) => {
-              if (opensHere(event)) rememberRow(key, rowKey(item));
+              if (!opensHere(event)) return;
+              // L'entrée qu'on quitte garde sa ligne, puis le Panneau s'ouvre dans l'entrée suivante : deux navigations, l'une après l'autre (lancée pendant la
+              // première, la seconde l'interromprait, et l'entrée ne garderait rien).
+              event.preventDefault();
+              void (async () => {
+                await navigate({ pathname, search, hash }, { replace: true, state: leftFromRow(state, rowKey(item)) });
+                await navigate(paths.issue(item.project, item.ticket.id));
+              })();
             }}
           />
         </li>
@@ -295,9 +298,10 @@ function Request({ item, projects, onOpen }: { item: DecisionQueueItem; projects
   const states = [...(item.blocked ? [text.blocked] : []), ...item.signals.map((kind) => t.shell.signals.kinds[kind])];
   return (
     <>
-      {/* Un seul flux de texte, pas une rangée flexible : le pictogramme reste sur la première ligne du titre, quelle que soit sa longueur. */}
-      <p className="min-w-0 wrap-anywhere">
-        <TypeGlyph type={ticket.type} size={14} className="mr-2 inline align-[-0.125em]" />
+      {/* Le pictogramme hors du flux du texte, dans le retrait du paragraphe, en face de sa première ligne : il y reste quelle que soit la longueur du titre, même
+          quand celui-ci commence par un mot plus long que la ligne (un chemin, une adresse), qu'un pictogramme dans le flux laissait seul sur la sienne. */}
+      <p className="relative min-w-0 wrap-anywhere pl-[22px]">
+        <TypeGlyph type={ticket.type} size={14} className="absolute left-0 top-[calc(0.5lh-7px)]" />
         <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
         <Link to={paths.issue(item.project, ticket.id)} onClick={onOpen} className="mr-2 font-medium text-ink hover:underline">
           {ticketTitle(ticket, language)}

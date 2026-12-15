@@ -116,11 +116,14 @@ describe('rapport de rétrospective', () => {
 });
 
 describe('rapport de rétrospective : la Porte humaine saturée (bdesk-3e9.6)', () => {
-  const queue = (global: Omit<NonNullable<SignalsResponse['decisionQueue']>['global'], 'counted'>): SignalsResponse['decisionQueue'] => ({
+  const queue = ({
+    counted = 2,
+    ...global
+  }: Omit<NonNullable<SignalsResponse['decisionQueue']>['global'], 'counted'> & { counted?: number }): SignalsResponse['decisionQueue'] => ({
     items: [],
     undetailed: 0,
     eligible: ['bdesk'],
-    global: { ...global, counted: 2 },
+    global: { ...global, counted },
   });
 
   it('la cite une fois, en tête des Signaux et dans leur compte, tous Projets confondus, à l’instant du rapport', () => {
@@ -160,6 +163,26 @@ describe('rapport de rétrospective : la Porte humaine saturée (bdesk-3e9.6)', 
     expect(section).toContain(`_${line}_`);
     expect(section).not.toMatch(/\(0 Signal/);
     expect(section).not.toContain(verdict);
+  });
+
+  // bdesk-3e9.6, relecture 2 : « Au moins 1 tickets À valider ».
+  it.each([
+    ['fr', 'Porte humaine saturée : état inconnu. Au moins 1 ticket À valider pour une Capacité de décision de 5, un Projet illisible.'],
+    ['en', 'Decision capacity: state unknown. At least 1 ticket awaiting validation, decision capacity 5; one project could not be read.'],
+  ] as const)('%s : l’état inconnu accorde le compte vu à son nombre', (language, line) => {
+    const response = signalsResponse({ signals: [], decisionQueue: queue({ observed: 1, capacity: 5, state: 'unknown', unreadable: 1 }) });
+    expect(plain(buildRetrospective({ scopeName: 'atelier', metrics: metricsFixture(), signals: { status: 'ok', response }, language }))).toContain(`_${line}_`);
+  });
+
+  // bdesk-3e9.6, relecture 2 : aucun Projet compté, la ligne disait « Aucun ticket À valider dans les Projets lus », alors qu'aucun ne l'avait été.
+  it.each([
+    ['fr', 'Porte humaine saturée : état inconnu. File de décisions indisponible : aucun Projet n’a pu être lu.', 'dans les Projets lus'],
+    ['en', 'Decision capacity: state unknown. Decision queue unavailable: no project could be read.', 'in the projects read'],
+  ] as const)('%s : aucun Projet compté, la ligne dit la file indisponible, sans rien dire des Projets lus', (language, line, read) => {
+    const response = signalsResponse({ projects: [], signals: [], decisionQueue: queue({ observed: 0, capacity: 5, state: 'unknown', counted: 0, unreadable: 2 }) });
+    const text = plain(buildRetrospective({ scopeName: 'atelier', metrics: metricsFixture(), signals: { status: 'ok', response }, language }));
+    expect(text).toContain(`_${line}_`);
+    expect(text).not.toContain(read);
   });
 
   it('en anglais, sans le mot de l’outil', () => {

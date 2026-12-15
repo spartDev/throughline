@@ -103,7 +103,9 @@ const NOT_GROUPED: readonly ApiSignal['kind'][] = ['waitingValidation'];
  *
  * Sans Signal à grouper, le titre de l'avis ne dit que ce qui est sûr : « Rien à regarder » seulement quand tout a été lu et que rien n'attend ; « Aucun Signal »
  * sous des Barrières ou des demandes ; « Aucun autre Signal » sous une file qui en porte déjà un ; et, quand un compte manque ou qu'un Projet de la page n'a pas pu
- * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet ») : ce qui manque ne peut pas se dire absent.
+ * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet ») : ce qui manque ne peut pas se dire absent. L'icône d'alerte n'accompagne
+ * que « … dans les Projets lus », sous l'avis des Projets illisibles qui dit ce qui manque ; « … dans ce Projet » parle d'un Projet lu en entier (sinon les Signaux
+ * sont indisponibles) : il garde l'icône de réussite, rien de ce qui manque ailleurs ne le concerne.
  */
 function SignalGroups({ response, queue, local }: { response: SignalsResponse; queue: QueueShown; local: boolean }) {
   const named = useProjectNamer();
@@ -137,7 +139,7 @@ function SignalGroups({ response, queue, local }: { response: SignalsResponse; q
           <p>{local ? t.shell.signalsPage.unavailableHere : t.shell.signalsPage.unavailable}</p>
         </Notice>
       ) : groups.length === 0 && !saturated ? (
-        <Notice icon={scope === 'all' ? CircleCheck : CircleAlert} title={title}>
+        <Notice icon={scope === 'read' ? CircleAlert : CircleCheck} title={title}>
           <p>{t.shell.signalsPage.nothing}</p>
         </Notice>
       ) : (

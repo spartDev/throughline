@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { InitialEntry } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSignal, DecisionLoad, DecisionQueue, DecisionQueueItem, Project, ProjectsResponse } from '../data/types';
 import { LAST_VISIT_KEY } from '../lib/lastVisit';
@@ -372,20 +373,102 @@ describe('le trajet accueil → ticket → retour (A17)', () => {
     serve();
     const first = renderApp('/');
     const region = await queueRegion();
+    // L'entrée de l'accueil telle que l'onglet la garde : avec l'état que le clic y écrit en la quittant.
+    const home: InitialEntry[] = [];
+    const stop = first.router.subscribe(({ location }) => void (location.pathname === '/' && home.push({ pathname: '/', state: location.state })));
     await first.user.click(within(rows(region)[2]!).getByRole('link', { name: 'Titre de at-13' }));
     await screen.findByRole('dialog');
+    stop();
     first.unmount();
 
-    // Le rechargement : les modules de l'application sont évalués de nouveau (ce qui ne vivait qu'en mémoire est perdu) ; l'historique de l'onglet, ses clés et sa
-    // session restent.
+    // Le rechargement : les modules de l'application sont évalués de nouveau (ce qui ne vivait qu'en mémoire est perdu) ; l'historique de l'onglet et l'état de
+    // chaque entrée restent.
     vi.resetModules();
     const reloaded = await import('../test/render');
-    const { router } = reloaded.renderApp(['/', '/p/atelier/t/at-13']);
+    const { router } = reloaded.renderApp([home.at(-1)!, '/p/atelier/t/at-13']);
     await screen.findByRole('dialog');
     await act(() => router.navigate(-1));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     await waitFor(() => expect(document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row')).toBe('atelier/at-13'));
+  });
+
+  // Relecture 2 (E) : l'origine gardée dans le stockage de la session, sous la clé de l'entrée, revenait à toute page chargée à neuf dans l'onglet (clé « default »).
+  it('E : une page chargée à neuf dans l’onglet (adresse tapée, favori) ne reçoit pas le focus d’une ligne quittée plus tôt sans retour', async () => {
+    serve();
+    const first = renderApp('/');
+    await first.user.click(within(rows(await queueRegion())[5]!).getByRole('link', { name: 'Titre de ri-04' }));
+    await screen.findByRole('dialog');
+    // Depuis le Panneau, l'utilisateur part ailleurs dans l'app, sans revenir sur l'entrée de l'accueil.
+    await act(() => first.router.navigate('/overview'));
+    first.unmount();
+
+    // Plus tard, dans le même onglet, il tape l'adresse de l'app : un document neuf, une entrée d'historique sans état.
+    vi.resetModules();
+    const fresh = await import('../test/render');
+    fresh.renderApp('/');
+    await queueRegion();
+    await act(async () => undefined);
+
+    expect(document.activeElement?.closest('[data-queue-row]') ?? null).toBeNull();
+  });
+
+  it('E : la page rechargée sur l’entrée même qu’une ligne a quittée n’y revient pas : un rechargement n’est pas un retour', async () => {
+    serve();
+    const first = renderApp('/');
+    const home: InitialEntry[] = [];
+    const stop = first.router.subscribe(({ location }) => void (location.pathname === '/' && home.push({ pathname: '/', state: location.state })));
+    await first.user.click(within(rows(await queueRegion())[5]!).getByRole('link', { name: 'Titre de ri-04' }));
+    await screen.findByRole('dialog');
+    stop();
+    first.unmount();
+    expect(home.at(-1)).toBeDefined(); // l'entrée que le clic a quittée, avec ce qu'il y a écrit : celle que W8 retrouve par « Retour »
+
+    vi.resetModules();
+    const reloaded = await import('../test/render');
+    reloaded.renderApp(home.at(-1)!);
+    await queueRegion();
+    await act(async () => undefined);
+
+    expect(document.activeElement?.closest('[data-queue-row]') ?? null).toBeNull();
+  });
+
+  it('F : « Retour », « Suivant », « Retour » : chaque retour sur l’entrée ramène à la ligne', async () => {
+    serve();
+    const { user, router } = renderApp('/');
+    await user.click(within(rows(await queueRegion())[4]!).getByRole('link', { name: 'Titre de ri-03' }));
+    await screen.findByRole('dialog');
+
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row')).toBe('rivage/ri-03'));
+    await act(() => router.navigate(1));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row')).toBe('rivage/ri-03'));
+  });
+
+  it('F : le focus n’est rendu qu’une fois par retour, pas à chaque relecture des données qui remontre la file', async () => {
+    let global = OVER;
+    stubApi({ projects: THREE, issues: { atelier: [], rivage: [], colline: [] }, decisionQueue: (asked) => queueOf(DEMO, global)(asked) });
+    const { user, router, queryClient } = renderApp('/');
+    await user.click(within(rows(await queueRegion())[4]!).getByRole('link', { name: 'Titre de ri-03' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row')).toBe('rivage/ri-03'));
+
+    // L'utilisateur clique dans le vide : plus rien n'a le focus. Puis la file devient indisponible et revient, sans qu'on quitte l'entrée.
+    (document.activeElement as HTMLElement).blur();
+    global = { observed: 0, capacity: 5, state: 'unknown', counted: 0, unreadable: 3 };
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(text(screen.getByRole('region', { name: 'File de décisions' }))).toContain('File de décisions indisponible'));
+    global = OVER;
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(rows(screen.getByRole('region', { name: 'File de décisions' }))).toHaveLength(6));
+    await act(async () => undefined);
+
+    expect(document.activeElement?.closest('[data-queue-row]') ?? null).toBeNull();
   });
 
   it('« Retour » du navigateur ramène aussi à la ligne ; si elle a disparu entre-temps, au titre de la file', async () => {
@@ -607,5 +690,29 @@ describe('lecture partielle, Projets illisibles et demandes sans ligne (bdesk-3e
 
     const [row] = rows(await queueRegion());
     expect(text(row!)).toMatch(/^Fonctionnalité Titre de at-12/);
+  });
+});
+
+describe('lecture partielle : l’icône de l’avis (bdesk-3e9.6, relecture 2)', () => {
+  const icon = (notice: HTMLElement) => [...(notice.querySelector('svg')?.classList ?? [])].find((name) => name.startsWith('lucide-'));
+  const partial = () =>
+    serve({ projects: { projects: [...THREE.projects, project('brume', 'unreadable')], ignored: [] }, items: DEMO.slice(0, 4), global: { observed: 4, capacity: 5, state: 'unknown', counted: 3, unreadable: 1 } });
+
+  it('H : la page d’un Projet lu en entier, sans file, quand le compte d’un autre manque : « Aucun Signal dans ce Projet », avec l’icône de réussite', async () => {
+    partial();
+    renderApp('/p/colline/signals');
+
+    const notice = await screen.findByRole('status', { name: 'Aucun Signal dans ce Projet' });
+    expect(icon(notice)).toBe('lucide-circle-check');
+    expect(screen.queryByRole('region', { name: 'File de décisions' })).toBeNull();
+  });
+
+  it('H : sur l’accueil, « Aucun Signal dans les Projets lus » garde l’icône d’alerte, sous l’avis qui dit le Projet illisible', async () => {
+    partial();
+    renderApp('/');
+
+    const notice = await screen.findByRole('status', { name: /^Aucun (autre )?Signal dans les Projets lus$/ });
+    expect(icon(notice)).toBe('lucide-circle-alert');
+    expect(text(screen.getByRole('main'))).toContain('brume');
   });
 });
