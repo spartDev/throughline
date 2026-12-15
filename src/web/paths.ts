@@ -12,6 +12,9 @@ export const PROJECT_SECTIONS = ['kanban', 'signals', 'epics', 'metrics'] as con
 export const METRICS_PARAMS = { range: 'range', from: 'from', to: 'to', by: 'by' } as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
+/** L'analyse et le suivi en direct se déclenchent ensemble, seulement sur demande explicite. */
+export const requestsVelocity = (params: URLSearchParams) => params.get('velocity') === '1' && params.getAll('velocity').length === 1;
+
 export const paths = {
   /** L'accueil : « À regarder » tous Projets confondus, en tête « Depuis votre dernière visite ». */
   home: () => '/',

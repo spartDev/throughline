@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useFormat } from '../i18n';
+import { useFormat, useT } from '../i18n';
 
 /** Une durée, courte pour les yeux (« 3 j 4 h ») et en toutes lettres pour les lecteurs d'écran (« 3 jours 4 heures »). */
 export function Duration({ ms }: { ms: number }) {
@@ -8,6 +8,22 @@ export function Duration({ ms }: { ms: number }) {
     <>
       <span aria-hidden="true">{formatDuration(ms)}</span>
       <span className="sr-only">{spokenDuration(ms)}</span>
+    </>
+  );
+}
+
+/** Au-delà de 24 h, garder aussi les heures et minutes : 5 h pour décider puis 20 h pour appliquer font 25 h. */
+export function Elapsed({ ms }: { ms: number }) {
+  const { formatCount } = useFormat();
+  const words = useT().epics.learning;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 24 * 60) return <Duration ms={ms} />;
+  const hours = formatCount(Math.floor(minutes / 60));
+  return (
+    <>
+      <span aria-hidden="true">{words.hours(hours)}</span>
+      <span className="sr-only">{words.hoursSpoken(hours)}</span>
+      {minutes % 60 ? <> <Duration ms={(minutes % 60) * 60_000} /></> : null}
     </>
   );
 }

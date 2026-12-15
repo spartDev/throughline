@@ -4,9 +4,11 @@ import { projectInSentence } from '../data/projectNames';
 import { useT } from '../i18n';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { LazyMetricsView } from '../metrics/LazyMetricsView';
+import { requestsVelocity } from '../paths';
 import { Page } from './Page';
 import { useProject } from './ProjectGate';
 
+const VelocityView = lazy(() => import('../velocity/VelocityView'));
 const WeeklyReview = lazy(() => import('../weekly/WeeklyReview'));
 
 /**
@@ -16,19 +18,25 @@ const WeeklyReview = lazy(() => import('../weekly/WeeklyReview'));
  */
 export function MetricsPage() {
   const project = useProject();
-  const { metricsPage: texts, weekly } = useT().metrics;
+  const { metricsPage: texts, weekly, velocity } = useT().metrics;
   const [params] = useSearchParams();
   const review = params.has('week');
-  useDocumentTitle(review ? weekly.title : texts.title, project.name);
+  const analyze = requestsVelocity(params);
+  const words = analyze ? velocity : weekly;
+  useDocumentTitle(analyze || review ? words.title : texts.title, project.name);
 
-  if (review) return (
-    <Suspense fallback={<Page title={weekly.title}><p role="status" aria-label={weekly.loading}>{weekly.loading}</p></Page>}>
-      <WeeklyReview project={project} />
+  const warning = params.has('velocity') && !analyze
+    ? <p role="status" aria-label={velocity.title} className="px-4 pt-4 text-ui text-ink-2">{velocity.invalidLink}</p> : null;
+  if (analyze || review) return (
+    <Suspense fallback={<Page title={words.title}><p role="status" aria-label={words.loading}>{words.loading}</p></Page>}>
+      {warning}
+      {analyze ? <VelocityView project={project} /> : <WeeklyReview project={project} />}
     </Suspense>
   );
 
   return (
     <Page title={texts.title} description={texts.description(projectInSentence(project))} wide>
+      {warning}
       <LazyMetricsView scope={{ kind: 'project', project }} />
     </Page>
   );

@@ -9,26 +9,10 @@ import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../
 import { keepFocusInContent, locationOf } from '../lib/zoneFocus';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
-import { paths } from '../paths';
+import { paths, requestsVelocity } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
-import { returnToWeek } from '../weekly/WeeklyLink';
-import { Duration } from './Figure';
-
-/** Au-delà de 24 h, garder aussi les heures et minutes : 5 h pour décider puis 20 h pour appliquer font 25 h. */
-function Elapsed({ ms }: { ms: number }) {
-  const { formatCount } = useFormat();
-  const words = useT().epics.learning;
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 24 * 60) return <Duration ms={ms} />;
-  const hours = formatCount(Math.floor(minutes / 60));
-  return (
-    <>
-      <span aria-hidden="true">{words.hours(hours)}</span>
-      <span className="sr-only">{words.hoursSpoken(hours)}</span>
-      {minutes % 60 ? <> <Duration ms={(minutes % 60) * 60_000} /></> : null}
-    </>
-  );
-}
+import { returnToAnalysis } from '../weekly/WeeklyLink';
+import { Elapsed } from './Figure';
 
 function Instant({ date }: { date: string | null | undefined }) {
   const { formatInstant } = useFormat();
@@ -229,8 +213,9 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
   const data = query.data;
   const [params] = useSearchParams();
   const requested = params.get('episode');
-  const fromWeek = params.has('week');
-  const weekly = useT().metrics.weekly;
+  const { state } = useLocation();
+  const fromVelocity = requestsVelocity(params);
+  const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
   // Sur un lien direct, l'article n'existe qu'après les deux lectures. Ne pas reprendre le focus à un autre contrôle.
   useEffect(() => {
@@ -252,10 +237,16 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
               aria-label={weekly.episode(episode.id)}
               className="min-w-0 scroll-mt-16 divide-y divide-line rounded-xl border border-line bg-panel shadow-panel"
             >
-              {selected === episode.id && fromWeek ? (
+              {selected === episode.id && (fromVelocity || params.has('week')) ? (
                 <div className="flex flex-wrap items-center justify-between gap-x-3 bg-accent-soft px-3 text-ui font-semibold text-accent">
                   <span>{weekly.episode(episode.id)}</span>
-                  <Link className="inline-flex min-h-11 items-center underline" to={returnToWeek(projectId, params)}>{weekly.back}</Link>
+                  <Link
+                    className="inline-flex min-h-11 items-center underline"
+                    to={returnToAnalysis(projectId, params)}
+                    state={fromVelocity ? { velocityTarget: state?.returnTarget } : undefined}
+                  >
+                    {fromVelocity ? velocity.back : weekly.back}
+                  </Link>
                 </div>
               ) : null}
               {episode.steps.length ? episode.steps.map((step) => (
