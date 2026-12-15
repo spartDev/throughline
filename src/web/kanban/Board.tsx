@@ -1,6 +1,7 @@
 import { CirclePause, SearchX } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { epicOf } from '../../domain/epics';
+import { awaitedGates } from '../data/gates';
 import { useTicketSignals } from '../data/hooks';
 import type { DeclaredStatuses, Issue, Project } from '../data/types';
 import { useFormat, useLanguage, useT } from '../i18n';
@@ -100,7 +101,7 @@ export function Board({ project, issues, declared }: { project: Project; issues:
   };
 
   // Le filtre dit déjà de quelle Epic sont les cartes : la pastille n'y répéterait que l'Epic choisie. Une carte d'une colonne se resserre dans une
-  // colonne étroite (`layout.card`) ; celles du tiroir « En pause » ont toute la largeur.
+  // colonne étroite (`layout.card`) ; celles du tiroir « En pause » ont toute la largeur. Une carte que retient une Barrière dit ce qu'elle attend (`gates`).
   const renderCard = (issue: Issue, lane: Lane) => {
     const own = epicOf(issue, byId);
     const pill = epic !== undefined && own?.id === epic.id ? null : own;
@@ -111,6 +112,7 @@ export function Board({ project, issues, declared }: { project: Project; issues:
         lane={lane}
         projectId={project.id}
         epic={pill}
+        gates={awaitedGates(issue.blockedBy, (id) => byId.get(id)?.gate)}
         now={now}
         signals={signals?.get(issue.id)}
         declared={declared}

@@ -394,6 +394,17 @@ describe('Entrée prend la première ligne, sur toutes les pages : une ligne de 
     await waitFor(() => expect(pathname(router)).toBe(target));
   });
 
+  it('ne propose pas une Barrière parmi les tickets : elle n’est pas du travail (ADR 0010), son panneau s’ouvre depuis le ticket qu’elle retient', async () => {
+    const gate = issue({ id: 'bdesk-g1', title: 'Relire la maquette', type: 'gate', gate: { awaits: 'human' } });
+    const held = issue({ id: 'bdesk-h1', title: 'Relire le texte', blockedBy: [gate.id] });
+    stubApi({ projects: projectsResponse, issues: { bdesk: [...bdeskIssues, gate, held], mpm: mpmIssues } });
+    const { dialog, user } = await openPalette('/p/bdesk/kanban');
+    await user.keyboard('Relire');
+
+    await within(dialog).findByRole('option', { name: /Relire le texte/ });
+    expect(within(dialog).queryByRole('option', { name: /Relire la maquette/ })).toBeNull();
+  });
+
   it('la première ligne est une action : Entrée la lance', async () => {
     stubDefaultApi();
     const { dialog, user } = await openPalette('/p/bdesk/kanban');

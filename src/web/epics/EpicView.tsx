@@ -66,6 +66,11 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
   // Les colonnes du Projet, comme au tableau (déclarées ou portées) : la case de la colonne de chaque ligne de l'arbre a la largeur de leurs noms.
   const columns = useMemo(() => boardColumns(issues, declared), [issues, declared]);
   const progressOf = useCallback((epicId: string) => epicProgress(epicChildren(epicId, issues).children), [issues]);
+  // Ce qu'attend un bloquant quand c'est une Barrière : chaque ligne dit ce qu'attend son ticket, comme sa carte (`awaitedGates`).
+  const gateOf = useMemo(() => {
+    const byId = new Map(issues.map((issue) => [issue.id, issue]));
+    return (id: string) => byId.get(id)?.gate;
+  }, [issues]);
 
   // Chaque changement remplace l'entrée de l'historique : « Retour » quitte la page, il ne rejoue pas les bascules.
   const setView = (next: EpicView) =>
@@ -129,9 +134,9 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
             <ViewSwitch value={view} onChange={setView} />
           </div>
           {view === 'tree' ? (
-            <Tree nodes={tree} projectId={project.id} now={now} progressOf={progressOf} declared={declared} columns={columns} />
+            <Tree nodes={tree} projectId={project.id} now={now} progressOf={progressOf} gateOf={gateOf} declared={declared} columns={columns} />
           ) : (
-            <ByColumn groups={groups} nestedEpics={nestedEpics} projectId={project.id} now={now} progressOf={progressOf} />
+            <ByColumn groups={groups} nestedEpics={nestedEpics} projectId={project.id} now={now} progressOf={progressOf} gateOf={gateOf} />
           )}
         </section>
       ) : null}

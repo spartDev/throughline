@@ -84,7 +84,7 @@ const STATES: [string, string, () => Promise<unknown>][] = [
   ['les métriques du Projet', '/p/blanc/metrics', () => screen.findByRole('heading', { level: 2, name: 'Indicateurs' })],
   ['la Vue globale', '/overview', () => screen.findByRole('table', { name: 'Métriques de la période par projet' })],
   ['la porte d’un Projet illisible', '/p/vide/kanban', () => screen.findByText('Ce Projet est illisible')],
-  // La description de la page passe par le catalogue (`signalsPage.projectDescription`) : « Ce qui mérite d’être regardé maintenant dans ce Projet ».
+  // La description de la page passe par le catalogue (`signalsPage.projectDescription`) : « Ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans ce Projet ».
   ['la page « À regarder » d’un Projet', '/p/blanc/signals', () => screen.findByRole('status', { name: 'Rien à regarder' })],
   ['l’accueil, « À regarder » tous Projets confondus', '/', () => screen.findByRole('status', { name: 'Rien à regarder' })],
 ];

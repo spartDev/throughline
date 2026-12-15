@@ -1,6 +1,6 @@
 import { CirclePause, Layers, type LucideIcon } from 'lucide-react';
 import { EPIC_GROUPS, type EpicGroup, type EpicProgress } from '../../domain/epics';
-import type { Issue } from '../data/types';
+import type { Issue, IssueGate } from '../data/types';
 import { compareClosed, compareIssues } from '../kanban/columns';
 import { columnMeta, ticketNoun } from '../kanban/meta';
 import { useFormat, useLanguage, useT } from '../i18n';
@@ -20,7 +20,8 @@ const idOf = (group: EpicGroup, part: 'title' | 'count') => `epic-group-${group}
 /**
  * Les Enfants rangés par colonne, dans l'ordre du flux, les colonnes vides omises. Chaque colonne est rangée comme sur le
  * tableau : par priorité puis par mise à jour, et Terminé par clôture, la plus récente d'abord. Terminé garde tous les Enfants
- * fermés, sans la fenêtre de jours du tableau (une Epic se lit de bout en bout), et dit combien sont des Abandons ou des Renoncements.
+ * fermés, sans la fenêtre de jours du tableau (une Epic se lit de bout en bout), et dit combien sont des Abandons ou des Renoncements. `gateOf` : ce qu'attend
+ * un ticket du Projet quand c'est une Barrière (`ChildRow`).
  */
 export function ByColumn({
   groups,
@@ -28,12 +29,14 @@ export function ByColumn({
   projectId,
   now,
   progressOf,
+  gateOf,
 }: {
   groups: Record<EpicGroup, Issue[]>;
   nestedEpics: Issue[];
   projectId: string;
   now: number;
   progressOf: (epicId: string) => EpicProgress;
+  gateOf: (id: string) => IssueGate | undefined;
 }) {
   const t = useT();
   const format = useFormat();
@@ -70,7 +73,7 @@ export function ByColumn({
             <ul className="flex flex-col">
               {issues.map((issue) => (
                 <li key={issue.id} className="min-w-0">
-                  <ChildRow issue={issue} projectId={projectId} now={now} idChars={idChars} />
+                  <ChildRow issue={issue} projectId={projectId} now={now} idChars={idChars} gateOf={gateOf} />
                 </li>
               ))}
             </ul>
@@ -88,7 +91,7 @@ export function ByColumn({
           <ul className="flex flex-col">
             {nestedEpics.map((epic) => (
               <li key={epic.id} className="min-w-0">
-                <ChildRow issue={epic} projectId={projectId} now={now} idChars={idChars} nested={progressOf(epic.id)} />
+                <ChildRow issue={epic} projectId={projectId} now={now} idChars={idChars} nested={progressOf(epic.id)} gateOf={gateOf} />
               </li>
             ))}
           </ul>

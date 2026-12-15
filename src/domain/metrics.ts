@@ -26,6 +26,7 @@ import { type Column, COLUMNS, columnsOf, HANDOFF_COLUMNS } from './columns';
 import { type TargetOutcomeTally, targetOutcomeTally } from './epics';
 import { analyzeFailures } from './failures';
 import { type AbandonCause, analyzeFlow, isWork, type TicketHistory } from './flow';
+import { isMeasured } from './measured';
 import { isSoundDelivery } from './sound';
 import { HANDOFF_STATUSES, visibleHandoffStatuses } from './statuses';
 import { buildTimeline, columnAt, isWorking, statusAt, stepsOf, type TicketTimeline } from './timeline';
@@ -38,8 +39,8 @@ import { buildTimeline, columnAt, isWorking, statusAt, stepsOf, type TicketTimel
  * ses historiques, à refaire seulement quand l'historique change. `computeMetrics` agrège ces analyses sur une période,
  * à l'instant demandé : un seul calcul sur l'union des tickets des Projets, jamais une moyenne de leurs médianes.
  *
- * Les Epics ne sont mesurées nulle part : ce ne sont pas des Livraisons, et elles resteraient ouvertes dans le WIP et
- * le CFD. Un Renoncement (ADR 0008) n'est pas une Livraison non plus : il ne compte dans aucune mesure des Livraisons (Débit,
+ * Les Epics et les Barrières ne sont mesurées nulle part (`isMeasured`) : ce ne sont pas des Livraisons, et elles resteraient ouvertes
+ * dans le WIP, le Stock et le CFD (une Barrière, en Prêt). Un Renoncement (ADR 0008) n'est pas une Livraison non plus : il ne compte dans aucune mesure des Livraisons (Débit,
  * Lead Time, Cycle Time, Taux d'échec, Temps de rétablissement), reste une Arrivée et, fermé, se range dans Terminé. Une Livraison,
  * un Abandon, un Renoncement ou un échec appartient à la période de sa date de Livraison (dernière clôture).
  * Une période en cours n'est comptée que jusqu'à `asOf` (maintenant), comme la précédente jusqu'à `previousAsOf`.
@@ -59,7 +60,7 @@ export interface MetricsTicket extends TicketHistory {
   targetOutcome?: string;
 }
 
-/** Un ticket mesuré (hors Epic, avec un historique) et tout ce qu'il faut pour l'agréger. Dates en ms epoch. */
+/** Un ticket mesuré (`isMeasured` : ni Epic ni Barrière, avec un historique) et tout ce qu'il faut pour l'agréger. Dates en ms epoch. */
 export interface TrackedTicket {
   id: string;
   title: string;
@@ -183,7 +184,7 @@ export function analyzeProject(tickets: MetricsTicket[], declared: DeclaredStatu
     const flow = flows.get(ticket.id);
     const steps = stepsById.get(ticket.id) ?? [];
     const created = steps[0];
-    if (!flow || !created || ticket.type === 'epic') return [];
+    if (!flow || !created || !isMeasured(ticket)) return [];
     const deliveredAt = flow.outcome.kind === 'delivered' ? flow.outcome.at.getTime() : null;
     const originBugs = failures.originBugs.get(ticket.id) ?? [];
     return [

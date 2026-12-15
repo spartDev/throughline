@@ -16,9 +16,9 @@ const css = readFileSync(join(import.meta.dirname, '../styles.css'), 'utf8');
 const [lightBlock = '', darkBlock = ''] = css.split(":root[data-theme='dark']");
 
 describe('code couleur des types', () => {
-  it('couvre exactement les neuf types beads, chacun avec sa couleur', () => {
+  it('couvre exactement les dix types beads, la Barrière comprise, chacun avec sa couleur', () => {
     expect([...ISSUE_TYPES]).toEqual([
-      'bug', 'feature', 'task', 'chore', 'epic', 'decision', 'spike', 'story', 'milestone',
+      'bug', 'feature', 'task', 'chore', 'epic', 'decision', 'spike', 'story', 'milestone', 'gate',
     ]);
     const colors = ISSUE_TYPES.map((type) => TYPE_META[type].color);
     expect(new Set(colors).size).toBe(ISSUE_TYPES.length);
@@ -86,9 +86,11 @@ describe('statusLabel', () => {
 describe('les libellés, dans chaque langue', () => {
   it('nomment types, priorités et statuts en anglais, et les gardent en français par défaut', () => {
     expect(ISSUE_TYPES.map((type) => typeMeta(type, 'en').label)).toEqual([
-      'Bug', 'Feature', 'Task', 'Chore', 'Epic', 'Decision', 'Spike', 'Story', 'Milestone',
+      'Bug', 'Feature', 'Task', 'Chore', 'Epic', 'Decision', 'Spike', 'Story', 'Milestone', 'Barrier',
     ]);
     expect(typeMeta('task').label).toBe('Tâche');
+    // Une Barrière ne se nomme jamais par le mot de l'outil (ADR 0010).
+    expect(typeMeta('gate').label).toBe('Barrière');
     expect(PRIORITIES.map((priority) => priorityMeta(priority, 'en').label)).toEqual(['Critical', 'High', 'Medium', 'Low', 'Minimal']);
     expect(priorityMeta(2).label).toBe('Moyenne');
     expect(['open', 'in_progress', 'hooked', 'blocked', 'deferred', 'pinned', 'closed', ''].map((status) => statusLabel(status, 'en'))).toEqual([

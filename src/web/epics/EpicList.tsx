@@ -2,8 +2,9 @@ import { Zap } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { epicChildren, epicOf, epicProgress, type EpicProgress } from '../../domain/epics';
+import { isMeasured } from '../../domain/measured';
 import type { Issue } from '../data/types';
-import { isEpic, ticketTitle } from '../data/helpers';
+import { ticketTitle } from '../data/helpers';
 import { useFormat, useT } from '../i18n';
 import { epicChoices, epicName, indexById } from '../kanban/epics';
 import { paths } from '../paths';
@@ -61,7 +62,7 @@ function EpicItem({ projectId, epic, progress }: { projectId: string; epic: Issu
 
 /**
  * La liste des Epics du Projet : chacune avec son avancement, les ouvertes avant les fermées. Une Epic mène à sa page.
- * Le décompte compte les tickets qui ont une Epic parmi leurs ancêtres, une fois chacun, comme la pastille du kanban.
+ * Le décompte compte les tickets mesurés (`isMeasured` : ni Epic ni Barrière) qui ont une Epic parmi leurs ancêtres, une fois chacun, comme la pastille du kanban.
  */
 export function EpicList({ projectId, issues }: { projectId: string; issues: readonly Issue[] }) {
   const t = useT();
@@ -74,7 +75,7 @@ export function EpicList({ projectId, issues }: { projectId: string; issues: rea
   );
   const grouped = useMemo(() => {
     const byId = indexById(issues);
-    return issues.filter((issue) => !isEpic(issue) && epicOf(issue, byId) !== null).length;
+    return issues.filter((issue) => isMeasured(issue) && epicOf(issue, byId) !== null).length;
   }, [issues]);
   const epics = choices.open.length + choices.closed.length;
 

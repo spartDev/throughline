@@ -8,6 +8,8 @@ import type { IgnoredFolder, Project as ApiProject } from '../../shared/api';
 export type {
   ApiSignal,
   DeclaredStatuses,
+  GateAwait,
+  HumanGate,
   IgnoredFolder,
   Issue,
   IssueAbandon,
@@ -22,6 +24,7 @@ export type {
   IssueDependent,
   IssueDetail,
   IssueEpic,
+  IssueGate,
   IssueOutcome,
   IssueRef,
   IssueResponse,

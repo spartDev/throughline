@@ -32,6 +32,7 @@ const signalsResponse = (overrides: Partial<SignalsResponse> = {}): SignalsRespo
     { kind: 'stagnantReady', project: 'mpm', ticket: { id: 'mpm-s1', title: 'Doc *export*', type: 'task', priority: 3 }, since: '2026-10-10T08:00:00.000Z', age: 23 * DAY },
     { kind: 'unusualWip', project: 'mpm', wip: 9, threshold: 6 },
   ],
+  humanGates: [],
   ...overrides,
 });
 

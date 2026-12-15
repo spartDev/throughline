@@ -1,4 +1,5 @@
 import type { IssueType, Priority } from '../../design/issue-palette';
+import type { GateAwait } from '../../data/types';
 import type { Zone } from './zone';
 
 /**
@@ -19,6 +20,8 @@ const fr = {
     spike: 'Spike',
     story: 'Story',
     milestone: 'Jalon',
+    /** Une Barrière (ADR 0010) : jamais le mot de l'outil. */
+    gate: 'Barrière',
   } satisfies Record<IssueType, string>,
   /** Les priorités, de P0 à P4. */
   priorities: {
@@ -158,6 +161,22 @@ const fr = {
     waitingOn: 'Attend',
     /** Après le nom d'un Signal, pour les lecteurs d'écran : de combien il dépasse la normale (`signalSentence`). */
     signalDetail: (sentence: string) => ` : ${sentence}`,
+  },
+  /** Ce qu'attend un ticket qu'une Barrière ouverte retient (ADR 0010), sur sa carte et dans son panneau : ce qu'elle attend, sa raison, un lien vers elle. */
+  gate: {
+    /** Ce qu'attend la Barrière, selon son genre. */
+    awaits: {
+      human: 'Attend l’utilisateur',
+      timer: 'Attend un délai',
+      pr: 'Attend une PR',
+      run: 'Attend un run de CI',
+      ticket: 'Attend un autre ticket',
+      unknown: 'Attend une condition',
+    } satisfies Record<GateAwait, string>,
+    /** Entre ce qu'elle attend et sa raison : « Attend l’utilisateur : relire la maquette ». */
+    reasonSeparator: '\u00a0: ',
+    /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
+    link: 'Barrière',
   },
   shortcuts: {
     group: 'Kanban',
@@ -343,6 +362,7 @@ const en: typeof fr = {
     spike: 'Spike',
     story: 'Story',
     milestone: 'Milestone',
+    gate: 'Barrier',
   },
   priorities: {
     0: 'Critical',
@@ -457,6 +477,18 @@ const en: typeof fr = {
     blockedStatus: 'Blocked status',
     waitingOn: 'Waiting on',
     signalDetail: (sentence: string) => `: ${sentence}`,
+  },
+  gate: {
+    awaits: {
+      human: 'Awaits the user',
+      timer: 'Awaits a delay',
+      pr: 'Awaits a PR',
+      run: 'Awaits a CI run',
+      ticket: 'Awaits another ticket',
+      unknown: 'Awaits a condition',
+    },
+    reasonSeparator: ': ',
+    link: 'Barrier',
   },
   shortcuts: {
     group: 'Kanban',

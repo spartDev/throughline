@@ -253,6 +253,47 @@ describe('buildIssues : l’Outcome visé d’une Epic (ADR 0009)', () => {
   });
 });
 
+describe('buildIssues : les Barrières (ADR 0010)', () => {
+  const human = { awaits: 'human' as const, reason: 'Relire la maquette' };
+
+  it('garde sur une Barrière ce qu’elle attend et sa raison ; un ticket qui en dépend reste en Blocage tant qu’elle est ouverte', () => {
+    const [gate, held] = buildIssues([summary('p-1', 'open', { type: 'gate', gate: human }), summary('p-2')], [dep('p-2', 'p-1')]);
+
+    expect(gate?.gate).toEqual(human);
+    expect(held?.blockedBy).toEqual(['p-1']);
+    expect(held).not.toHaveProperty('gate');
+  });
+
+  it('levée, elle ne retient plus rien, et n’est ni une Livraison, ni un Abandon, ni un Renoncement : elle n’a pas d’issue', () => {
+    const closed = summary('p-1', 'closed', { type: 'gate', gate: human });
+    const [gate, held] = buildIssues([closed, summary('p-2')], [dep('p-2', 'p-1'), dep('p-1', 'p-3', 'duplicates')], [{ issueId: 'p-1', label: 'declined' }]);
+
+    expect(held?.blockedBy).toEqual([]);
+    expect(gate).not.toHaveProperty('abandon');
+    expect(gate).not.toHaveProperty('declined');
+    expect(gate?.gate).toEqual(human);
+  });
+
+  it('ne donne ce qu’attend une Barrière qu’à une Barrière', () => {
+    const [task] = buildIssues([summary('p-1', 'open', { type: 'task', gate: human })], []);
+
+    expect(task).not.toHaveProperty('gate');
+  });
+
+  it('nomme, dans la fiche du ticket qu’elle retient, ce qu’attend la Barrière : le panneau le dit sans la lire', () => {
+    const all = buildIssues([summary('p-1', 'open', { type: 'gate', title: 'Gate: human', gate: { awaits: 'pr' } }), summary('p-2'), summary('p-3')], [dep('p-2', 'p-1'), dep('p-2', 'p-3')]);
+    const held = all.find((issue) => issue.id === 'p-2');
+    if (!held) throw new Error('ticket attendu');
+    const record = { ...summary('p-2'), description: '', design: '', acceptanceCriteria: '', notes: '', closeReason: '' };
+
+    const detail = buildIssueDetail(held, record, [dep('p-2', 'p-1'), dep('p-2', 'p-3')], [], [], new Map(all.map((issue) => [issue.id, issue])));
+
+    expect(detail.blockedBy).toEqual(['p-1', 'p-3']);
+    expect(detail.linked['p-1']).toEqual({ id: 'p-1', title: 'Gate: human', type: 'gate', status: 'open', priority: 2, gate: { awaits: 'pr' } });
+    expect(detail.linked['p-3']).not.toHaveProperty('gate');
+  });
+});
+
 describe('buildIssueDetail', () => {
   const record: IssueRecord = {
     ...summary('p-2', 'open', { assignee: 'tom' }),

@@ -1,13 +1,15 @@
 import { Link } from 'react-router';
 import { columnFor } from '../../domain/columns';
 import type { EpicProgress } from '../../domain/epics';
+import { type AwaitedGate, awaitedGates } from '../data/gates';
 import { ticketTitle } from '../data/helpers';
-import type { DeclaredStatuses, Issue } from '../data/types';
+import type { DeclaredStatuses, Issue, IssueGate } from '../data/types';
 import { typeMeta } from '../design/issue-palette';
 import { useFormat, useLanguage, useT, type DisplayFormat, type Language, type Messages } from '../i18n';
 import type { ColumnId } from '../kanban/columns';
 import { columnMeta } from '../kanban/meta';
 import { paths } from '../paths';
+import { GateWait } from '../ui/GateWait';
 import { AbandonBadge, DeclineBadge, PriorityBadge, TypeGlyph } from '../ui/IssueBadges';
 
 /** Combien d'identifiants bloquants la ligne nomme avant de compter le reste. */
@@ -46,11 +48,14 @@ export function childColumnWidth(columns: readonly ColumnId[], language: Languag
   return CHILD_COLUMN_WIDTHS[widest] as ChildColumnWidth;
 }
 
-/** Ce qui retient un ticket qui n'est pas fermé : les tickets dont il dépend, ou le seul statut bloqué ; rien sinon. */
-function holdingBack(issue: Issue, words: Words, { formatCount }: Pick<DisplayFormat, 'formatCount'>): string | null {
+/**
+ * Ce qui retient un ticket qui n'est pas fermé, hors des Barrières qu'il attend (`gates`, que la ligne dit à part : `GateWait`) : les autres tickets dont il
+ * dépend, ou le seul statut bloqué quand il n'attend rien ; rien sinon. La règle du panneau (`Blocking`, `IssueHeader.tsx`).
+ */
+function holdingBack(issue: Issue, gates: readonly AwaitedGate[], words: Words, { formatCount }: Pick<DisplayFormat, 'formatCount'>): string | null {
   if (issue.status === 'closed') return null;
-  const ids = issue.blockedBy;
-  if (ids.length === 0) return issue.status === 'blocked' ? words.statusBlocked : null;
+  const ids = issue.blockedBy.filter((id) => !gates.some((gate) => gate.id === id));
+  if (ids.length === 0) return issue.status === 'blocked' && gates.length === 0 ? words.statusBlocked : null;
   const named = ids.slice(0, NAMED_BLOCKERS).join(', ');
   return `${words.waitingFor(named)}${ids.length > NAMED_BLOCKERS ? ` +${formatCount(ids.length - NAMED_BLOCKERS)}` : ''}`;
 }
@@ -64,7 +69,9 @@ function holdingBack(issue: Issue, words: Words, { formatCount }: Pick<DisplayFo
  * à la ligne et cette largeur n'y change rien. Elle est plafonnée à la largeur de la ligne (`min(…ch, 100%)`) : un identifiant de 152 caractères
  * ferait 152ch, que la largeur minimale impose avant toute largeur maximale, et la page défilerait d'un côté. Un identifiant plus long que la
  * ligne se coupe où il le faut ; ce qui retient le ticket (« Attend … ») en cite aussi, et se coupe de même, sans que le groupe de droite
- * dépasse la ligne (bdesk-38k.90).
+ * dépasse la ligne (bdesk-38k.90). Une Barrière qui retient le ticket ne s'y nomme pas par son identifiant : la ligne dit ce qu'elle attend, avec sa raison,
+ * comme la carte et le panneau (`GateWait`, ADR 0010), sans le lien vers elle, puisque la ligne est déjà un lien. `gateOf` : ce qu'attend un ticket du Projet
+ * quand c'est une Barrière.
  *
  * À droite, ce qui varie d'une ligne à l'autre (ce qui retient le ticket, l'assigné) vient d'abord, et ce qui a une largeur
  * fixe (colonne, priorité, âge de clôture) en dernier : ces cases s'alignent d'une ligne à l'autre sur les écrans larges.
@@ -77,14 +84,16 @@ export function ChildRow(
     idChars?: number;
     /** L'avancement de l'Epic imbriquée que la ligne représente. */
     nested?: EpicProgress;
+    gateOf: (id: string) => IssueGate | undefined;
   } & ({ showColumn: true; declared: DeclaredStatuses; columns: readonly ColumnId[] } | { showColumn?: false; declared?: never; columns?: never }),
 ) {
-  const { issue, projectId, now, idChars, nested } = props;
+  const { issue, projectId, now, idChars, nested, gateOf } = props;
   const t = useT();
   const { language } = useLanguage();
   const format = useFormat();
   const words = t.epics.children;
-  const reason = holdingBack(issue, words, format);
+  const gates = awaitedGates(issue.blockedBy, gateOf);
+  const reason = holdingBack(issue, gates, words, format);
   const closedAge = issue.status === 'closed' && issue.closedAt ? format.formatAge(issue.closedAt, now) : '';
   const isEpic = issue.type === 'epic';
 
@@ -111,6 +120,9 @@ export function ChildRow(
             {nested.total === 0 ? null : <span className="sr-only"> {t.epics.progress.deliveriesSpoken}</span>}
           </span>
         ) : null}
+        {gates.map((gate) => (
+          <GateWait key={gate.id} as="span" gate={gate} />
+        ))}
         {reason ? <span className="wrap-anywhere">{reason}</span> : null}
         {issue.assignee ? <span className="wrap-anywhere">{issue.assignee}</span> : null}
         {/* Une largeur fixe, selon les colonnes du Projet : les noms s'alignent d'une ligne à l'autre (`childColumnWidth`). */}

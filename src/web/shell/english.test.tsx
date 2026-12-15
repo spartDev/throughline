@@ -122,7 +122,7 @@ describe('the Watch list in English', () => {
     renderEnglish('/p/bdesk/signals');
 
     expect(await screen.findByRole('status', { name: 'Nothing to watch' })).toBeTruthy();
-    expect(screen.getByText(/^What deserves a look right now in beads-desktop: /)).toBeTruthy();
+    expect(screen.getByText(/^What awaits you, then what deserves a look right now, in beads-desktop: /)).toBeTruthy();
   });
 });
 

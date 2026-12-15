@@ -25,7 +25,7 @@ _English_: Transition
 _Avoid_: événement, mouvement
 
 **Prêt**:
-Un ticket ouvert dont aucune dépendance bloquante n'est en suspens (le « ready » de beads).
+Un ticket ouvert dont aucune dépendance bloquante n'est en suspens (le « ready » de beads). Une Epic ou une Barrière ne l'est jamais : ce n'est pas du travail.
 _English_: Ready
 _Avoid_: à faire, todo
 
@@ -58,7 +58,7 @@ _English_: In integration
 _Avoid_: en PR, en CI
 
 **À valider**:
-Un ticket qui attend l'utilisateur : un test à la main, une décision ou son feu vert pour fusionner.
+Un ticket qui attend l'utilisateur : un test à la main, une décision ou son feu vert pour fusionner. Une Barrière humaine attend aussi l'utilisateur, mais n'est pas un ticket À valider.
 _English_: Awaiting validation
 _Avoid_: en attente
 
@@ -73,7 +73,7 @@ _English_: Child
 _Avoid_: sous-tâche
 
 **Enfant à livrer**:
-Un Enfant d'une Epic qu'il reste à livrer, ou qui l'a été : tous ses Enfants, sauf ses Epics imbriquées (elles regroupent des Enfants sans être livrées), ses Abandons et ses Renoncements (fermés sans être livrés, ils n'ont plus rien à livrer).
+Un Enfant d'une Epic qu'il reste à livrer, ou qui l'a été : tous ses Enfants, sauf ses Epics imbriquées (elles regroupent des Enfants sans être livrées), ses Barrières (elles font attendre un ticket, elles ne livrent rien), ses Abandons et ses Renoncements (fermés sans être livrés, ils n'ont plus rien à livrer).
 _English_: Child to deliver
 
 **Avancement**:
@@ -81,8 +81,13 @@ Le nombre de Livraisons parmi les Enfants à livrer d'une Epic. Les Abandons et 
 _English_: Progress
 _Avoid_: progression
 
+**Barrière**:
+Un ticket de type gate qu'un Projet pose sur un autre ticket pour le faire attendre : l'utilisateur (une Barrière humaine), un délai, une demande de fusion, un run de CI ou un autre ticket. Elle dit ce qu'elle attend et, souvent, pourquoi (sa raison). Ce n'est pas du travail : comme une Epic, elle n'est mesurée nulle part et n'est la carte d'aucune colonne du kanban, et sa levée (sa clôture) n'est ni une Livraison, ni un Abandon, ni un Renoncement. Le ticket qu'elle retient dépend d'elle : il est en Blocage tant qu'elle est ouverte, et dit ce qu'il attend. Elle se reconnaît à son type, jamais à son titre (ADR 0010). Une Barrière humaine ouverte n'est pas un ticket À valider : elle ne compte ni dans la Capacité de décision ni dans la Porte humaine saturée ; l'accueil et la page « À regarder » d'un Projet la montrent sous « Vous attendent ».
+_English_: Barrier (une Barrière humaine : a human Barrier)
+_Avoid_: gate (le mot de l'outil), porte (la Porte humaine saturée, c'est l'utilisateur), validation (ce n'est pas un ticket À valider)
+
 **Livraison**:
-Un ticket (hors epic) fermé pour cause de travail terminé — ni doublon, ni remplacé, ni Renoncement. Un ticket compte pour une seule Livraison, datée de sa dernière clôture ; une Réouverture annule rétroactivement la Livraison précédente.
+Un ticket (hors Epic et Barrière) fermé pour cause de travail terminé — ni doublon, ni remplacé, ni Renoncement. Un ticket compte pour une seule Livraison, datée de sa dernière clôture ; une Réouverture annule rétroactivement la Livraison précédente.
 _English_: Delivery
 _Avoid_: ticket fermé, done
 
@@ -149,11 +154,11 @@ _English_: Time to restore
 _Avoid_: MTTR
 
 **WIP**:
-Nombre de tickets dans un Statut de travail au même moment.
+Nombre de tickets dans un Statut de travail au même moment, hors Epics et Barrières.
 _English_: WIP
 
 **Arrivées**:
-Nombre de tickets créés sur une période, à comparer au Débit.
+Nombre de tickets créés sur une période, hors Epics et Barrières, à comparer au Débit.
 _English_: Arrivals
 
 **Efficacité du flux**:
@@ -183,7 +188,7 @@ Arrivées moins Débit sur une période. Positif, il arrive plus de tickets qu'i
 _English_: Arrivals–throughput gap
 
 **Stock**:
-Les tickets d'un Projet, hors Epics, créés à un instant donné ou avant et pas fermés à cet instant. Une Livraison, un Abandon ou un Renoncement en sort ; une Réouverture l'y remet. Il ne suit donc pas exactement l'Écart Arrivées–Débit, qui ne compte que les Livraisons.
+Les tickets d'un Projet, hors Epics et Barrières, créés à un instant donné ou avant et pas fermés à cet instant. Une Livraison, un Abandon ou un Renoncement en sort ; une Réouverture l'y remet. Il ne suit donc pas exactement l'Écart Arrivées–Débit, qui ne compte que les Livraisons.
 _English_: Inventory
 _Avoid_: backlog (le Backlog n'en est qu'une part, avec les Prêts et le travail en cours)
 
@@ -249,7 +254,7 @@ Un WIP d'un Projet au-dessus du 85ᵉ centile de son WIP quotidien des 90 dernie
 _English_: Unusual WIP
 
 **Flux à l'arrêt**:
-Un Projet qui a au moins 3 Prêts et dont aucun ticket n'a fait de Transition depuis plus de 12 heures de Durée écoulée (12 heures pile ne l'est pas). Un Projet dont la dernière Transition a plus de 7 jours dort : il n'est pas à l'arrêt, il n'est pas en marche, et un Projet sans aucune Transition non plus. La création d'un ticket n'est pas une Transition, et les Transitions des Epics ne comptent pas, comme sur la Carte d'activité : les Epics ne sont mesurées nulle part. Il dit que rien n'avance alors que du travail attend, pas pourquoi : un agent peut travailler sans changer de statut.
+Un Projet qui a au moins 3 Prêts et dont aucun ticket n'a fait de Transition depuis plus de 12 heures de Durée écoulée (12 heures pile ne l'est pas). Un Projet dont la dernière Transition a plus de 7 jours dort : il n'est pas à l'arrêt, il n'est pas en marche, et un Projet sans aucune Transition non plus. La création d'un ticket n'est pas une Transition, et les Transitions des Epics et des Barrières ne comptent pas, comme sur la Carte d'activité : ni les unes ni les autres ne sont mesurées. Il dit que rien n'avance alors que du travail attend, pas pourquoi : un agent peut travailler sans changer de statut.
 _English_: Stalled flow
 _Avoid_: agents inactifs, famine
 
@@ -258,12 +263,12 @@ La Durée écoulée d'une période pendant laquelle le Flux d'un Projet était �
 _English_: Stalled hours
 
 **Stock en hausse**:
-Un Projet dont le Stock a monté chacune des 3 dernières semaines pleines (du lundi au dimanche, dans le Fuseau de l'utilisateur ; la semaine en cours n'en est pas une) et a crû sur ces 3 semaines d'au moins 25 % (25 % pile compris) et d'au moins 3 tickets, du début de la première semaine à la fin de la dernière, sans qu'une semaine porte plus de la moitié de cette hausse (la moitié pile compte). Chaque semaine se juge sur le Stock d'alors, lu à ses bornes : ce qui arrive après (une Réouverture, une nouvelle clôture, un label `declined` posé après coup) ne change pas son verdict. Il dit que le Stock monte, pas pourquoi. Une rafale d'un jour, comme la planification d'une Epic, n'en fait pas un : elle porte presque toute la hausse sur une semaine. Ses limites : une rafale à cheval sur dimanche minuit, partagée à parts égales entre deux semaines, en fait un si la troisième monte aussi ; et un ticket supprimé, ou dont le type passe à Epic ou en sort, réécrit le Stock des semaines passées, comme toute mesure, puisque l'historique ne lit que les tickets du Dernier commit avec leur type d'aujourd'hui.
+Un Projet dont le Stock a monté chacune des 3 dernières semaines pleines (du lundi au dimanche, dans le Fuseau de l'utilisateur ; la semaine en cours n'en est pas une) et a crû sur ces 3 semaines d'au moins 25 % (25 % pile compris) et d'au moins 3 tickets, du début de la première semaine à la fin de la dernière, sans qu'une semaine porte plus de la moitié de cette hausse (la moitié pile compte). Chaque semaine se juge sur le Stock d'alors, lu à ses bornes : ce qui arrive après (une Réouverture, une nouvelle clôture, un label `declined` posé après coup) ne change pas son verdict. Il dit que le Stock monte, pas pourquoi. Une rafale d'un jour, comme la planification d'une Epic, n'en fait pas un : elle porte presque toute la hausse sur une semaine. Ses limites : une rafale à cheval sur dimanche minuit, partagée à parts égales entre deux semaines, en fait un si la troisième monte aussi ; et un ticket supprimé, ou dont le type passe à Epic ou à Barrière, ou en sort, réécrit le Stock des semaines passées, comme toute mesure, puisque l'historique ne lit que les tickets du Dernier commit avec leur type d'aujourd'hui.
 _English_: Rising inventory
 _Avoid_: afflux, surcharge
 
 **Signal**:
-Une situation en cours qui mérite d'être regardée maintenant : Dérive, Prêt qui stagne, Blocage long, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Validation qui attend, Boucle de Retours ou Porte humaine saturée. Un Signal existe tant que sa condition est vraie dans le Dernier commit ; on ne peut pas l'écarter. Le Retravail n'en est pas un : c'est un constat après coup.
+Une situation en cours qui mérite d'être regardée maintenant : Dérive, Prêt qui stagne, Blocage long, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Validation qui attend, Boucle de Retours ou Porte humaine saturée. Un Signal existe tant que sa condition est vraie dans le Dernier commit ; on ne peut pas l'écarter. Le Retravail n'en est pas un : c'est un constat après coup. Une Barrière humaine ouverte non plus : elle attend l'utilisateur dès qu'elle est posée, sans seuil.
 _English_: Signal
 _Avoid_: alerte, notification
 
@@ -423,6 +428,8 @@ _Avoid_: objectif, output, critères d'acceptation
 - Un **Projet** contient zéro ou plusieurs tickets
 - Les durées (**Lead Time**, **Cycle Time**, **Temps de rétablissement**, **Attente de dépendance**, **Attente en Prêt**, **Attente humaine**, âge d'un ticket en cours) sont des **Durées écoulées** ; l'âge d'un **Prêt**, lui, est un **Âge calendaire**
 - Une **Epic** a des **Enfants** ; son **Avancement** = **Livraisons** parmi ses **Enfants à livrer**
+- Une **Barrière** retient un ticket, qui est en **Blocage** tant qu'elle est ouverte ; comme une **Epic**, elle n'est mesurée nulle part, et sa levée n'est ni une **Livraison**, ni un **Abandon**, ni un **Renoncement**, ni un événement de « Depuis votre **Dernière visite** »
+- Une **Barrière** humaine attend l'utilisateur sans être À valider : elle n'est ni un **Signal**, ni comptée dans la **Capacité de décision** ou la **Porte humaine saturée**
 - La **Prévision de fin** d'une **Epic** se tire de son **Débit récent**
 - Un **Bug d'origine** est relié à au moins une **Livraison**, qu'il met chacune en échec ; une **Livraison** peut avoir plusieurs Bugs d'origine
 - Les jours des périodes, l'**Âge calendaire**, la **Carte d'activité** et la **Carte des Décisions** se comptent dans le **Fuseau de l'utilisateur**, pas dans celui du serveur

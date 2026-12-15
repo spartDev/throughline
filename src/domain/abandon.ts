@@ -1,5 +1,5 @@
 /**
- * Ce qu'est un ticket fermé (hors Epic) : une Livraison, un Abandon ou un Renoncement. `closureOf` est la règle, et la seule : les
+ * Ce qu'est un ticket mesuré fermé (ni Epic ni Barrière : `isMeasured`) : une Livraison, un Abandon ou un Renoncement. `closureOf` est la règle, et la seule : les
  * métriques (`analyzeFlow`, qui lit l'historique des liens) et le kanban (`buildIssues`, qui lit l'état présent) l'appliquent chacun
  * à ce qu'ils lisent du ticket, d'où la même issue dans la chronologie d'un ticket, sur sa carte, dans l'avancement de son Epic et
  * dans les métriques.
@@ -88,7 +88,7 @@ export function abandonOf(links: readonly AbandonLink[]): Abandon | undefined {
  */
 export const DECLINED_LABEL = 'declined';
 
-/** Ce qu'est un ticket fermé (hors Epic) : une Livraison, un Abandon (sa cause et l'autre ticket) ou un Renoncement. */
+/** Ce qu'est un ticket mesuré fermé (ni Epic ni Barrière) : une Livraison, un Abandon (sa cause et l'autre ticket) ou un Renoncement. */
 export type Closure = { kind: 'delivered' } | ({ kind: 'abandoned' } & Abandon) | { kind: 'declined' };
 
 /**

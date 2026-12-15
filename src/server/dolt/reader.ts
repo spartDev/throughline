@@ -1,6 +1,6 @@
 import { DECLINED_LABEL } from '../../domain/abandon';
 import { declareStatuses, STATUS_CATEGORIES } from '../../domain/statuses';
-import type { CustomStatus, DeclaredStatuses } from '../../shared/api';
+import type { CustomStatus, DeclaredStatuses, GateAwait, IssueGate } from '../../shared/api';
 import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
 
 /** État d'un ticket au dernier commit : ce qu'il faut au kanban. */
@@ -16,6 +16,8 @@ export interface IssueSummary {
   closedAt: Date | null;
   /** L'Outcome visé d'une Epic qui en a un : seule `readIssueBase` le lit (`TARGET_OUTCOMES_SQL`). */
   targetOutcome?: string;
+  /** Ce qu'attend une Barrière, et sa raison : seule `readIssueBase` le lit (`GATES_SQL`), pour les seules Barrières. */
+  gate?: IssueGate;
 }
 
 /** État d'un ticket au dernier commit, champs texte compris : ce qu'il faut au détail. */
@@ -153,6 +155,51 @@ const toTargetOutcomes = (rows: Row[]): Map<string, string> =>
     }),
   );
 
+/**
+ * Ce qu'attend chaque Barrière (ticket de type `gate`, ADR 0010) et sa description, au dernier commit comme tout le reste, pour les seules Barrières : la description
+ * des autres tickets ne quitte pas la base, et celle d'une Barrière ne quitte pas le serveur (`toGates` n'en garde que la raison).
+ *
+ * `await_type` dit ce qu'elle attend (`human`, `timer`, `gh:run`, `gh:pr`, `bead`, vérifié avec bd 1.3.1). Un bd d'avant la colonne a écrit des bases qui ne l'ont
+ * pas : la jointure naturelle avec une ligne de colonnes NULL, `await_type` et `description`, la remplace, comme celle de `TARGET_OUTCOMES_SQL` remplace `metadata`.
+ * Chaque colonne que `issues` a est une colonne commune, qui ne joint rien et que la jointure à gauche garde telle quelle ; une colonne qu'elle n'a pas est le NULL
+ * de cette ligne. `description` y est aussi : rien ne dit qu'une base l'ait, et une lecture qui la nomme y échouerait, rendant tout le tableau du Projet illisible
+ * pour une raison facultative ; sans elle, aucune Barrière n'a de raison. Aucune fonction : rien à ajouter à la liste de celles que le garde de lecture seule admet
+ * (`read-only.ts`). Une requête de plus dans le groupe du tableau (`readIssueBase`), pas un processus de plus.
+ */
+export const GATES_SQL = `select id, await_type, description from issues ${AT_HEAD} natural left join (select null as await_type, null as description) as absent
+     where issue_type = 'gate'`;
+
+/** Ce qu'attend une Barrière, selon la valeur de `await_type` que bd écrit ; toute autre valeur, et l'absence de la colonne, n'en disent rien. */
+const GATE_AWAITS: ReadonlyMap<string, GateAwait> = new Map([
+  ['human', 'human'],
+  ['timer', 'timer'],
+  ['gh:pr', 'pr'],
+  ['gh:run', 'run'],
+  ['bead', 'ticket'],
+]);
+
+/**
+ * La raison d'une Barrière : ce qui suit « Reason: » sur la première ligne qui commence ainsi, et sur elle seule, sans les blancs qui l'entourent (une fin de
+ * ligne CRLF comprise). bd n'a pas de colonne pour elle : `bd gate create --reason …` écrit « Ad-hoc gate blocking <id> », une ligne vide, puis
+ * « Reason: <texte> » (vérifié avec bd 1.3.1), et rien quand aucune raison n'est donnée. C'est la seule information que l'app lit dans un texte (ADR 0010) : une
+ * ligne que l'outil génère, en anglais quelle que soit la langue de qui crée la Barrière, que l'app montre telle quelle sans rien en déduire. Ce qu'on écrit sous
+ * elle dans la description n'en fait pas partie, et une ligne « Reason: » vide vaut absence : elle ne prend jamais la ligne suivante.
+ */
+export function gateReasonOf(description: string): string | undefined {
+  const reason = /^Reason:[ \t]*(.*)$/m.exec(description)?.[1]?.trim();
+  return reason ? reason : undefined;
+}
+
+/** Les lignes de `GATES_SQL` : ce qu'attend chaque Barrière, par identifiant, et sa raison si elle en a une. */
+const toGates = (rows: Row[]): Map<string, IssueGate> =>
+  new Map(
+    rows.map((row) => {
+      const reason = gateReasonOf(asText(row.description));
+      const gate: IssueGate = { awaits: GATE_AWAITS.get(asText(row.await_type)) ?? 'unknown', ...(reason === undefined ? {} : { reason }) };
+      return [asText(row.id), gate] as const;
+    }),
+  );
+
 /** La clé de la table `config` où bd écrit les statuts personnalisés du Projet (`bd config set status.custom …`, ADR 0007). */
 const CUSTOM_STATUSES_KEY = 'status.custom';
 
@@ -246,7 +293,7 @@ export async function readDeclaredStatuses(db: DoltDatabase): Promise<DeclaredSt
 
 /**
  * Ce que le kanban et la fiche de n'importe quel ticket du Projet ont en commun : tous les tickets, résumés (l'Outcome visé des Epics compris,
- * `TARGET_OUTCOMES_SQL`), toutes les dépendances, les labels qui décident de ce qu'est un ticket fermé (`CLOSURE_LABELS_SQL`) et les statuts
+ * `TARGET_OUTCOMES_SQL`, et ce qu'attendent les Barrières, `GATES_SQL`), toutes les dépendances, les labels qui décident de ce qu'est un ticket fermé (`CLOSURE_LABELS_SQL`) et les statuts
  * personnalisés que le Projet déclare (`CUSTOM_STATUSES_SQL`), que seul le kanban rend (`ProjectService.board`).
  */
 export interface IssueBase {
@@ -258,23 +305,30 @@ export interface IssueBase {
 
 /**
  * Les résumés des tickets, les dépendances, les labels de clôture et les statuts déclarés du Projet, lus dans UN processus `dolt` (et une seule
- * transaction : un seul état de la base) au lieu de cinq. Mêmes requêtes que `readIssueSummaries`, `readDependencies`, `readClosureLabels` et
- * `readDeclaredStatuses`, plus l'Outcome visé des Epics (`TARGET_OUTCOMES_SQL`), que portent leurs résumés.
+ * transaction : un seul état de la base) au lieu de six. Mêmes requêtes que `readIssueSummaries`, `readDependencies`, `readClosureLabels` et
+ * `readDeclaredStatuses`, plus l'Outcome visé des Epics (`TARGET_OUTCOMES_SQL`) et ce qu'attendent les Barrières (`GATES_SQL`), que portent leurs résumés.
  */
 export async function readIssueBase(db: DoltDatabase): Promise<IssueBase> {
-  const [summaries, dependencies, labels, declared, epics] = await queryAll(db, [
+  const [summaries, dependencies, labels, declared, epics, gateRows] = await queryAll(db, [
     SUMMARIES_SQL,
     DEPENDENCIES_SQL,
     CLOSURE_LABELS_SQL,
     CUSTOM_STATUSES_SQL,
     TARGET_OUTCOMES_SQL,
+    GATES_SQL,
   ]);
   const outcomes = toTargetOutcomes(epics ?? []);
+  const gates = toGates(gateRows ?? []);
   return {
     summaries: (summaries ?? []).map((row) => {
       const summary = toSummary(row);
       const targetOutcome = outcomes.get(summary.id);
-      return targetOutcome === undefined ? summary : { ...summary, targetOutcome };
+      const gate = gates.get(summary.id);
+      return {
+        ...summary,
+        ...(targetOutcome === undefined ? {} : { targetOutcome }),
+        ...(gate === undefined ? {} : { gate }),
+      };
     }),
     dependencies: toDependencies(dependencies ?? []),
     labels: toLabelRecords(labels ?? []),

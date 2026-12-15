@@ -1,6 +1,7 @@
 import { Bot, Clock, Hourglass, Lock, Timer } from 'lucide-react';
 import { Fragment, type ReactNode, useId } from 'react';
 import { Link, useLocation } from 'react-router';
+import type { AwaitedGate } from '../data/gates';
 import { ticketTitle } from '../data/helpers';
 import type { TicketSignals } from '../data/hooks';
 import type { ApiSignal, DeclaredStatuses, Issue } from '../data/types';
@@ -8,6 +9,7 @@ import { SIGNAL_KINDS, shownSignals, signalSentence } from '../lib/signals';
 import { statusLabel, typeMeta } from '../design/issue-palette';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { parsePath, paths } from '../paths';
+import { GateLinkLabel, GateWait } from '../ui/GateWait';
 import { AbandonBadge, DeclineBadge, PriorityBadge, TypeGlyph } from '../ui/IssueBadges';
 import { openedFromCard } from './boardFocus';
 import { cx } from '../lib/cx';
@@ -36,6 +38,7 @@ export function Card({
   lane,
   projectId,
   epic,
+  gates = [],
   now,
   signals,
   declared,
@@ -47,6 +50,8 @@ export function Card({
   projectId: string;
   /** L'Epic de la carte, pour sa pastille. */
   epic: Issue | null;
+  /** Les Barrières ouvertes que le ticket attend, parmi ses bloquants (`awaitedGates`) : la carte dit ce que chacune attend, avec un lien vers elle. */
+  gates?: readonly AwaitedGate[];
   now: number;
   /** Les Signaux du ticket : sa Dérive, son Blocage long. */
   signals?: TicketSignals | undefined;
@@ -116,7 +121,7 @@ export function Card({
           {epic ? <EpicPill projectId={projectId} epic={epic} /> : null}
         </div>
       ) : null}
-      <Blocking issue={issue} />
+      <Blocking issue={issue} gates={gates} projectId={projectId} />
       {/* Le statut que la colonne ne dit pas (`showsStatus`) : celui d'un ticket en pause, un Statut de relais dans Bloqué, un autre statut déclaré de travail. */}
       {showsStatus(issue.status, lane, declared) ? (
         // Un statut déclaré ou inconnu peut être un seul long mot (`waiting_on_customer`). Alignée à gauche (`self-start`), la pastille prendrait la
@@ -199,24 +204,47 @@ function EpicPill({ projectId, epic }: { projectId: string; epic: Issue }) {
   );
 }
 
-/** Ce qui retient le ticket : les tickets dont il dépend, ou le seul statut bloqué. */
-function Blocking({ issue }: { issue: Issue }) {
+/**
+ * Ce qui retient le ticket : ce qu'attend chaque Barrière ouverte dont il dépend (avec un lien vers elle, au-dessus du lien de la carte, comme la pastille
+ * d'Epic), puis les autres tickets dont il dépend, ou le seul statut bloqué.
+ */
+function Blocking({ issue, gates, projectId }: { issue: Issue; gates: readonly AwaitedGate[]; projectId: string }) {
   const t = useT();
-  const ids = issue.blockedBy;
-  if (ids.length === 0) return issue.status === 'blocked' ? <Reason>{t.kanban.card.blockedStatus}</Reason> : null;
+  const { pathname, search } = useLocation();
+  const panelOpen = parsePath(pathname).section === 'issue';
+  const ids = issue.blockedBy.filter((id) => !gates.some((gate) => gate.id === id));
   const named = ids.slice(0, NAMED_BLOCKERS);
   const rest = ids.length - named.length;
   return (
-    <Reason title={`${t.kanban.card.waitingOn} ${ids.join(', ')}`}>
-      {t.kanban.card.waitingOn}{' '}
-      {named.map((id, index) => (
-        <Fragment key={id}>
-          {index > 0 ? ', ' : null}
-          <span className="font-mono">{id}</span>
-        </Fragment>
+    <>
+      {gates.map((gate) => (
+        <GateWait key={gate.id} gate={gate} className="text-xs leading-5 text-ink-2">
+          <Link
+            to={{ pathname: paths.issue(projectId, gate.id), search }}
+            replace={panelOpen}
+            state={openedFromCard(issue.id, projectId)}
+            data-gate-link={gate.id}
+            className="relative z-10 text-ink-2 underline-offset-2 hover:text-ink hover:underline"
+          >
+            <GateLinkLabel id={gate.id} />
+          </Link>
+        </GateWait>
       ))}
-      {rest > 0 ? <span className="text-ink-3"> +{rest}</span> : null}
-    </Reason>
+      {ids.length > 0 ? (
+        <Reason title={`${t.kanban.card.waitingOn} ${ids.join(', ')}`}>
+          {t.kanban.card.waitingOn}{' '}
+          {named.map((id, index) => (
+            <Fragment key={id}>
+              {index > 0 ? ', ' : null}
+              <span className="font-mono">{id}</span>
+            </Fragment>
+          ))}
+          {rest > 0 ? <span className="text-ink-3"> +{rest}</span> : null}
+        </Reason>
+      ) : issue.blockedBy.length === 0 && issue.status === 'blocked' ? (
+        <Reason>{t.kanban.card.blockedStatus}</Reason>
+      ) : null}
+    </>
   );
 }
 
