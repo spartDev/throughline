@@ -6,6 +6,7 @@ import type {
   IssueChronologyResponse,
   IssueResponse,
   LearningResponse,
+  ProjectLearningResponse,
   IssuesResponse,
   MetricsResponse,
   ProjectsResponse,
@@ -72,6 +73,11 @@ export async function registerApi(
       return send(reply, 500, UNEXPECTED, UNEXPECTED_DETAIL);
     }
   });
+
+  app.get<{ Params: { projectId: string } }>(
+    '/api/projects/:projectId/learning',
+    (req): Promise<ProjectLearningResponse> => projects.projectLearning(req.params.projectId, { signal: req.signal }),
+  );
 
   app.get('/api/projects', (): Promise<ProjectsResponse> => projects.list());
 

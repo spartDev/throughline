@@ -33,6 +33,7 @@ export type {
   IssueResponse,
   IssuesResponse,
   LearningResponse,
+  ProjectLearningResponse,
   IssueTransition,
   ProjectMode,
   ProjectStatus,

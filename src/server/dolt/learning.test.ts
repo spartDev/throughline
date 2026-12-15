@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ReadAborted } from '../abort';
 import { readsOutsideHead } from '../testing/reads-at-head';
 import { type DoltDatabase, DoltQueryError, type QueryOptions, type Row } from './client';
-import { readLearning } from './learning';
+import { readLearning, readProjectLearning } from './learning';
 import { assertReadOnly } from './read-only';
 
 const now = Date.parse('2026-11-27T10:00:00Z');
@@ -91,5 +91,46 @@ describe('lecture à la demande de l’apprentissage', () => {
 
   it('laisse l’abandon du client interrompre la lecture', async () => {
     await expect(readLearning(database(new ReadAborted()).db, 's-1', now)).rejects.toBeInstanceOf(ReadAborted);
+  });
+});
+
+describe('lecture groupée de l’apprentissage du Projet', () => {
+  it('une lecture des clés et une de la lignée sur la voie analysis, même avec plusieurs Epics', async () => {
+    const { db, calls } = database([log, records]);
+    const query = db.query;
+    db.query = async (...args) => {
+      const [first] = await query(...args);
+      return [first!, { ...first, id: 's-3' }, { ...first, id: 's-4', issue_type: 'Épic' }, { id: 's-5', issue_type: 'epic' }];
+    };
+    const data = await readProjectLearning(db, now);
+    expect(data.epics.map((item) => item.id)).toEqual(['s-1', 's-3']);
+    expect(data.epicCount).toBe(3);
+    expect(data.traces).toEqual([{ id: 's-2', kind: 'delivered_ticket', at: Date.parse(change.effectiveAt) }]);
+    expect(calls.map((call) => call.options?.lane)).toEqual(['analysis', 'analysis']);
+    expect(calls[1]?.sqls[1]).toContain("in ('s-2')");
+    expect(calls[1]?.sqls[1]).not.toContain('metadata');
+    const sqls = calls.flatMap((call) => call.sqls);
+    expect(readsOutsideHead(sqls)).toEqual([]);
+    for (const sql of sqls) assertReadOnly(sql);
+  });
+
+  it('ne consulte aucune lignée sans ticket vérifiable et ne publie aucun champ inconnu', async () => {
+    const { db, calls } = database([], { version: 1, episodes: [{ ...episode, changes: [], secret: 'interdit' }], secret: 1 });
+    const data = await readProjectLearning(db, now);
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(data)).not.toContain('secret');
+    expect(data.epics[0]?.input.episodes[0]?.evidence[0]?.observation).toBe('Une erreur.');
+  });
+
+  it.each([['une autre lignée', [log.slice(0, 2), records]], ['un échec', new DoltQueryError('illisible')]] as const)(
+    'ne confirme rien après %s et conserve la déclaration', async (_, rows) => {
+      const data = await readProjectLearning(database(rows instanceof Error ? rows : [...rows]).db, now);
+      expect(data).toMatchObject({ historyUnavailable: true, traces: [] });
+      expect(data.epics[0]?.input.episodes[0]?.changes[0]).toMatchObject(change);
+    },
+  );
+
+  it('relaie aussi l’abandon en cours d’analyse', async () => {
+    await expect(readProjectLearning(database(new ReadAborted()).db, now)).rejects.toBeInstanceOf(ReadAborted);
   });
 });

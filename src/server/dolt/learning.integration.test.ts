@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { reviewWeek, weeklyLearning, type ProjectLearning } from '../../domain/weekly';
 import type { IssuesResponse, LearningResponse } from '../../shared/api';
 import { yieldToEventLoop } from '../../testing/event-loop';
 import { buildServer } from '../server';
@@ -8,7 +9,7 @@ import { createDatabase, day, hasBinary, isolatedDoltEnv } from '../testing/dolt
 import { startSqlServer } from '../testing/dolt-server';
 import { scratchDir } from '../testing/scratch';
 import { sqlString } from './client';
-import { readLearning } from './learning';
+import { readLearning, readProjectLearning } from './learning';
 import { createCheckedDoltClient } from './stored-sql';
 
 const effectiveAt = '2026-10-02T10:00:00Z';
@@ -105,7 +106,9 @@ async function read(root: string) {
       return response.json<LearningResponse>().learning;
     };
     for (const id of ['f-1', 'f-99']) expect((await app.inject({ url: `${url}/${id}/learning` })).statusCode).toBe(404);
-    return { board: board.json<IssuesResponse>(), record: await get('f-0'), string: await get('f-10'), unknown: await get('f-11'), absent: await get('f-12') };
+    const weekly = await app.inject({ url: '/api/projects/atelier/learning' });
+    expect(weekly.statusCode, weekly.body).toBe(200);
+    return { projectLearning: weekly.json<ProjectLearning>(), board: board.json<IssuesResponse>(), record: await get('f-0'), string: await get('f-10'), unknown: await get('f-11'), absent: await get('f-12') };
   } finally {
     await app.close();
   }
@@ -168,12 +171,12 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     const db = createCheckedDoltClient().open(path);
     const read = () => readLearning(db, 'e', Date.parse(day(8)));
     base.sql(`
-      create table issues (id varchar(255) primary key, status varchar(32), issue_type varchar(32));
+      create table issues (id varchar(255) primary key, status varchar(32), issue_type varchar(32), title text);
       create table comments (id int primary key);
       create table config (k varchar(255) primary key);
       create table labels (issue_id varchar(255), label varchar(64), primary key(issue_id, label));
       create table dependencies (issue_id varchar(255), depends_on_id varchar(255), type varchar(32), primary key(issue_id, depends_on_id));
-      insert into issues values ('e','open','epic'), ('a','open','task'), ('b','open','task'), ('c','open','task'), ('d','open','task');`);
+      insert into issues (id, status, issue_type) values ('e','open','epic'), ('a','open','task'), ('b','open','task'), ('c','open','task'), ('d','open','task');`);
     base.commit(1, 'création');
     await yieldToEventLoop();
     base.sql(`
@@ -182,6 +185,7 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
       insert into dependencies values ('b','c','duplicates');`);
     base.commit(2, 'Renoncement, Abandon et Livraison');
     await yieldToEventLoop();
+    expect(await readProjectLearning(db)).toEqual({ epicCount: 1, epics: [], traces: [] });
     const episodes = [
       { ...episode('a', 'a'), followUp }, episode('b', 'b'), episode('c', 'c'), episode('d', 'd', 'delivered_ticket', day(3)),
       earlyCheck('a'), earlyCheck('b'), earlyCheck('c'),
@@ -225,6 +229,19 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     const db = createCheckedDoltClient().open(path);
     for (const id of ['a', 'b']) expect(await readLearning(db, id)).toBeUndefined();
     expect(await readLearning(db, 'c')).toBeNull();
+  });
+
+  it('le bilan lit toutes les Epics au même commit, sans le working set ni les clés voisines', () => {
+    const data = direct.projectLearning;
+    expect(data.epicCount).toBe(4);
+    expect(data.epics.map(({ id, input }) => [id, input.invalid])).toEqual([['f-0', false], ['f-10', true], ['f-11', true]]);
+    expect(data.epics[0]?.title).toBe('Nouvelle fiche');
+    const report = weeklyLearning(data, reviewWeek('2026-09-28', Date.parse(day(9)), 'Europe/Paris'));
+    expect(report.quality.invalid).toBe(2);
+    expect(report.facts.find((item) => item.id === 'renoncé')).toMatchObject({ category: 'verified', steps: [{ adaptationMs: 25 * 3_600_000 }] });
+    expect(report.facts.find((item) => item.id === 'rouvert')?.category).toBe('unverified');
+    expect(JSON.stringify(data)).not.toContain('secret');
+    expect(JSON.stringify(data)).not.toContain('Réduire le délai');
   });
 
   it('donne les mêmes lectures dans les fichiers et derrière un serveur', async () => {

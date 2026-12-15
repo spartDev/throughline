@@ -291,6 +291,10 @@ Un résumé en markdown, à copier, de la période que montre la page Métriques
 _English_: Retrospective report
 _Avoid_: export, bilan
 
+**Bilan hebdomadaire**:
+Pour un Projet, les faits datés de la semaine dans ses Épisodes d’apprentissage, du lundi au dimanche dans le Fuseau de l’utilisateur. Un même épisode réunit les observations, les Arbitrages, leurs applications et le bilan humain sur l’Outcome visé. Les attentes déjà ouvertes restent distinctes. La lecture du Dernier commit tient compte des corrections actuelles (ADR 0013).
+_English_: Weekly review
+
 **Tour de relecture**:
 Un passage d'un ticket En relecture : une Transition vers ce statut, ou sa création dans ce statut.
 _English_: Review round
@@ -474,6 +478,7 @@ _English_: Time to adapt
 - La **Décomposition du Cycle Time** détaille les parts travail et **Blocage** de la **Décomposition du Lead Time**
 - L'**Acceptation au premier passage**, les **Tours par Livraison** et le **Taux d'échec après relecture** ne portent que sur les **Livraisons relues** ; la **Couverture de relecture** dit quelle part des Livraisons elles représentent
 - Le **Retravail** naît d'une **Réouverture**, d'une **Prise rendue** ou d'un **Bug d'origine**
+- Le **Bilan hebdomadaire** reprend les **Épisodes d’apprentissage** des **Epics** du **Projet**, avec un lien vers chacun
 - Le **Rapport de rétrospective** réunit les indicateurs d'une période, sa **Tendance longue**, son **Retravail** et les **Signaux** en cours
 - Le **Panneau de ticket** montre la **Chronologie** du ticket : ses **Transitions**, ses **Blocages** et leurs phases, avec les durées des métriques
 - Le **Parcours d'un ticket** dessine la **Décomposition du Lead Time** : l'**Attente de dépendance** est le tronçon Backlog, l'**Attente en Prêt** le tronçon Prêt, le travail et le **Blocage** le tronçon En cours

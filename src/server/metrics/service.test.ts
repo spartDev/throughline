@@ -93,6 +93,7 @@ function fakeProjects(world: Record<string, FakeProject>) {
       throw new Error('inutile ici');
     },
     learning: async () => null,
+    projectLearning: async () => ({ epicCount: 0, epics: [], traces: [] }),
     async board() {
       throw new Error('inutile ici');
     },

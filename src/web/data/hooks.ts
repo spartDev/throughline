@@ -11,6 +11,7 @@ import type {
   IssueResponse,
   IssuesResponse,
   LearningResponse,
+  ProjectLearningResponse,
   NamedProjectsResponse,
   ProjectsResponse,
   SignalsResponse,
@@ -22,6 +23,7 @@ export const queryKeys = {
   issues: (projectId: string) => ['projects', projectId, 'issues'] as const,
   /** Rangé sous la liste des tickets du Projet : invalider la liste invalide aussi les fiches. */
   issue: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId] as const,
+  projectLearning: (projectId: string) => ['projects', projectId, 'issues', { learning: true }] as const,
   /** Un nouveau commit peut changer la preuve d'application ou l'Epic elle-même. */
   learning: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId, 'learning'] as const,
   /** Rangée sous la fiche : la relire avec la liste des tickets du Projet relit aussi la chronologie. */
@@ -77,9 +79,16 @@ export function issueQuery(projectId: string, issueId: string) {
   });
 }
 
-/**
- * L'Epic seule demande l'apprentissage, et seulement si le tableau y a vu sa clé. La liste des tickets l'invalide en direct.
- */
+/** Un changement de semaine recalcule les récits, seul un changement de commit exige de relire leurs sources. */
+export function useProjectLearning(projectId: string) {
+  return useQuery({
+    queryKey: queryKeys.projectLearning(projectId),
+    queryFn: ({ signal }) => apiGet<ProjectLearningResponse>(`/api/projects/${encodeURIComponent(projectId)}/learning`, signal),
+    staleTime: 15_000,
+  });
+}
+
+/** La page Epic demande son apprentissage si le tableau y a vu sa clé. */
 export function useLearning(projectId: string, issueId: string) {
   return useQuery({
     queryKey: queryKeys.learning(projectId, issueId),
