@@ -82,7 +82,7 @@ _English_: Progress
 _Avoid_: progression
 
 **Barrière**:
-Un ticket de type gate qu'un Projet pose sur un autre ticket pour le faire attendre : l'utilisateur (une Barrière humaine), un délai, une demande de fusion, un run de CI ou un autre ticket. Elle dit ce qu'elle attend et, souvent, pourquoi (sa raison). Ce n'est pas du travail : comme une Epic, elle n'est mesurée nulle part et n'est la carte d'aucune colonne du kanban, et sa levée (sa clôture) n'est ni une Livraison, ni un Abandon, ni un Renoncement. Le ticket qu'elle retient dépend d'elle : il est en Blocage tant qu'elle est ouverte, et dit ce qu'il attend. Elle se reconnaît à son type, jamais à son titre (ADR 0010). Une Barrière humaine ouverte n'est pas un ticket À valider : elle ne compte ni dans la Capacité de décision ni dans la Porte humaine saturée ; l'accueil et la page « À regarder » d'un Projet la montrent sous « Vous attendent ».
+Un ticket de type gate qu'un Projet pose sur un autre ticket pour le faire attendre : l'utilisateur (une Barrière humaine), un délai, une demande de fusion, un run de CI ou un autre ticket. Elle dit ce qu'elle attend et, souvent, pourquoi (sa raison). Ce n'est pas du travail : comme une Epic, elle n'est mesurée nulle part et n'est la carte d'aucune colonne du kanban, et sa levée (sa clôture) n'est ni une Livraison, ni un Abandon, ni un Renoncement. Le ticket qu'elle retient dépend d'elle : il est en Blocage tant qu'elle est ouverte, et dit ce qu'il attend. Elle se reconnaît à son type, jamais à son titre (ADR 0010). Une Barrière humaine ouverte n'est pas un ticket À valider : elle ne compte ni dans la Capacité de décision ni dans la Porte humaine saturée, et n'est pas dans la File de décisions ; l'accueil et la page « À regarder » d'un Projet la montrent sous « Questions bloquantes », juste après la File de décisions.
 _English_: Barrier (une Barrière humaine : a human Barrier)
 _Avoid_: gate (le mot de l'outil), porte (la Porte humaine saturée, c'est l'utilisateur), validation (ce n'est pas un ticket À valider)
 
@@ -379,12 +379,12 @@ Le nombre de Livraisons saines sur une période, à lire à côté du Débit. Pr
 _English_: Sound throughput
 
 **Capacité de décision**:
-Le nombre de tickets que l'utilisateur accepte d'avoir À valider en même temps, tous Projets confondus. Il la fixe lui-même (5 par défaut) : elle ne se tire pas de l'historique, car une pile habituelle n'est pas pour autant acceptable.
+Le nombre de tickets que l'utilisateur accepte d'avoir À valider en même temps, tous Projets confondus. Il la fixe lui-même, dans la clé `decisionCapacity` du fichier de configuration (un entier strictement positif ; 5 par défaut) : elle ne se tire pas de l'historique, car une pile habituelle n'est pas pour autant acceptable.
 _English_: Decision capacity
 
 **Porte humaine saturée**:
-Plus de tickets À valider, tous Projets confondus, que la Capacité de décision (autant ne suffit pas). C'est un Signal de l'utilisateur, pas d'un Projet : la porte, c'est lui.
-_English_: Saturated human gate
+Plus de tickets À valider, tous Projets confondus, que la Capacité de décision (autant ne suffit pas). C'est un Signal de l'utilisateur, pas d'un Projet : la porte, c'est lui. C'est donc un état de tous les Projets, le même sur l'accueil et sur la page de chacun, même d'un Projet qui n'a pas À valider. Il reste certain quand un Projet n'a pas pu être lu, dès que le compte vu dépasse déjà la capacité ; sinon, une lecture incomplète ne dit pas si la porte est saturée. Les Barrières humaines n'y comptent pas.
+_English_: Saturated human gate (l'interface anglaise dit « Decision capacity exceeded » : gate est le mot de l'outil, ADR 0010)
 
 **Intention écrite**:
 Un ticket dont les critères d'acceptation n'étaient pas vides à son premier démarrage. Des critères écrits ensuite, en cours de travail, n'en font pas une.
@@ -410,7 +410,7 @@ Le nombre moyen de Décisions qu'ont demandées les Livraisons passées par la c
 _English_: Attention cost
 
 **File de décisions**:
-Les tickets À valider, du plus ancien au plus récent, chacun avec son attente et ses preuves (Intention écrite, Tours de relecture, Retours par origine, passage En intégration), comptés contre la Capacité de décision. Une Validation qui attend s'y marque sur sa ligne.
+Les tickets À valider, du plus ancien au plus récent, chacun avec son attente et ses preuves (Intention écrite, Tours de relecture, Retours par origine, passage En intégration), comptés contre la Capacité de décision. Y sont tous les tickets (hors Epics et Barrières) dont le statut au Dernier commit est À valider, même depuis une minute, que leur Projet déclare À valider ou non. L'attente court depuis le début du séjour en cours, sa dernière entrée À valider : un ticket qui en est sorti puis y est revenu ne garde pas l'attente d'avant, et cette sortie reste une Décision. C'est la durée continue dans le statut, Blocages compris (l'Attente humaine, elle, les retranche). Les Tours de relecture, les Retours et le passage En intégration sont ceux de la tentative en cours, depuis la dernière Réouverture ou la création, comme pour la Livraison prouvée : rien d'une tentative rouverte n'est présenté comme une preuve de la nouvelle ; l'Intention écrite, elle, se lit à son premier démarrage. Un passage En intégration observé ne prouve ni un test réussi ni une CI verte. Une Validation qui attend s'y marque sur sa ligne, et une demande n'a qu'une ligne, qui nomme ses autres Signaux. Son compte est celui de tous les Projets suivis ; quand un Projet n'a pas pu être lu, il n'est qu'un minimum (« au moins N »). Un Projet qui n'a pas À valider, déclaré ou porté par un ticket, n'a pas de file.
 _English_: Decision queue
 
 **Renoncement**:
@@ -449,6 +449,7 @@ _Avoid_: objectif, output, critères d'acceptation
 - Un **Report** depuis À valider n'est pas une **Prise rendue**, donc pas du **Retravail**
 - Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint ; l'onglet Décisions compte, au **Dernier commit** et quelle que soit la période, la part des **Epics** démarrées (un **Enfant** au moins l'a été) qui en portent un
 - La **Porte humaine saturée** compare les tickets À valider de tous les **Projets** à la **Capacité de décision**
+- La **File de décisions** range les tickets À valider ; son compte, celui de tous les **Projets**, se mesure à la **Capacité de décision** ; une **Validation qui attend** s'y marque sur sa ligne
 - Les **Statuts de relais** sont des **Statuts de travail** : leur temps compte dans le **Cycle Time**, et un ticket n'est que dans un statut à la fois
 - Un **Retour** n'est pas du **Retravail** : il revient au développement avant la **Livraison**, pas après
 - La **Décomposition du Cycle Time** détaille les parts travail et **Blocage** de la **Décomposition du Lead Time**

@@ -110,7 +110,7 @@ interface Reading {
   /** La fiche de chaque ticket demandé, par identifiant. */
   fiches: Record<string, IssueResponse['issue']>;
   metrics: Pick<MetricsResponse, 'tiles' | 'slices'> & { lastCfd: MetricsResponse['cfd'][number] | undefined };
-  /** « Vous attendent », tel que la réponse des Signaux du Projet le porte. */
+  /** « Questions bloquantes », tel que la réponse des Signaux du Projet le porte. */
   humanGates: SignalsResponse['humanGates'];
 }
 
@@ -209,7 +209,7 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : ce qu’elles attendent et leu
     expectGatesApart(direct);
   });
 
-  it('rend sous « Vous attendent » les Barrières humaines ouvertes, avec ce qu’elles retiennent, et aucune autre', () => {
+  it('rend sous « Questions bloquantes » les Barrières humaines ouvertes, avec ce qu’elles retiennent, et aucune autre', () => {
     expect(direct.humanGates).toEqual([
       { project: 'projet', id: 'g-1', createdAt: '2026-10-01T10:00:00.000Z', reason: 'Relire la maquette', holds: [{ id: 't-1', title: 'Titre t-1' }] },
       { project: 'projet', id: 'g-2', createdAt: '2026-10-01T10:00:00.000Z', holds: [{ id: 't-2', title: 'Titre t-2' }] },
@@ -249,7 +249,7 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : une base dont les tickets n’
     expect(columns).not.toContain('await_id');
   });
 
-  it('ne rend aucune Barrière sous « Vous attendent » : aucune ne dit attendre l’utilisateur', () => {
+  it('ne rend aucune Barrière sous « Questions bloquantes » : aucune ne dit attendre l’utilisateur', () => {
     expect(direct.humanGates).toEqual([]);
   });
 

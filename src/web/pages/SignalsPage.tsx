@@ -1,18 +1,19 @@
-import { CircleCheck } from 'lucide-react';
+import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { Link } from 'react-router';
 import { useProjects, useSignals } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
 import { UnreadableProjects } from '../metrics/Notices';
 import { MetricHelp } from '../metrics/MetricHelp';
-import type { ApiSignal, Project, SignalsResponse } from '../data/types';
-import { useLanguage, useT } from '../i18n';
+import type { ApiSignal, DecisionLoad, Project, SignalsResponse } from '../data/types';
+import { useFormat, useLanguage, useT } from '../i18n';
 import { isInvisibleText } from '../lib/invisibleText';
 import { signalKinds, signalSentence } from '../lib/signals';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
+import { DecisionQueueSection, type QueueShown, queueShown } from './DecisionQueue';
 import { NoProjects } from './GlobalPage';
 import { HumanGates } from './HumanGates';
 import { Page } from './Page';
@@ -21,8 +22,9 @@ import { useProject } from './ProjectGate';
 import { SinceLastVisit } from './SinceLastVisit';
 
 /**
- * L'accueil : « À regarder » tous Projets confondus. En tête, « Depuis votre dernière visite » (là seulement : la Dernière visite est unique), puis ce qui vous
- * attend (les Barrières humaines ouvertes : `HumanGates`, dans `SignalsView`), puis les Signaux de tous les Projets suivis. Sans aucun Projet suivi, ni l'un ni l'autre : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
+ * L'accueil : « À regarder » tous Projets confondus. En tête, ce qui attend le jugement de l'utilisateur : la File de décisions (`DecisionQueueSection`), puis les
+ * Barrières humaines ouvertes (« Questions bloquantes » : `HumanGates`) ; puis « Depuis votre dernière visite » (là seulement : la Dernière visite est unique) ; puis
+ * les Signaux de tous les Projets suivis (bdesk-3e9.6). Sans aucun Projet suivi, rien de cela : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
  * et l'accueil dit plutôt comment en faire suivre (`NoProjects`, l'avis de la Vue globale).
  */
 export function GlobalSignalsPage() {
@@ -39,7 +41,10 @@ export function GlobalSignalsPage() {
   return <SignalsView description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} />;
 }
 
-/** La page « À regarder » d'un Projet : ses Barrières humaines ouvertes (`HumanGates`, dans `SignalsView`), puis ses Signaux. */
+/**
+ * La page « À regarder » d'un Projet : sa File de décisions, avec le compte de tous les Projets à côté du sien, s'il a À valider ; ses Barrières humaines ouvertes
+ * (`HumanGates`) ; puis ses Signaux, et la Porte humaine saturée quand elle est établie, même ailleurs.
+ */
 export function ProjectSignalsPage() {
   const project = useProject();
   const { language, t } = useLanguage();
@@ -49,21 +54,27 @@ export function ProjectSignalsPage() {
 }
 
 /**
- * Les Barrières humaines ouvertes (« Vous attendent », `HumanGates`), puis les Signaux, groupés par sorte (l'ordre du serveur : Dérive, Blocage long, Prêt qui
- * stagne, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Validation qui attend, Boucle de Retours, le plus en excès d'abord) : la même réponse porte les deux.
- * Un Signal vit tant que sa condition est vraie : il n'y a rien à écarter, la page se relit avec les données.
+ * La File de décisions et les Barrières humaines ouvertes (« Questions bloquantes », `HumanGates`), puis `lead` (« Depuis votre dernière visite », sur l'accueil), puis
+ * les Signaux, groupés par sorte (l'ordre du serveur : Dérive, Blocage long, Prêt qui stagne, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Boucle de Retours, le
+ * plus en excès d'abord) : la même réponse porte la file, les Barrières et les Signaux. Un Signal vit tant que sa condition est vraie : il n'y a rien à écarter, la
+ * page se relit avec les données ; l'accueil n'est pas relu en direct (`queryKeys.signals`), d'où l'instant du calcul et « Actualiser » dans l'en-tête de la file.
  */
 function SignalsView({ project, description, lead }: { project?: Project; description: string; lead?: ReactNode }) {
   const query = useSignals(project?.id);
   const retry = useRetryFocus(query);
+  const named = useProjectNamer();
   const t = useT();
   const text = t.shell.signalsPage;
+  const response = query.data;
+  const projects = response ? response.projects.map(named) : [];
 
   return (
     <Page title={t.shell.sections.signals} description={description}>
-      {lead}
-      {query.data ? (
-        <SignalGroups response={query.data} />
+      {response ? (
+        <>
+          <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />
+          <HumanGates gates={response.humanGates} projects={projects} />
+        </>
       ) : query.isError ? (
         <ErrorNotice error={query.error} title={text.loadFailed} onRetry={retry} />
       ) : (
@@ -73,25 +84,30 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
           <Skeleton className="h-12 w-full" />
         </div>
       )}
+      {lead}
+      {response ? <SignalGroups response={response} queue={queueShown(response, project)} /> : null}
     </Page>
   );
 }
 
 /**
- * Les sortes de Signal qui ne forment pas de groupe sur la page : aucune pour l'instant. La Validation qui attend en forme un, à titre provisoire (voir
- * `help` dans `SignalGroups`).
+ * Les sortes de Signal qui ne forment pas de groupe sur la page : la Validation qui attend, marquée sur sa ligne de la File de décisions (une demande, une ligne).
+ * Elle reste dans la réponse, pour le Rapport de rétrospective.
  */
-const NOT_GROUPED: readonly ApiSignal['kind'][] = [];
+const NOT_GROUPED: readonly ApiSignal['kind'][] = ['waitingValidation'];
 
-function SignalGroups({ response }: { response: SignalsResponse }) {
+/**
+ * Les Signaux, par sorte. La Porte humaine saturée, quand la page ne montre pas de file pour la dire dans son en-tête (la page d'un Projet sans À valider),
+ * vient en tête, en groupe à part : un Signal de l'utilisateur, pas d'un Projet. `queue` : ce que la page fait de la File de décisions (`queueShown`).
+ */
+function SignalGroups({ response, queue }: { response: SignalsResponse; queue: QueueShown }) {
   const named = useProjectNamer();
   const { language, t } = useLanguage();
   const projects = response.projects.map(named);
-  const awaiting = response.humanGates.length > 0;
+  const saturated = queue === 'hidden' && response.decisionQueue?.global.state === 'over' ? response.decisionQueue.global : null;
+  // Sous des Barrières ou des demandes, « Rien à regarder » contredirait la page : il n'y a alors qu'aucun Signal.
+  const awaiting = response.humanGates.length > 0 || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
   const help: Partial<Record<ApiSignal['kind'], string>> = {
-    // PROVISOIRE (bdesk-3e9.6) : la Validation qui attend forme un groupe, comme les autres Signaux, tant que la File de décisions n'existe pas. Celle-ci le
-    // remplacera par une marque sur la ligne du ticket (cadrage bdesk-3e9) : il faudra alors remettre `waitingValidation` dans `NOT_GROUPED`.
-    waitingValidation: t.metrics.metricHelp.waitingValidation,
     stalledFlow: t.metrics.metricHelp.stalledFlow,
     risingStock: t.metrics.metricHelp.risingStock,
     sendBackLoop: t.metrics.metricHelp.sendBackLoop,
@@ -101,21 +117,53 @@ function SignalGroups({ response }: { response: SignalsResponse }) {
     .map(({ kind, label }) => ({ kind, label, signals: response.signals.filter((signal) => signal.kind === kind) }))
     .filter((group) => group.signals.length > 0);
 
+  const unavailable = response.projects.length === 0 && response.unreadable.length > 0;
+
   return (
-    <>
-      <HumanGates gates={response.humanGates} projects={projects} />
-      <div className="flex flex-col gap-6">
-        {response.unreadable.length > 0 ? <UnreadableProjects projects={response.unreadable.map(named)} /> : null}
-        {groups.length === 0 ? (
-          // Sous « Vous attendent », « Rien à regarder » contredirait la section : il n'y a alors qu'aucun Signal.
-          <Notice icon={CircleCheck} title={awaiting ? t.shell.signalsPage.noSignalsTitle : t.shell.signalsPage.nothingTitle}>
-            <p>{t.shell.signalsPage.nothing}</p>
-          </Notice>
-        ) : (
-          groups.map((group) => <SignalGroup key={group.kind} label={group.label} help={help[group.kind]} signals={group.signals} projects={projects} />)
-        )}
+    <div className="flex flex-col gap-6">
+      {response.unreadable.length > 0 ? <UnreadableProjects projects={response.unreadable.map(named)} /> : null}
+      {saturated ? <SaturatedGate load={saturated} /> : null}
+      {unavailable ? (
+        // Aucun Projet lu : ni « Rien à regarder », ni zéro. L'avis des Projets illisibles, juste au-dessus, dit pourquoi ; l'en-tête de la file, de quoi actualiser.
+        <Notice icon={CircleAlert} title={t.shell.signalsPage.unavailableTitle}>
+          <p>{t.shell.signalsPage.unavailable}</p>
+        </Notice>
+      ) : groups.length === 0 && !saturated ? (
+        <Notice icon={CircleCheck} title={awaiting ? t.shell.signalsPage.noSignalsTitle : t.shell.signalsPage.nothingTitle}>
+          <p>{t.shell.signalsPage.nothing}</p>
+        </Notice>
+      ) : (
+        groups.map((group) => <SignalGroup key={group.kind} label={group.label} help={help[group.kind]} signals={group.signals} projects={projects} />)
+      )}
+    </div>
+  );
+}
+
+/** La Porte humaine saturée, en groupe de Signaux : tous Projets confondus, avec la capacité, et « au moins » quand un Projet n'a pas pu être lu ; elle mène à l'accueil, où se lit la file. */
+function SaturatedGate({ load }: { load: DecisionLoad }) {
+  const headingId = useId();
+  const { t } = useLanguage();
+  const format = useFormat();
+  const label = t.shell.signals.saturatedGate;
+  return (
+    <section aria-labelledby={headingId} data-signal-group="" className="flex flex-col gap-2">
+      <div className="flex min-w-0 items-center gap-0.5">
+        <h2 id={headingId} className="text-ui font-semibold text-ink">
+          {label}
+        </h2>
+        <MetricHelp title={label} help={t.metrics.metricHelp.saturatedGate} />
       </div>
-    </>
+      <p className="flex min-w-0 items-start gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-ink-2">
+        <TriangleAlert size={14} aria-hidden="true" className="mt-1 shrink-0 text-danger" />
+        <span className="wrap-anywhere">
+          <Link to={paths.home()} className="font-medium text-ink hover:underline">
+            {t.shell.decisionQueue.allProjects}
+          </Link>
+          {t.shell.signalsPage.separator}
+          {t.shell.signals.saturatedGateSentence(format.formatCount(load.observed), format.formatCount(load.capacity), load.unreadable > 0)}
+        </span>
+      </p>
+    </section>
   );
 }
 

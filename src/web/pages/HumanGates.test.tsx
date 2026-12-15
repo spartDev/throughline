@@ -8,7 +8,7 @@ import { renderApp, stubApi } from '../test/render';
 import { withTimeZone } from '../test/timeZone';
 
 /**
- * « Vous attendent » (ADR 0010) : les Barrières humaines ouvertes, sur l'accueil (tous les Projets) et sur la page « À regarder » d'un Projet (les siennes). Chacune
+ * « Questions bloquantes » (ADR 0010) : les Barrières humaines ouvertes, sur l'accueil (tous les Projets) et sur la page « À regarder » d'un Projet (les siennes). Chacune
  * dit sa raison, son Projet, les tickets qu'elle retient et son âge, de la plus ancienne à la plus récente. Ni une Barrière levée, ni une qui attend autre chose
  * que l'utilisateur n'y sont ; sans Barrière humaine ouverte, la section n'est pas là. Le faux serveur les tire des tickets de chaque Projet par la règle du
  * serveur (`humanGatesOf`), dans la réponse des Signaux.
@@ -50,22 +50,24 @@ const EPIC_HELD: Issue[] = [
 const stubGates = (issues: Record<string, Issue[]> = { bdesk: BDESK, mpm: MPM }) => stubApi({ projects: projectsResponse, issues, signals: {} });
 const rows = (section: HTMLElement) => within(section).getAllByRole('listitem');
 
-describe('« Vous attendent » sur l’accueil : les Barrières humaines ouvertes de tous les Projets', () => {
+describe('« Questions bloquantes » sur l’accueil : les Barrières humaines ouvertes de tous les Projets', () => {
   it('les liste de la plus ancienne à la plus récente, tous Projets confondus, sans celles qui sont levées ou attendent autre chose', async () => {
     stubGates();
     renderApp('/');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
 
     expect(rows(section).map((row) => row.getAttribute('data-human-gate'))).toEqual(['bdesk-g4', 'mpm-g1', 'bdesk-g1']);
     expect(visible(section)).not.toContain('Déjà levée');
+    // bdesk-3e9.6 : « Vous attendent » est devenu « Questions bloquantes », avec son compte en Barrières.
+    expect(visible(section)).toContain('Questions bloquantes3 Barrières');
   });
 
   it('dit de chacune sa raison, son Projet, les tickets qu’elle retient et son âge, et mène à elle comme à eux', async () => {
     stubGates();
     renderApp('/');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
     const [oldest, middle, newest] = rows(section);
     if (!oldest || !middle || !newest) throw new Error('trois Barrières attendues');
 
@@ -89,7 +91,7 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     stubGates();
     renderApp('/');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
 
     expect(visible(section)).not.toMatch(/\bgate\b/i);
   });
@@ -99,14 +101,14 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     renderApp('/');
 
     expect(await screen.findByText(/Rien à regarder/)).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Vous attendent' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Questions bloquantes' })).toBeNull();
   });
 
   it('sans Signal, ne dit pas « Rien à regarder » sous les Barrières qui attendent : il n’y a alors aucun Signal', async () => {
     stubGates();
     renderApp('/');
 
-    await screen.findByRole('region', { name: 'Vous attendent' });
+    await screen.findByRole('region', { name: 'Questions bloquantes' });
     expect(await screen.findByText('Aucun Signal')).toBeTruthy();
     expect(screen.queryByText('Rien à regarder')).toBeNull();
   });
@@ -124,7 +126,7 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     });
     renderApp('/');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
     const [held, alone] = rows(section);
     if (!held || !alone) throw new Error('deux Barrières attendues');
 
@@ -138,7 +140,7 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     stubGates({ bdesk: EPIC_HELD, mpm: [] });
     renderApp('/');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
     const [row] = rows(section);
     if (!row) throw new Error('une Barrière attendue');
 
@@ -153,7 +155,7 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
     stubGates({ bdesk: [human('bdesk-g1', 45, 'Ancienne'), human('bdesk-g2', 3, 'Récente')], mpm: [] });
     renderApp('/');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
     const [old, recent] = rows(section);
     if (!old || !recent) throw new Error('deux Barrières attendues');
 
@@ -162,12 +164,12 @@ describe('« Vous attendent » sur l’accueil : les Barrières humaines ouverte
   });
 });
 
-describe('« Vous attendent » sur la page « À regarder » d’un Projet', () => {
+describe('« Questions bloquantes » sur la page « À regarder » d’un Projet', () => {
   it('ne liste que les Barrières humaines ouvertes de ce Projet', async () => {
     stubGates();
     renderApp('/p/mpm/signals');
 
-    const section = await screen.findByRole('region', { name: 'Vous attendent' });
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
 
     expect(rows(section).map((row) => row.getAttribute('data-human-gate'))).toEqual(['mpm-g1']);
   });
@@ -176,14 +178,14 @@ describe('« Vous attendent » sur la page « À regarder » d’un Projet', () 
     stubGates();
     renderApp('/p/mpm/signals');
 
-    await screen.findByRole('region', { name: 'Vous attendent' });
+    await screen.findByRole('region', { name: 'Questions bloquantes' });
     expect(await screen.findByText('Aucun Signal')).toBeTruthy();
     expect(screen.queryByText('Rien à regarder')).toBeNull();
     expect(screen.getByText(/^Ce qui vous attend, puis ce qui mérite d’être regardé maintenant/)).toBeTruthy();
   });
 });
 
-describe('“Awaiting you”, in English', () => {
+describe('“Blocking questions”, in English', () => {
   beforeEach(() => {
     setBrowserLanguages(['en-US']);
   });
@@ -192,9 +194,10 @@ describe('“Awaiting you”, in English', () => {
     stubGates();
     renderApp('/', { languageSwitch: true });
 
-    const section = await screen.findByRole('region', { name: 'Awaiting you' });
+    const section = await screen.findByRole('region', { name: 'Blocking questions' });
     const [oldest, , newest] = rows(section);
     if (!oldest || !newest) throw new Error('trois Barrières attendues');
+    expect(visible(section)).toContain('3 barriers');
 
     expect(visible(newest)).toContain('holds Publier la page bdesk-1');
     expect(visible(newest)).toContain('placed 3 days ago');
@@ -209,7 +212,7 @@ describe('“Awaiting you”, in English', () => {
     stubGates({ bdesk: EPIC_HELD, mpm: [] });
     renderApp('/', { languageSwitch: true });
 
-    const section = await screen.findByRole('region', { name: 'Awaiting you' });
+    const section = await screen.findByRole('region', { name: 'Blocking questions' });
 
     expect(visible(section)).toContain('holds Epic Refonte de la page bdesk-e1');
     expect(within(section).getByRole('link', { name: 'Epic Refonte de la page' }).getAttribute('href')).toBe('/p/bdesk/epics?epic=bdesk-e1');
@@ -219,7 +222,7 @@ describe('“Awaiting you”, in English', () => {
     stubGates({ bdesk: [human('bdesk-g1', 45, 'Old')], mpm: [] });
     renderApp('/', { languageSwitch: true });
 
-    const section = await screen.findByRole('region', { name: 'Awaiting you' });
+    const section = await screen.findByRole('region', { name: 'Blocking questions' });
 
     expect(visible(section)).toMatch(/placed on [A-Z][a-z]{2} \d{1,2}/);
   });

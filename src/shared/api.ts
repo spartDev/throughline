@@ -368,14 +368,71 @@ export interface SignalsResponse {
    */
   signals: ApiSignal[];
   /**
-   * « Vous attendent » : les Barrières humaines ouvertes des Projets mesurés (`projects`), de la plus ancienne à la plus récente (`compareHumanGates`). Ce ne
+   * « Questions bloquantes » : les Barrières humaines ouvertes des Projets mesurés (`projects`), de la plus ancienne à la plus récente (`compareHumanGates`). Ce ne
    * sont pas des Signaux : elles viennent avec eux parce qu'elles se tirent des tickets que l'analyse de chaque Projet lit déjà à son HEAD (`humanGatesOf`), sans
    * autre lecture.
    */
   humanGates: HumanGate[];
+  /**
+   * La File de décisions (bdesk-3e9.6, ADR 0011), seulement quand la requête la demande (`include=decisionQueue`) : les pages « À regarder » et le Rapport de
+   * rétrospective la demandent, le kanban non, et sa requête garde le coût d'avant.
+   */
+  decisionQueue?: DecisionQueue;
 }
 
-/** Une Barrière humaine ouverte (ADR 0010), une Barrière qui attend l'utilisateur, telle que « Vous attendent » la montre. */
+/** L'Intention écrite d'un ticket : présente, absente, ou inconnue quand l'historique ne permet pas de la lire (jamais une absence). */
+export type WrittenIntentState = 'present' | 'absent' | 'unknown';
+
+/**
+ * Le compte tous Projets contre la Capacité de décision : sous elle (`under`), à elle (`at` : autant ne suffit pas), au-dessus (`over` : la Porte humaine
+ * saturée, certaine même en lecture partielle), ou inconnu (`unknown` : un Projet n'a pas pu être lu et le compte vu ne dépasse pas la capacité).
+ */
+export type DecisionLoadState = 'under' | 'at' | 'over' | 'unknown';
+
+/** Une demande de la File de décisions : un ticket À valider. Durées en ms, instants en ISO. */
+export interface DecisionQueueItem {
+  project: string;
+  ticket: SignalTicket;
+  /** Le début de son séjour courant continu À valider. */
+  since: string;
+  /** La Durée écoulée continue dans le statut à `generatedAt`, Blocages compris (l'Attente humaine des métriques, elle, les retranche) ; jamais négative. */
+  duration: number;
+  /** Validation qui attend : À valider depuis plus de 24 heures. */
+  waitingValidation: boolean;
+  writtenIntent: WrittenIntentState;
+  /** Tours de relecture de la tentative en cours : depuis la dernière Réouverture, ou la création. */
+  reviewRounds: number;
+  /** Retours de la tentative en cours, par origine. */
+  sendBacks: Record<MetricsSendBackOrigin, number>;
+  /** Un passage En intégration observé dans la tentative en cours : il ne prouve ni un test réussi ni une CI verte. */
+  integrationObserved: boolean;
+  /** En Blocage au Dernier commit : il attend aussi une dépendance. */
+  blocked: boolean;
+  /** Ses autres Signaux (Dérive, Blocage long, Boucle de Retours…), dans l'ordre de la page : une demande, une ligne. */
+  signals: Array<Exclude<ApiSignal['kind'], 'waitingValidation' | 'unusualWip' | 'stalledFlow' | 'risingStock'>>;
+}
+
+/** Le compte de tous les Projets suivis contre la Capacité de décision : le même sur l'accueil et sur la page de chaque Projet. */
+export interface DecisionLoad {
+  /** Les tickets À valider vus, tous Projets suivis : un minimum quand `unreadable` n'est pas nul. */
+  observed: number;
+  /** La Capacité de décision (`decisionCapacity` de la configuration, 5 par défaut). */
+  capacity: number;
+  state: DecisionLoadState;
+  /** Les Projets suivis dont le compte manque : illisibles, ou dont la lecture a échoué. */
+  unreadable: number;
+}
+
+/** La File de décisions des Projets de la requête, et le compte de tous les Projets suivis. */
+export interface DecisionQueue {
+  /** Les demandes des seuls Projets de la requête, de la plus ancienne à la plus récente : jamais le titre d'un ticket d'un autre Projet. */
+  items: DecisionQueueItem[];
+  /** Les Projets de la requête qui ont À valider, déclaré ou porté par un ticket : ceux qui ont une file, même vide. */
+  eligible: string[];
+  global: DecisionLoad;
+}
+
+/** Une Barrière humaine ouverte (ADR 0010), une Barrière qui attend l'utilisateur, telle que « Questions bloquantes » la montre. */
 export interface HumanGate {
   /** L'identifiant de son Projet. */
   project: string;

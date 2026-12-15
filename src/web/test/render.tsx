@@ -8,6 +8,7 @@ import { epicOf } from '../../domain/epics';
 import { compareHumanGates, humanGatesOf } from '../../domain/humanGates';
 import type {
   ApiSignal,
+  DecisionQueue,
   DeclaredStatuses,
   Issue,
   IssueChronology,
@@ -55,6 +56,11 @@ interface ApiFixture {
    * vides, des Projets lisibles, de 24 heures avant l'heure du test (ou de `since`) à cette heure.
    */
   sinceLastVisit?: (since: string | null) => Reply<SinceLastVisitResponse>;
+  /**
+   * La File de décisions, que rend `/api/signals?include=decisionQueue`, selon les Projets demandés (vide pour l'accueil) ; à défaut, aucun Projet n'a À valider : pas de
+   * demande, aucun Projet de file, et le compte de tous les Projets à zéro, sous la capacité de 5 quand tous ont été lus, inconnu sinon.
+   */
+  decisionQueue?: (asked: string[]) => DecisionQueue;
 }
 
 const isFailure = (value: unknown): value is HttpFailure =>
@@ -87,7 +93,7 @@ function epicNamedBy(listed: Issue, list: Issue[]): IssueEpic | null {
 }
 
 /** Remplace fetch par un faux serveur d'API ; renvoie le mock pour inspecter les appels. */
-export function stubApi({ projects, issues = {}, details = {}, chronologies = {}, signals = {}, declared = {}, sinceLastVisit }: ApiFixture) {
+export function stubApi({ projects, issues = {}, details = {}, chronologies = {}, signals = {}, declared = {}, sinceLastVisit, decisionQueue }: ApiFixture) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input), 'http://localhost');
     if (pathname === '/api/projects') return respond(projects);
@@ -148,7 +154,7 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
   /**
    * `/api/signals` : les Signaux des Projets demandés, ou de tous, comme le serveur. Un Projet dont les Signaux sont une réponse d'erreur (`httpFailure`) y est
    * listé illisible, avec le message de cette réponse ; une `Error` fait échouer toute la requête (500), comme un serveur en panne. Les Barrières humaines
-   * ouvertes (« Vous attendent ») se tirent des tickets de chaque Projet mesuré (`issues`), par la règle du serveur (`humanGatesOf`).
+   * ouvertes (« Questions bloquantes ») se tirent des tickets de chaque Projet mesuré (`issues`), par la règle du serveur (`humanGatesOf`).
    */
   function signalsReply(params: URLSearchParams): Response {
     if (projects instanceof Error || isFailure(projects)) return respond(projects);
@@ -168,7 +174,13 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
         // La raison du Projet, et sa cause codée quand il en a une (bdesk-ewr.8), comme le serveur.
         return reasonDetail === undefined ? { id, name, reason: reason ?? 'Projet illisible.' } : { id, name, reason: reason ?? 'Projet illisible.', reasonDetail };
       });
+    const missing = projects.projects.filter((project) => project.status !== 'ok' || isFailure(signals[project.id])).length;
+    const queue: DecisionQueue | undefined =
+      params.get('include') !== 'decisionQueue'
+        ? undefined
+        : (decisionQueue?.(asked) ?? { items: [], eligible: [], global: { observed: 0, capacity: 5, state: missing === 0 ? 'under' : 'unknown', unreadable: missing } });
     return json({
+      ...(queue === undefined ? {} : { decisionQueue: queue }),
       generatedAt: new Date().toISOString(),
       timeZone: params.get('timeZone') ?? 'UTC',
       timeZoneHonoured: params.has('timeZone'),

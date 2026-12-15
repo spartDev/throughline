@@ -115,6 +115,35 @@ describe('rapport de rétrospective', () => {
   });
 });
 
+describe('rapport de rétrospective : la Porte humaine saturée (bdesk-3e9.6)', () => {
+  const queue = (global: NonNullable<SignalsResponse['decisionQueue']>['global']): SignalsResponse['decisionQueue'] => ({ items: [], eligible: ['bdesk'], global });
+
+  it('la cite une fois, en tête des Signaux et dans leur compte, tous Projets confondus, à l’instant du rapport', () => {
+    const text = build(undefined, signalsResponse({ decisionQueue: queue({ observed: 6, capacity: 5, state: 'over', unreadable: 0 }) }));
+    expect(text).toContain('## Signaux en cours (4 Signaux, au 2 nov. à 20:00)\n\n### Porte humaine saturée\n\n- Tous Projets : 6 tickets À valider pour une Capacité de décision de 5\n\n### Dérive');
+    expect(text.split('Porte humaine saturée')).toHaveLength(2);
+  });
+
+  it('dit « au moins » en lecture partielle, et se cite même sans autre Signal', () => {
+    const text = build(undefined, signalsResponse({ signals: [], decisionQueue: queue({ observed: 7, capacity: 5, state: 'over', unreadable: 1 }) }));
+    expect(text).toContain('## Signaux en cours (1 Signal, au 2 nov. à 20:00)\n\n### Porte humaine saturée\n\n- Tous Projets : au moins 7 tickets À valider');
+  });
+
+  it('ne dit rien d’une porte à capacité, ni d’un état inconnu', () => {
+    for (const state of ['at', 'unknown'] as const) {
+      const text = build(undefined, signalsResponse({ decisionQueue: queue({ observed: 5, capacity: 5, state, unreadable: state === 'unknown' ? 1 : 0 }) }));
+      expect(text).toContain('## Signaux en cours (3 Signaux');
+      expect(text).not.toContain('Porte humaine saturée');
+    }
+  });
+
+  it('en anglais, sans le mot de l’outil', () => {
+    const response = signalsResponse({ decisionQueue: queue({ observed: 6, capacity: 5, state: 'over', unreadable: 0 }) });
+    const text = plain(buildRetrospective({ scopeName: 'Overview', metrics: metricsFixture(), signals: { status: 'ok', response }, language: 'en' }));
+    expect(text).toContain('### Decision capacity exceeded\n\n- All projects: 6 tickets awaiting validation, above a decision capacity of 5');
+  });
+});
+
 describe('rapport de rétrospective : les Signaux de relais', () => {
   const relayed = signalsResponse({
     projects: [{ id: 'bdesk', name: 'beads-desktop' }],

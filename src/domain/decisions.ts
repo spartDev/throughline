@@ -80,9 +80,10 @@ export function decisionsOf(steps: readonly Step[], ticket: Pick<TrackedTicket, 
 
 /**
  * Les statuts d'une Livraison depuis sa dernière Réouverture, ou depuis sa création (le statut de création compris) : l'intervalle où se lisent la Livraison
- * passée par la chaîne et les preuves d'une Livraison prouvée. Le premier, celui où la Réouverture a remis le ticket, n'est jamais une Décision.
+ * passée par la chaîne et les preuves d'une Livraison prouvée. Le premier, celui où la Réouverture a remis le ticket, n'est jamais une Décision. C'est aussi
+ * la tentative en cours d'un ticket non fermé, dont la File de décisions montre les preuves (`decisionQueueOf`).
  */
-function sinceLastReopening<S extends Pick<Step, 'status'>>(steps: readonly S[]): readonly S[] {
+export function sinceLastReopening<S extends Pick<Step, 'status'>>(steps: readonly S[]): readonly S[] {
   const lastReopening = steps.findLastIndex((_, index) => steps[index - 1]?.status === 'closed');
   return steps.slice(Math.max(lastReopening, 0));
 }

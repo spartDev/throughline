@@ -1214,7 +1214,7 @@ describe('service de métriques : les statuts que déclare le Projet (bdesk-pz0.
   });
 });
 
-describe('service de métriques : « Vous attendent » dans la réponse des Signaux (ADR 0010)', () => {
+describe('service de métriques : « Questions bloquantes » dans la réponse des Signaux (ADR 0010)', () => {
   const opened = (id: string): Issue => ({ ...issueOf(id), status: 'open' });
   const human = (id: string, createdAt: string, reason?: string): Issue => ({
     ...opened(id),

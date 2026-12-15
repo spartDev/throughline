@@ -7,6 +7,9 @@ import type { IgnoredFolder, Project as ApiProject } from '../../shared/api';
  */
 export type {
   ApiSignal,
+  DecisionLoad,
+  DecisionQueue,
+  DecisionQueueItem,
   DeclaredStatuses,
   GateAwait,
   HumanGate,

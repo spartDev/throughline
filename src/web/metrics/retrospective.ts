@@ -253,8 +253,19 @@ function signals(input: RetrospectiveSignals, timeZone: string, projectName: (id
   if (input.status === 'error') return [`## ${texts.signalsHeading}`, '', `_${texts.signalsUnreadable}_`];
   const { response } = input;
   const at = CATALOGS[language].metrics.comparison.at(FORMATS[language].formatDay(dayInZone(response.generatedAt, timeZone)), formatTime(response.generatedAt, timeZone));
-  const lines = [`## ${texts.signalsHeadingAt(counted(language, response.signals.length, texts.signals), at)}`, ''];
-  if (response.signals.length === 0) return [...lines, texts.noSignals];
+  // La Porte humaine saturée (bdesk-3e9.6) : un Signal de l'utilisateur, tous Projets confondus, quelle que soit la portée du rapport. Au plus une fois, en tête, et
+  // dans le compte ; « au moins » quand un Projet n'a pas pu être lu, le dépassement restant certain. Un état inconnu n'en dit rien : ni Signal, ni absence.
+  const load = response.decisionQueue?.global;
+  const saturated = load?.state === 'over' ? load : null;
+  const count = response.signals.length + (saturated ? 1 : 0);
+  const lines = [`## ${texts.signalsHeadingAt(counted(language, count, texts.signals), at)}`, ''];
+  if (count === 0) return [...lines, texts.noSignals];
+  if (saturated) {
+    const shell = CATALOGS[language].shell;
+    const { formatCount } = FORMATS[language];
+    const sentence = shell.signals.saturatedGateSentence(formatCount(saturated.observed), formatCount(saturated.capacity), saturated.unreadable > 0);
+    lines.push(`### ${shell.signals.saturatedGate}`, '', `- ${texts.item(shell.decisionQueue.allProjects, sentence)}`, '');
+  }
   for (const { kind, label } of signalKinds(language)) {
     const group = response.signals.filter((signal) => signal.kind === kind);
     if (group.length === 0) continue;

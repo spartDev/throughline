@@ -49,6 +49,6 @@ const createdMs = ({ createdAt }: HumanGate): number => {
   return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
 };
 
-/** L'ordre de « Vous attendent » : de la plus ancienne à la plus récente, tous Projets confondus ; à égalité, par Projet puis par identifiant ; une date illisible en dernier. */
+/** L'ordre de « Questions bloquantes » : de la plus ancienne à la plus récente, tous Projets confondus ; à égalité, par Projet puis par identifiant ; une date illisible en dernier. */
 export const compareHumanGates = (a: HumanGate, b: HumanGate): number =>
   createdMs(a) - createdMs(b) || a.project.localeCompare(b.project) || a.id.localeCompare(b.id, 'fr', { numeric: true });

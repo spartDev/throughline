@@ -63,7 +63,10 @@ describe('le rapport de rétrospective', () => {
     expect(text).toContain('## Retravail (2 tickets)');
     expect(text).toContain('### Dérive\n\n- `bdesk-d1` Refonte du kanban : 9 j de Cycle Time en cours');
     // Les Signaux du Projet seul, pas ceux de la Vue globale.
-    expect(fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith('/api/signals'))).toEqual(['/api/signals?project=bdesk&timeZone=Europe%2FParis']);
+    // Avec la File de décisions (bdesk-3e9.6), pour la Porte humaine saturée, que le rapport cite parmi les Signaux.
+    expect(fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => url.startsWith('/api/signals'))).toEqual([
+      '/api/signals?project=bdesk&timeZone=Europe%2FParis&include=decisionQueue',
+    ]);
     expect(screen.getByText('Rapport de rétrospective copié dans le presse-papiers.')).toBeTruthy();
   });
 

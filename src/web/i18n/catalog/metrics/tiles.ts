@@ -42,6 +42,8 @@ const fr = {
       'Le Stock d’un Projet, ses tickets non fermés hors Epics et Barrières, a monté chacune des 3 dernières semaines pleines (du lundi au dimanche) : d’au moins 25 % et d’au moins 3 tickets en tout, sans qu’une semaine porte plus de la moitié de la hausse. Le Signal dit que le Stock monte, pas pourquoi. Ce n’est pas une rafale d’un jour, comme la planification d’une Epic : il faut 3 semaines de suite.',
     sendBackLoop:
       'Un ticket non fermé revenu au moins 3 fois au développement après une relecture, une intégration ou une validation (des Retours). Le défaut revient, ou le besoin est flou : mieux vaut regarder le ticket que relancer un tour de plus.',
+    saturatedGate:
+      'Plus de tickets À valider, tous Projets confondus, que votre Capacité de décision (5 par défaut, la clé decisionCapacity de config.json) : autant ne suffit pas. C’est un Signal de vous, pas d’un Projet : la porte, c’est vous. Il reste certain quand un Projet n’a pas pu être lu, puisque le compte vu dépasse déjà. Les Barrières humaines n’y comptent pas.',
     /** Les mesures de la Chaîne d'agents (bdesk-pz0.8, `AgentChain.tsx`). */
     firstPassAcceptance:
       'Part des Livraisons relues de la période (au moins un passage En relecture) qui ne sont jamais reparties au développement : aucun Retour depuis la relecture, l’intégration ou la validation. Elle dit si la chaîne d’agents livre juste du premier coup. Non significative sous 10 Livraisons relues ; la tendance la compare à la période précédente.',
@@ -309,6 +311,8 @@ const en: typeof fr = {
       'A project’s Inventory, its tickets not closed apart from Epics and Barriers, rose in each of the last 3 full weeks (Monday to Sunday): by at least 25% and by at least 3 tickets in all, with no week carrying more than half of the rise. The Signal says the Inventory is rising, not why. It is not a one-day burst, like planning an Epic: it takes 3 weeks in a row.',
     sendBackLoop:
       'A ticket not yet closed that went back to development at least 3 times after a review, an integration or a validation (Send-backs). The defect keeps coming back, or the need is unclear: better look at the ticket than run one more round.',
+    saturatedGate:
+      'More tickets Awaiting validation, across all projects, than your Decision capacity (5 by default, the decisionCapacity key of config.json): as many is not enough. It is a Signal about you, not about a project: you are the bottleneck. It stays certain when a project could not be read, since the count seen already exceeds it. Human Barriers do not count.',
     firstPassAcceptance:
       'Share of the period’s Reviewed deliveries (at least one pass In review) that never went back to development: no Send-back from review, integration or validation. It tells whether the agent chain gets it right the first time. Not significant under 10 Reviewed deliveries; the trend compares it with the previous period.',
     reviewCoverage:
