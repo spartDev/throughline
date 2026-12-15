@@ -254,15 +254,23 @@ function signals(input: RetrospectiveSignals, timeZone: string, projectName: (id
   const { response } = input;
   const at = CATALOGS[language].metrics.comparison.at(FORMATS[language].formatDay(dayInZone(response.generatedAt, timeZone)), formatTime(response.generatedAt, timeZone));
   // La Porte humaine saturée (bdesk-3e9.6) : un Signal de l'utilisateur, tous Projets confondus, quelle que soit la portée du rapport. Au plus une fois, en tête, et
-  // dans le compte ; « au moins » quand un Projet n'a pas pu être lu, le dépassement restant certain. Un état inconnu n'en dit rien : ni Signal, ni absence.
+  // dans le compte ; « au moins » quand un Projet n'a pas pu être lu, le dépassement restant certain. Un état inconnu n'est ni un Signal ni une absence : le compte
+  // ne dit que les Signaux établis (« au moins »), aucun verdict d'absence ne s'écrit, et une ligne dit l'état inconnu, le compte vu et les Projets qui manquent.
   const load = response.decisionQueue?.global;
   const saturated = load?.state === 'over' ? load : null;
+  const unknown = load?.state === 'unknown' ? load : null;
   const count = response.signals.length + (saturated ? 1 : 0);
-  const lines = [`## ${texts.signalsHeadingAt(counted(language, count, texts.signals), at)}`, ''];
+  const { formatCount } = FORMATS[language];
+  const heading = unknown ? texts.signalsEstablished(formatCount(count), count) : counted(language, count, texts.signals);
+  const lines = [`## ${texts.signalsHeadingAt(heading, at)}`, ''];
+  if (unknown) {
+    lines.push(`_${texts.gateUnknown(unknown.observed === 0 ? null : formatCount(unknown.observed), formatCount(unknown.capacity), formatCount(unknown.unreadable), unknown.unreadable)}_`);
+    if (count === 0) return lines;
+    lines.push('');
+  }
   if (count === 0) return [...lines, texts.noSignals];
   if (saturated) {
     const shell = CATALOGS[language].shell;
-    const { formatCount } = FORMATS[language];
     const sentence = shell.signals.saturatedGateSentence(formatCount(saturated.observed), formatCount(saturated.capacity), saturated.unreadable > 0);
     lines.push(`### ${shell.signals.saturatedGate}`, '', `- ${texts.item(shell.decisionQueue.allProjects, sentence)}`, '');
   }

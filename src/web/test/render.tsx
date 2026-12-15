@@ -58,7 +58,8 @@ interface ApiFixture {
   sinceLastVisit?: (since: string | null) => Reply<SinceLastVisitResponse>;
   /**
    * La File de décisions, que rend `/api/signals?include=decisionQueue`, selon les Projets demandés (vide pour l'accueil) ; à défaut, aucun Projet n'a À valider : pas de
-   * demande, aucun Projet de file, et le compte de tous les Projets à zéro, sous la capacité de 5 quand tous ont été lus, inconnu sinon.
+   * demande, aucun Projet de file, et le compte de tous les Projets à zéro, sous la capacité de 5 quand tous ont été lus, inconnu sinon (les Projets illisibles et
+   * ceux dont la lecture échoue ne sont pas comptés, les autres le sont).
    */
   decisionQueue?: (asked: string[]) => DecisionQueue;
 }
@@ -178,7 +179,12 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
     const queue: DecisionQueue | undefined =
       params.get('include') !== 'decisionQueue'
         ? undefined
-        : (decisionQueue?.(asked) ?? { items: [], eligible: [], global: { observed: 0, capacity: 5, state: missing === 0 ? 'under' : 'unknown', unreadable: missing } });
+        : (decisionQueue?.(asked) ?? {
+            items: [],
+            undetailed: 0,
+            eligible: [],
+            global: { observed: 0, capacity: 5, state: missing === 0 ? 'under' : 'unknown', counted: projects.projects.length - missing, unreadable: missing },
+          });
     return json({
       ...(queue === undefined ? {} : { decisionQueue: queue }),
       generatedAt: new Date().toISOString(),
@@ -212,15 +218,17 @@ export function failRequests(fetchMock: ReturnType<typeof stubApi>, match: (url:
 
 /**
  * Monte l'application entière (routes, thème, données) sur une URL, ou sur une entrée d'historique (`{ pathname, state }`) : comme un rechargement, qui retrouve l'état que
- * le navigateur garde avec l'entrée (la navigation est alors un `POP`). `strict` : dans `StrictMode`, où le développement la monte (rendus et effets joués deux fois).
+ * le navigateur garde avec l'entrée (la navigation est alors un `POP`). Une liste d'entrées est un historique, monté sur la dernière, comme le rechargement d'un onglet qui
+ * en a déjà (la première garde sa clé, `default`, d'un montage à l'autre). `strict` : dans `StrictMode`, où le développement la monte (rendus et effets joués deux fois).
  * `languageSwitch` : le sélecteur de langue activé ou non, quel que soit `LANGUAGE_SWITCH_ENABLED` (par défaut, sa valeur).
  */
 export function renderApp(
-  initialPath: InitialEntry = '/',
+  initialPath: InitialEntry | InitialEntry[] = '/',
   { strict = false, languageSwitch }: { strict?: boolean; languageSwitch?: boolean } = {},
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter(routes, { initialEntries: [initialPath] });
+  const initialEntries = Array.isArray(initialPath) ? initialPath : [initialPath];
+  const router = createMemoryRouter(routes, { initialEntries, initialIndex: initialEntries.length - 1 });
   const user = userEvent.setup();
   const app = (
     <QueryClientProvider client={queryClient}>

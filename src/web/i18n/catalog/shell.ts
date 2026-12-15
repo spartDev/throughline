@@ -259,19 +259,26 @@ const fr = {
   signalsPage: {
     /** Courte : la File de décisions doit tenir dans le premier écran, sous elle (bdesk-3e9.6). */
     globalDescription: 'Ce qui attend votre décision, puis ce qui s’est passé depuis votre dernière visite et ce qui mérite d’être regardé, dans tous les Projets.',
-    /** `project` : le Projet comme une phrase le nomme (`projectInSentence`). */
-    projectDescription: (project: string) =>
-      `Ce qui vous attend, puis ce qui mérite d’être regardé maintenant, dans ${project} : Dérives, Blocages longs, Prêts qui stagnent, WIP inhabituel, Flux à l’arrêt, Stock en hausse, Validations qui attendent, Boucles de Retours.`,
+    /** `project` : le Projet comme une phrase le nomme (`projectInSentence`). Courte, comme `globalDescription` : la première demande de la file doit tenir dans le premier écran. */
+    projectDescription: (project: string) => `Ce qui attend votre décision, puis ce qui mérite d’être regardé maintenant, dans ${project}.`,
     loadFailed: 'Impossible de lire les Signaux',
     loading: 'Chargement des Signaux',
+    /** Seulement quand tout a été lu et que rien n'attend : jamais quand un Projet de la page n'a pas pu être lu, ni quand le compte de la file est incomplet. */
     nothingTitle: 'Rien à regarder',
-    /** À la place de `nothingTitle` quand « Questions bloquantes » liste des Barrières : il y a quelque chose à regarder, mais aucun Signal. */
-    noSignalsTitle: 'Aucun Signal',
+    /**
+     * À la place de `nothingTitle` quand rien de plus n'est à dire. `other` : la file montrée porte déjà un Signal (une Validation qui attend, la Porte humaine
+     * saturée) ; `scope` : `all` quand tout a été lu (des Barrières ou des demandes attendent), `read` sur l'accueil et `project` sur la page d'un Projet quand
+     * un compte manque : le titre ne dit que ce qui a été lu.
+     */
+    noSignalsTitle: (other: boolean, scope: 'all' | 'read' | 'project') =>
+      `${other ? 'Aucun autre Signal' : 'Aucun Signal'}${scope === 'read' ? ' dans les Projets lus' : scope === 'project' ? ' dans ce Projet' : ''}`,
     /** La Validation qui attend se lit sur les lignes de la File de décisions, et la Porte humaine saturée sur son en-tête : la phrase ne dit rien d'elles. */
     nothing: 'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse ni aucune Boucle de Retours en ce moment.',
     /** Quand aucun Projet n'a pu être lu : ni « Rien à regarder », ni zéro. */
     unavailableTitle: 'Signaux indisponibles',
-    unavailable: 'Aucun Projet n’a pu être lu : rien ne dit ce qui mérite d’être regardé.',
+    unavailable: 'Aucun Projet n’a pu être lu en entier : rien ne dit ce qui mérite d’être regardé.',
+    /** Le même, sur la page d'un Projet qui n'a pas pu être lu : les autres ont pu l'être (le compte de la file le montre). */
+    unavailableHere: 'Ce Projet n’a pas pu être lu en entier : rien ne dit ce qui y mérite d’être regardé.',
     /** Entre le Projet d'un WIP inhabituel et ce qu'il dit : « bdesk : 7 tickets en cours… ». */
     separator: ' : ',
   },
@@ -313,6 +320,15 @@ const fr = {
     load: (observed: string, n: number, capacity: string) => `${observed} ${n >= 2 ? 'validations' : 'validation'} pour une capacité de ${capacity}`,
     /** Le même en lecture partielle : le compte vu est un minimum. */
     loadAtLeast: (observed: string, n: number, capacity: string) => `Au moins ${observed} ${n >= 2 ? 'validations' : 'validation'} pour une capacité de ${capacity}`,
+    /** En lecture partielle, rien vu : ce qui a été lu, jamais « au moins 0 ». */
+    noneRead: (capacity: string) => `Aucune validation dans les Projets lus, pour une capacité de ${capacity}`,
+    /** Des demandes comptées par le résumé de leur Projet, sans ligne : il n'a pas pu être lu en entier. */
+    undetailed: (count: string, n: number) =>
+      n >= 2
+        ? `${count} demandes comptées ne sont pas détaillées : leur Projet n’a pas pu être lu en entier.`
+        : 'Une demande comptée n’est pas détaillée : son Projet n’a pas pu être lu en entier.',
+    /** La page d'un Projet qui n'a pas pu être lu, à la place de son compte. */
+    unreadHere: 'Ce Projet n’a pas pu être lu en entier.',
     /** Ce que le compte dit de la porte, en toutes lettres (jamais par la seule couleur). */
     states: { under: 'Sous la capacité', at: 'À capacité', over: 'Porte humaine saturée', unknown: 'État inconnu' },
     /** Les Projets dont le compte manque. */
@@ -322,9 +338,8 @@ const fr = {
     /** L'instant du calcul (`formatInstant`). */
     computedAt: (instant: string) => `Calculée le ${instant}`,
     refresh: 'Actualiser',
-    /** Une relecture a échoué : ce qui est affiché est le calcul d'avant. `freshness` : le nom de la région qui l'annonce. */
+    /** Une relecture a échoué : ce qui est affiché est le calcul d'avant (le bandeau de l'échec l'annonce, cette ligne le montre près de l'instant du calcul). */
     stale: 'Données du dernier calcul : l’actualisation a échoué.',
-    freshness: 'Fraîcheur de la file',
     empty: 'Aucune validation en attente',
     unavailable: 'File de décisions indisponible : aucun Projet n’a pu être lu.',
     /** Le nom de la liste des demandes, pour les lecteurs d'écran. */
@@ -608,20 +623,21 @@ const en: typeof fr = {
   },
   signalsPage: {
     globalDescription: 'What awaits your decision, then what happened since your last visit and what deserves a look, across all projects.',
-    projectDescription: (project: string) =>
-      `What awaits you, then what deserves a look right now, in ${project}: drifts, long blockages, stale ready tickets, unusual WIP, stalled flow, rising inventory, waiting validations, send-back loops.`,
+    projectDescription: (project: string) => `What awaits your decision, then what deserves a look right now, in ${project}.`,
     loadFailed: 'Could not read signals',
     loading: 'Loading signals',
     nothingTitle: 'Nothing to watch',
-    noSignalsTitle: 'No signals',
+    noSignalsTitle: (other: boolean, scope: 'all' | 'read' | 'project') =>
+      `${other ? 'No other signals' : 'No signals'}${scope === 'read' ? ' in the projects read' : scope === 'project' ? ' in this project' : ''}`,
     nothing: 'No drift, long blockage, stale ready ticket, unusual WIP, stalled flow, rising inventory or send-back loop right now.',
     unavailableTitle: 'Signals unavailable',
-    unavailable: 'No project could be read: nothing tells what deserves a look.',
+    unavailable: 'No project could be read in full: nothing tells what deserves a look.',
+    unavailableHere: 'This project could not be read in full: nothing tells what deserves a look in it.',
     separator: ': ',
   },
   humanGates: {
     title: 'Blocking questions',
-    count: (count: string, n: number) => (n === 1 ? `${count} barrier` : `${count} barriers`),
+    count: (count: string, n: number) => (n === 1 ? `${count} Barrier` : `${count} Barriers`),
     description: 'Barriers that await the user, oldest first: the tickets they hold stay blocked until they are lifted.',
     noReason: 'No reason given',
     holds: 'holds',
@@ -637,13 +653,16 @@ const en: typeof fr = {
     allProjects: 'All projects',
     load: (observed: string, _n: number, capacity: string) => `${observed} awaiting validation, capacity ${capacity}`,
     loadAtLeast: (observed: string, _n: number, capacity: string) => `At least ${observed} awaiting validation, capacity ${capacity}`,
+    noneRead: (capacity: string) => `None awaiting validation in the projects read, capacity ${capacity}`,
+    undetailed: (count: string, n: number) =>
+      n === 1 ? 'One counted request is not listed: its project could not be read in full.' : `${count} counted requests are not listed: their project could not be read in full.`,
+    unreadHere: 'This project could not be read in full.',
     states: { under: 'Under capacity', at: 'At capacity', over: 'Decision capacity exceeded', unknown: 'State unknown' },
     unreadable: (count: string, n: number) => (n === 1 ? 'One project could not be read.' : `${count} projects could not be read.`),
     local: (count: string, n: number) => (n === 0 ? 'None awaiting validation in this project' : `${count} awaiting validation in this project`),
     computedAt: (instant: string) => `Computed ${instant}`,
     refresh: 'Refresh',
     stale: 'Showing the last available results: the refresh failed.',
-    freshness: 'Queue freshness',
     empty: 'No tickets awaiting validation',
     unavailable: 'Decision queue unavailable: no project could be read.',
     list: 'Requests, oldest first',

@@ -67,8 +67,8 @@ export const awaitingValidationCountOf = (issues: readonly Pick<Issue, 'type' | 
 const WRITTEN_INTENT: Record<'true' | 'false' | 'null', WrittenIntentState> = { true: 'present', false: 'absent', null: 'unknown' };
 
 /**
- * La File de décisions des Projets à `now` : leurs tickets À valider, du plus ancien au plus récent ; à égalité, par Projet puis par identifiant (deux Projets
- * peuvent avoir le même). `signals` : les Signaux de ces Projets au même instant (`signalsOf`), dont chaque ligne nomme ceux de son ticket.
+ * La File de décisions des Projets à `now` : leurs tickets À valider, du plus ancien au plus récent ; à égalité, par identifiant de Projet puis de ticket (deux
+ * Projets peuvent avoir le même), comparés unité par unité (`byCodeUnits`). `signals` : les Signaux de ces Projets au même instant (`signalsOf`), dont chaque ligne nomme ceux de son ticket.
  *
  * Le début d'une attente est toujours connu : un ticket mesuré a au moins son statut de création, et son statut courant est daté. Un statut daté après
  * `now` (un commit tombé pendant le calcul, une horloge qui a reculé) donne une attente nulle : la ligne vient en dernier, sans marque.
@@ -102,11 +102,14 @@ export function decisionQueueOf(projects: readonly MetricsInput[], signals: read
         };
       }),
     )
-    .sort(
-      (a, b) =>
-        a.since - b.since || a.project.localeCompare(b.project) || a.ticket.id.localeCompare(b.ticket.id, 'fr', { numeric: true }),
-    );
+    .sort((a, b) => a.since - b.since || byCodeUnits(a.project, b.project) || byCodeUnits(a.ticket.id, b.ticket.id));
 }
+
+/**
+ * Deux identifiants comparés unité par unité, comme `bySeverity` (`signals.ts`) : un ordre total, que ni la locale du serveur ni une comparaison « numérique »
+ * ne rendent ambigu (`'at-01'` et `'at-1'` y sont égaux) : deux lignes distinctes ont toujours le même ordre.
+ */
+const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Ce que dit le compte tous Projets contre la Capacité de décision. Plus de tickets À valider que la capacité, c'est la Porte humaine saturée (`over`), certaine

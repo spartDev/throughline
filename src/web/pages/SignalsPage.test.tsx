@@ -63,11 +63,21 @@ describe('l’accueil : la page « À regarder » de tous les Projets', () => {
     expect(text(document.body)).toContain('legacy-api');
   });
 
-  it('dit qu’il n’y a rien à regarder quand aucun Signal n’est levé', async () => {
+  it('dit qu’il n’y a rien à regarder quand tous les Projets ont été lus et qu’aucun Signal n’est levé', async () => {
+    stubApi({ projects: { projects: projectsResponse.projects.filter(({ status }) => status === 'ok'), ignored: [] }, issues: { bdesk: [], mpm: [] }, signals: {} });
+    renderApp('/');
+
+    expect(await screen.findByRole('status', { name: 'Rien à regarder' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Dérive' })).toBeNull();
+  });
+
+  // bdesk-3e9.6, relecture 1 : ce test vérifiait « Rien à regarder » alors que legacy-api est illisible, un faux message de réussite.
+  it('ne dit pas « Rien à regarder » quand un Projet n’a pas pu être lu : seulement qu’aucun Signal n’est levé dans les Projets lus', async () => {
     stubSignals({});
     renderApp('/');
 
-    expect(await screen.findByText(/Rien à regarder/)).toBeTruthy();
+    expect(await screen.findByRole('status', { name: 'Aucun Signal dans les Projets lus' })).toBeTruthy();
+    expect(screen.queryByText(/Rien à regarder/)).toBeNull();
     expect(screen.queryByRole('region', { name: 'Dérive' })).toBeNull();
   });
 
@@ -180,8 +190,9 @@ describe('« À regarder » : les Signaux de relais', () => {
             signals: [],
           },
         ],
+        undetailed: 0,
         eligible: ['bdesk'],
-        global: { observed: 1, capacity: 5, state: 'under', unreadable: 0 },
+        global: { observed: 1, capacity: 5, state: 'under', counted: 2, unreadable: 0 },
       }),
     });
     renderApp('/p/bdesk/signals');

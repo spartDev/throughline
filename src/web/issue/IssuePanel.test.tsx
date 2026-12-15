@@ -555,7 +555,10 @@ describe('le panneau d’un ticket : le fermer, quelle que soit la façon dont o
 
 describe('le panneau d’un ticket introuvable : son bouton de retour dit où il mène', () => {
   it.each([
-    ['la Vue globale', 'Retour à la Vue globale', '/'],
+    // bdesk-3e9.6, relecture 1 : l'accueil (« / ») est « À regarder » tous Projets confondus, pas la Vue globale, que ce cas nommait.
+    ['l’accueil', 'Retour à « À regarder »', '/'],
+    ['la Vue globale', 'Retour à la Vue globale', '/overview?range=7d'],
+    ['la page « À regarder » du Projet', 'Retour à « À regarder »', '/p/bdesk/signals'],
     ['les Métriques du Projet', 'Retour aux Métriques', '/p/bdesk/metrics?range=7d'],
     ['les Epics du Projet', 'Retour aux Epics', '/p/bdesk/epics'],
     ['le kanban du Projet', 'Retour au kanban', '/p/bdesk/kanban?col=ready'],

@@ -118,11 +118,19 @@ describe('the Watch list in English', () => {
   });
 
   it('says when there is nothing to watch, and names the project in the description', async () => {
-    stubApi({ projects: projectsResponse, issues: { bdesk: [], mpm: [] } });
+    stubApi({ projects: { projects: projectsResponse.projects.filter(({ status }) => status === 'ok'), ignored: [] }, issues: { bdesk: [], mpm: [] } });
     renderEnglish('/p/bdesk/signals');
 
     expect(await screen.findByRole('status', { name: 'Nothing to watch' })).toBeTruthy();
-    expect(screen.getByText(/^What awaits you, then what deserves a look right now, in beads-desktop: /)).toBeTruthy();
+    expect(screen.getByText('What awaits your decision, then what deserves a look right now, in beads-desktop.')).toBeTruthy();
+  });
+
+  it('with a project that could not be read, says only that this project has no signals', async () => {
+    stubApi({ projects: projectsResponse, issues: { bdesk: [], mpm: [] } });
+    renderEnglish('/p/bdesk/signals');
+
+    expect(await screen.findByRole('status', { name: 'No signals in this project' })).toBeTruthy();
+    expect(screen.queryByText('Nothing to watch')).toBeNull();
   });
 });
 

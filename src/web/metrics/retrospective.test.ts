@@ -116,7 +116,12 @@ describe('rapport de rétrospective', () => {
 });
 
 describe('rapport de rétrospective : la Porte humaine saturée (bdesk-3e9.6)', () => {
-  const queue = (global: NonNullable<SignalsResponse['decisionQueue']>['global']): SignalsResponse['decisionQueue'] => ({ items: [], eligible: ['bdesk'], global });
+  const queue = (global: Omit<NonNullable<SignalsResponse['decisionQueue']>['global'], 'counted'>): SignalsResponse['decisionQueue'] => ({
+    items: [],
+    undetailed: 0,
+    eligible: ['bdesk'],
+    global: { ...global, counted: 2 },
+  });
 
   it('la cite une fois, en tête des Signaux et dans leur compte, tous Projets confondus, à l’instant du rapport', () => {
     const text = build(undefined, signalsResponse({ decisionQueue: queue({ observed: 6, capacity: 5, state: 'over', unreadable: 0 }) }));
@@ -129,12 +134,32 @@ describe('rapport de rétrospective : la Porte humaine saturée (bdesk-3e9.6)', 
     expect(text).toContain('## Signaux en cours (1 Signal, au 2 nov. à 20:00)\n\n### Porte humaine saturée\n\n- Tous Projets : au moins 7 tickets À valider');
   });
 
-  it('ne dit rien d’une porte à capacité, ni d’un état inconnu', () => {
-    for (const state of ['at', 'unknown'] as const) {
-      const text = build(undefined, signalsResponse({ decisionQueue: queue({ observed: 5, capacity: 5, state, unreadable: state === 'unknown' ? 1 : 0 }) }));
-      expect(text).toContain('## Signaux en cours (3 Signaux');
-      expect(text).not.toContain('Porte humaine saturée');
-    }
+  it('ne dit rien d’une porte à capacité', () => {
+    const text = build(undefined, signalsResponse({ decisionQueue: queue({ observed: 5, capacity: 5, state: 'at', unreadable: 0 }) }));
+    expect(text).toContain('## Signaux en cours (3 Signaux');
+    expect(text).not.toContain('Porte humaine saturée');
+  });
+
+  // bdesk-3e9.6, relecture 1 : un état inconnu n'écrivait rien, et le compte des Signaux (« 3 Signaux », « 0 Signal ») taisait une Porte humaine saturée qu'on ne
+  // pouvait pas établir.
+  it('dit un état inconnu sans le compter : le compte ne dit que les Signaux établis, et une ligne dit le compte vu et les Projets illisibles', () => {
+    const text = build(undefined, signalsResponse({ decisionQueue: queue({ observed: 5, capacity: 5, state: 'unknown', unreadable: 2 }) }));
+    expect(text).toContain(
+      '## Signaux en cours (au moins 3 Signaux, au 2 nov. à 20:00)\n\n_Porte humaine saturée : état inconnu. Au moins 5 tickets À valider pour une Capacité de décision de 5, 2 Projets illisibles._\n\n### Dérive',
+    );
+    expect(text).not.toContain('### Porte humaine saturée');
+  });
+
+  it.each([
+    ['fr', 'Signaux en cours (aucun Signal établi', 'Porte humaine saturée : état inconnu. Aucun ticket À valider dans les Projets lus pour une Capacité de décision de 5, un Projet illisible.', 'Aucune Dérive'],
+    ['en', 'Current Signals (no Signal established', 'Decision capacity: state unknown. No ticket awaiting validation in the projects read, decision capacity 5; one project could not be read.', 'No Drift'],
+  ] as const)('%s : sans autre Signal, ni « 0 Signal » ni verdict d’absence quand l’état est inconnu', (language, heading, line, verdict) => {
+    const response = signalsResponse({ signals: [], decisionQueue: queue({ observed: 0, capacity: 5, state: 'unknown', unreadable: 1 }) });
+    const text = plain(buildRetrospective({ scopeName: 'atelier', metrics: metricsFixture(), signals: { status: 'ok', response }, language }));
+    const section = text.slice(text.indexOf(heading));
+    expect(section).toContain(`_${line}_`);
+    expect(section).not.toMatch(/\(0 Signal/);
+    expect(section).not.toContain(verdict);
   });
 
   it('en anglais, sans le mot de l’outil', () => {

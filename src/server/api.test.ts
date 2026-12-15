@@ -456,7 +456,8 @@ describe('API des Signaux', () => {
     expect(without.json()).not.toHaveProperty('decisionQueue');
     expect(queued.statusCode).toBe(200);
     const { decisionQueue } = queued.json<SignalsResponse>();
-    expect(decisionQueue?.global).toEqual({ observed: 3, capacity: 2, state: 'over', unreadable: 0 });
+    expect(decisionQueue?.global).toEqual({ observed: 3, capacity: 2, state: 'over', counted: 1, unreadable: 0 });
+    expect(decisionQueue?.undetailed).toBe(0);
     expect(decisionQueue?.eligible).toEqual(['beads-desktop']);
     expect(decisionQueue?.items.map(({ ticket }) => ticket.id)).toEqual(['v1', 'v2', 'v3']);
     expect(decisionQueue?.items[1]).toMatchObject({ reviewRounds: 1, integrationObserved: false, writtenIntent: 'unknown', since: expect.any(String) });

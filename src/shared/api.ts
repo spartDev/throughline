@@ -419,7 +419,12 @@ export interface DecisionLoad {
   /** La Capacité de décision (`decisionCapacity` de la configuration, 5 par défaut). */
   capacity: number;
   state: DecisionLoadState;
-  /** Les Projets suivis dont le compte manque : illisibles, ou dont la lecture a échoué. */
+  /**
+   * Les Projets suivis dont le compte a été établi, par une seule règle quelle que soit la page : leur analyse au HEAD courant quand elle est là, sinon leur
+   * résumé léger (leurs tickets au Dernier commit). `observed` est leur somme ; nul, aucun compte n'a pu être établi et la file est indisponible.
+   */
+  counted: number;
+  /** Les Projets suivis dont le compte manque : ni leur analyse ni leur résumé n'ont pu être lus. */
   unreadable: number;
 }
 
@@ -427,6 +432,11 @@ export interface DecisionLoad {
 export interface DecisionQueue {
   /** Les demandes des seuls Projets de la requête, de la plus ancienne à la plus récente : jamais le titre d'un ticket d'un autre Projet. */
   items: DecisionQueueItem[];
+  /**
+   * Les demandes des Projets de la requête comptées sans ligne : leur Projet n'a pas pu être analysé (il est dans `unreadable` de la réponse), seul son résumé
+   * léger a pu l'être. Elles sont dans `global.observed`, pas dans `items`.
+   */
+  undetailed: number;
   /** Les Projets de la requête qui ont À valider, déclaré ou porté par un ticket : ceux qui ont une file, même vide. */
   eligible: string[];
   global: DecisionLoad;

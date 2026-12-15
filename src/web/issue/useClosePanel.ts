@@ -6,15 +6,19 @@ import { useLanguage } from '../i18n';
 import { parsePath, paths } from '../paths';
 import { panelSession, useVisits } from './HistoryTrail';
 
-/** Où mène la fermeture : le kanban, la Vue globale, les Epics, les Métriques ou la page précédente. */
+/** Où mène la fermeture : le kanban, la Vue globale, « À regarder », les Epics, les Métriques ou la page précédente. */
 type Destination = keyof (typeof kanban)['fr']['panel']['back'];
 
+/**
+ * Où ramène la fermeture, d'après la page d'origine (`origin`, son chemin). Hors d'un Projet, deux pages : l'accueil, qui est « À regarder » tous Projets confondus,
+ * et la Vue globale. Dans le Projet du ticket, la section qu'on quittait ; une page d'un autre Projet, ou que l'application ne connaît pas, est « la page précédente ».
+ */
 function destinationOf(origin: string | null, projectId: string): Destination {
   if (origin === null) return 'kanban';
   const { projectId: from, section } = parsePath(origin);
-  if (from === undefined) return 'overview';
+  if (from === undefined) return origin === paths.home() ? 'signals' : origin === paths.global() ? 'overview' : 'previous';
   if (from !== projectId) return 'previous';
-  return section === 'kanban' ? 'kanban' : section === 'epics' ? 'epics' : section === 'metrics' ? 'metrics' : 'previous';
+  return section === 'kanban' || section === 'signals' || section === 'epics' || section === 'metrics' ? section : 'previous';
 }
 
 /** Le bouton de retour, dans `language` : « Retour au kanban », « Back to Metrics ». */

@@ -120,6 +120,14 @@ const fr = {
     signalsHeading: 'Signaux en cours',
     signalsHeadingAt: (signals: string, at: string) => `Signaux en cours (${signals}, au ${at})`,
     signals: (count: string, n: number) => `${count} ${n >= 2 ? 'Signaux' : 'Signal'}`,
+    /** Le compte quand l'état de la Porte humaine saturée est inconnu : les Signaux établis, un minimum ; aucun, ce n'est pas « 0 Signal ». */
+    signalsEstablished: (count: string, n: number) => (n === 0 ? 'aucun Signal établi' : `au moins ${count} ${n >= 2 ? 'Signaux' : 'Signal'}`),
+    /**
+     * L'état inconnu de la Porte humaine saturée, qui ne se compte pas parmi les Signaux : le compte vu (`observed`, `null` quand rien n'a été vu), la capacité, et
+     * les Projets dont le compte manque (`unreadable` écrit, `n` leur nombre).
+     */
+    gateUnknown: (observed: string | null, capacity: string, unreadable: string, n: number) =>
+      `Porte humaine saturée : état inconnu. ${observed === null ? 'Aucun ticket À valider dans les Projets lus' : `Au moins ${observed} tickets À valider`} pour une Capacité de décision de ${capacity}, ${n >= 2 ? `${unreadable} Projets illisibles` : 'un Projet illisible'}.`,
     signalsUnreadable: 'Les Signaux n’ont pas pu être lus.',
     noSignals:
       'Aucune Dérive, aucun Blocage long, aucun Prêt qui stagne, aucun WIP inhabituel, aucun Flux à l’arrêt, aucun Stock en hausse, aucune Validation qui attend ni aucune Boucle de Retours en ce moment.',
@@ -232,6 +240,9 @@ const en: typeof fr = {
     signalsHeading: 'Current Signals',
     signalsHeadingAt: (signals, at) => `Current Signals (${signals}, as of ${at})`,
     signals: (count, n) => `${count} ${n === 1 ? 'Signal' : 'Signals'}`,
+    signalsEstablished: (count, n) => (n === 0 ? 'no Signal established' : `at least ${count} ${n === 1 ? 'Signal' : 'Signals'}`),
+    gateUnknown: (observed, capacity, unreadable, n) =>
+      `Decision capacity: state unknown. ${observed === null ? 'No ticket awaiting validation in the projects read' : `At least ${observed} tickets awaiting validation`}, decision capacity ${capacity}; ${n === 1 ? 'one project' : `${unreadable} projects`} could not be read.`,
     signalsUnreadable: 'The Signals could not be read.',
     noSignals:
       'No Drift, no Long blockage, no Stale ready, no Unusual WIP, no Stalled flow, no Rising inventory, no Waiting validation and no Send-back loop right now.',

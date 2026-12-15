@@ -1,11 +1,11 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSignal, DecisionLoad, DecisionQueue, DecisionQueueItem, Project, ProjectsResponse } from '../data/types';
 import { LAST_VISIT_KEY } from '../lib/lastVisit';
 import { withAsyncTimeout } from '../test/asyncTimeout';
 import { issue } from '../test/fixtures';
 import { setBrowserLanguages } from '../test/languages';
-import { failRequests, renderApp, stubApi } from '../test/render';
+import { failRequests, httpFailure, renderApp, stubApi } from '../test/render';
 import { withTimeZone } from '../test/timeZone';
 
 /**
@@ -56,13 +56,14 @@ const DEMO: DecisionQueueItem[] = [
   request('rivage', 'ri-03', 1),
   request('rivage', 'ri-04', 0.75),
 ];
-const OVER: DecisionLoad = { observed: 6, capacity: 5, state: 'over', unreadable: 0 };
+const OVER: DecisionLoad = { observed: 6, capacity: 5, state: 'over', counted: 3, unreadable: 0 };
 
 /** La file que le faux serveur rend, comme le vrai : seules les demandes des Projets demandés, et le compte de tous. */
 const queueOf =
   (items: DecisionQueueItem[], global: DecisionLoad, eligible = ['atelier', 'rivage']) =>
   (asked: string[]): DecisionQueue => ({
     items: items.filter((item) => asked.length === 0 || asked.includes(item.project)),
+    undetailed: 0,
     eligible: eligible.filter((id) => asked.length === 0 || asked.includes(id)),
     global,
   });
@@ -93,6 +94,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 const queueRegion = () => screen.findByRole('region', { name: 'File de décisions' });
@@ -128,7 +130,7 @@ describe('l’accueil : la File de décisions en tête', () => {
       projects: THREE,
       issues: { atelier: [issue({ id: 'g-1', title: 'Gate: human', type: 'gate', gate: { awaits: 'human' } }), issue({ id: 'at-1', title: 'Retenu', blockedBy: ['g-1'] })], rivage: [], colline: [] },
       signals: { atelier: [drift, waiting] },
-      decisionQueue: queueOf([request('atelier', 'at-12', 26, { signals: ['drift'] })], { observed: 1, capacity: 5, state: 'under', unreadable: 0 }),
+      decisionQueue: queueOf([request('atelier', 'at-12', 26, { signals: ['drift'] })], { observed: 1, capacity: 5, state: 'under', counted: 3, unreadable: 0 }),
     });
     renderApp('/');
 
@@ -149,7 +151,7 @@ describe('l’accueil : la File de décisions en tête', () => {
         request('atelier', 'at-1', 3, { writtenIntent: 'unknown', reviewRounds: 0, integrationObserved: false }),
         request('atelier', 'at-2', 2, { writtenIntent: 'absent', reviewRounds: 2, sendBacks: { review: 1, integration: 0, validation: 2 }, blocked: true, signals: ['sendBackLoop'] }),
       ],
-      global: { observed: 2, capacity: 5, state: 'under', unreadable: 0 },
+      global: { observed: 2, capacity: 5, state: 'under', counted: 3, unreadable: 0 },
     });
     renderApp('/');
 
@@ -162,7 +164,7 @@ describe('l’accueil : la File de décisions en tête', () => {
     serve({
       projects: { projects: [...THREE.projects, project('brume', 'unreadable')], ignored: [] },
       items: DEMO.slice(0, 4),
-      global: { observed: 4, capacity: 5, state: 'unknown', unreadable: 1 },
+      global: { observed: 4, capacity: 5, state: 'unknown', counted: 3, unreadable: 1 },
     });
     renderApp('/');
 
@@ -174,7 +176,7 @@ describe('l’accueil : la File de décisions en tête', () => {
   });
 
   it('A13 : un Projet illisible, 6 validations vues : le dépassement est certain, la couverture partielle dite', async () => {
-    serve({ projects: { projects: [...THREE.projects, project('brume', 'unreadable')], ignored: [] }, global: { observed: 6, capacity: 5, state: 'over', unreadable: 1 } });
+    serve({ projects: { projects: [...THREE.projects, project('brume', 'unreadable')], ignored: [] }, global: { observed: 6, capacity: 5, state: 'over', counted: 3, unreadable: 1 } });
     renderApp('/');
 
     const region = await queueRegion();
@@ -184,7 +186,7 @@ describe('l’accueil : la File de décisions en tête', () => {
   });
 
   it('A03 : 5 pour 5, à capacité : pas de saturation', async () => {
-    serve({ items: DEMO.slice(0, 5), global: { observed: 5, capacity: 5, state: 'at', unreadable: 0 } });
+    serve({ items: DEMO.slice(0, 5), global: { observed: 5, capacity: 5, state: 'at', counted: 3, unreadable: 0 } });
     renderApp('/');
 
     const region = await queueRegion();
@@ -194,7 +196,7 @@ describe('l’accueil : la File de décisions en tête', () => {
   });
 
   it('A14 : file réellement vide et mesurée, aucun Projet suivi, tous illisibles : trois restitutions distinctes, aucun faux zéro', async () => {
-    serve({ items: [], global: { observed: 0, capacity: 5, state: 'under', unreadable: 0 } });
+    serve({ items: [], global: { observed: 0, capacity: 5, state: 'under', counted: 3, unreadable: 0 } });
     const empty = renderApp('/');
     const region = await queueRegion();
     expect(text(region)).toContain('Aucune validation en attente');
@@ -207,7 +209,7 @@ describe('l’accueil : la File de décisions en tête', () => {
     expect(screen.queryByRole('region', { name: 'File de décisions' })).toBeNull();
     none.unmount();
 
-    serve({ projects: { projects: [project('atelier', 'unreadable'), project('rivage', 'unreadable')], ignored: [] }, items: [], global: { observed: 0, capacity: 5, state: 'unknown', unreadable: 2 } });
+    serve({ projects: { projects: [project('atelier', 'unreadable'), project('rivage', 'unreadable')], ignored: [] }, items: [], global: { observed: 0, capacity: 5, state: 'unknown', counted: 0, unreadable: 2 } });
     renderApp('/');
     const unavailable = await queueRegion();
     expect(text(unavailable)).toContain('File de décisions indisponible : aucun Projet n’a pu être lu.');
@@ -218,7 +220,7 @@ describe('l’accueil : la File de décisions en tête', () => {
   });
 
   it('aucun Projet n’a À valider : la page d’aujourd’hui, sans file', async () => {
-    serve({ items: [], eligible: [], global: { observed: 0, capacity: 5, state: 'under', unreadable: 0 } });
+    serve({ items: [], eligible: [], global: { observed: 0, capacity: 5, state: 'under', counted: 3, unreadable: 0 } });
     renderApp('/');
 
     expect(await screen.findByRole('status', { name: 'Rien à regarder' })).toBeTruthy();
@@ -253,7 +255,7 @@ describe('la page « À regarder » d’un Projet', () => {
   });
 
   it('A11 : sans saturation ailleurs, la page d’un Projet sans Statut de relais est celle d’aujourd’hui', async () => {
-    serve({ global: { observed: 5, capacity: 5, state: 'at', unreadable: 0 } });
+    serve({ global: { observed: 5, capacity: 5, state: 'at', counted: 3, unreadable: 0 } });
     renderApp('/p/colline/signals');
 
     expect(await screen.findByRole('status', { name: 'Rien à regarder' })).toBeTruthy();
@@ -279,7 +281,7 @@ describe('la fraîcheur du calcul', () => {
     const region = await queueRegion();
     expect(text(region)).toContain('Porte humaine saturée');
 
-    global = { observed: 5, capacity: 5, state: 'at', unreadable: 0 };
+    global = { observed: 5, capacity: 5, state: 'at', counted: 3, unreadable: 0 };
     items = DEMO.slice(0, 5);
     vi.setSystemTime(new Date(NOW.getTime() + 5 * 60_000));
     await user.click(within(region).getByRole('button', { name: 'Actualiser' }));
@@ -300,6 +302,9 @@ describe('la fraîcheur du calcul', () => {
 
     await waitFor(() => expect(text(region)).toContain('Données du dernier calcul : l’actualisation a échoué.'));
     expect(rows(region)).toHaveLength(6);
+    // W5 (relecture 1) : le bandeau de l'échec l'annonce ; la ligne de la file le montre sans seconde région d'annonce.
+    expect(within(region).queryAllByRole('status')).toEqual([]);
+    expect(within(region).queryAllByRole('alert')).toEqual([]);
   });
 });
 
@@ -317,6 +322,70 @@ describe('le trajet accueil → ticket → retour (A17)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de at-13'));
     expect(document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row')).toBe('atelier/at-13');
+  });
+
+  it('W7 : la ligne retrouvée vient à l’écran entière, son attente et ses preuves avec son titre', async () => {
+    const scrolled: Element[] = [];
+    // jsdom ne met rien en page ni ne fait défiler : on note ce que la page demande d'amener à l'écran.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      serve();
+      const { user, router } = renderApp('/');
+      const region = await queueRegion();
+      await user.click(within(rows(region)[5]!).getByRole('link', { name: 'Titre de ri-04' }));
+      await screen.findByRole('dialog');
+      await act(() => router.navigate(-1));
+
+      await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de ri-04'));
+      expect(scrolled.at(-1)).toBe(document.querySelector('[data-queue-row="rivage/ri-04"]'));
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('W6 : un clic qui ouvre un autre onglet (⌘, Ctrl, Maj, bouton du milieu) ne fait pas revenir le focus sur sa ligne au retour suivant', async () => {
+    serve();
+    const { router } = renderApp('/');
+    const region = await queueRegion();
+    const link = within(rows(region)[0]!).getByRole('link', { name: 'Titre de at-12' });
+    // jsdom ne suit pas un lien : un navigateur ouvrirait le ticket ailleurs, et la page resterait.
+    const stay = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stay);
+    for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }]) fireEvent.click(link, init);
+    document.removeEventListener('click', stay);
+    expect(router.state.location.pathname).toBe('/');
+
+    // Plus tard, un ticket ouvert par un autre chemin que la file, puis « Retour ».
+    await act(() => router.navigate('/p/atelier/t/at-13'));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await queueRegion();
+    await act(async () => undefined);
+
+    expect(document.activeElement?.closest('[data-queue-row]') ?? null).toBeNull();
+  });
+
+  it('W8 : un rechargement pendant le Panneau ne fait pas perdre la place : « Retour » ramène encore à la ligne', async () => {
+    serve();
+    const first = renderApp('/');
+    const region = await queueRegion();
+    await first.user.click(within(rows(region)[2]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    first.unmount();
+
+    // Le rechargement : les modules de l'application sont évalués de nouveau (ce qui ne vivait qu'en mémoire est perdu) ; l'historique de l'onglet, ses clés et sa
+    // session restent.
+    vi.resetModules();
+    const reloaded = await import('../test/render');
+    const { router } = reloaded.renderApp(['/', '/p/atelier/t/at-13']);
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row')).toBe('atelier/at-13'));
   });
 
   it('« Retour » du navigateur ramène aussi à la ligne ; si elle a disparu entre-temps, au titre de la file', async () => {
@@ -359,7 +428,7 @@ describe('les textes difficiles (A18)', () => {
     serve({
       projects: { projects: [project('atelier', 'ok', long), project('rivage'), project('colline')], ignored: [] },
       items: [request('atelier', 'at-12', 26, { ticket: { id: 'at-12', title: '   ', type: 'bug', priority: 0 } })],
-      global: { observed: 1, capacity: 5, state: 'under', unreadable: 0 },
+      global: { observed: 1, capacity: 5, state: 'under', counted: 3, unreadable: 0 },
     });
     renderApp('/');
 
@@ -382,5 +451,161 @@ describe('les textes difficiles (A18)', () => {
     expect(text(region)).toContain('Written intent unknown');
     expect(text(region)).toContain('In integration observed');
     expect(await screen.findByRole('region', { name: 'Since your last visit' })).toBeTruthy();
+  });
+});
+
+describe('lecture partielle, Projets illisibles et demandes sans ligne (bdesk-3e9.6, relecture 1)', () => {
+  const read = (counted: number, unreadable: number, observed = 0): DecisionLoad => ({ observed, capacity: 5, state: observed > 5 ? 'over' : 'unknown', counted, unreadable });
+
+  it('W1 : sur l’accueil, le seul Projet qui portait la file illisible, l’en-tête dit ce qui a été lu, l’état inconnu et le Projet qui manque ; jamais « Rien à regarder »', async () => {
+    serve({ projects: { projects: [project('colline'), project('atelier', 'unreadable')], ignored: [] }, items: [], eligible: [], global: read(1, 1) });
+    renderApp('/');
+
+    const region = await queueRegion();
+    expect(text(region)).toContain('Tous Projets : Aucune validation dans les Projets lus, pour une capacité de 5');
+    expect(text(region)).toContain('État inconnu');
+    expect(text(region)).toContain('Un Projet est illisible.');
+    expect(text(region)).not.toMatch(/Au moins 0|Aucune validation en attente/);
+    expect(document.querySelector('[data-decision-load="unknown"]')).not.toBeNull();
+    expect(await screen.findByRole('status', { name: 'Aucun Signal dans les Projets lus' })).toBeTruthy();
+    expect(screen.queryByText(/Rien à regarder/)).toBeNull();
+  });
+
+  it('W1 : « Actualiser » pressé quand la relecture retire la file : le focus va au titre de la page, jamais au corps de la page', async () => {
+    let eligible = ['atelier', 'rivage'];
+    let items = DEMO;
+    let global = OVER;
+    stubApi({ projects: THREE, issues: { atelier: [], rivage: [], colline: [] }, decisionQueue: (asked) => queueOf(items, global, eligible)(asked) });
+    const { user } = renderApp('/');
+    const region = await queueRegion();
+
+    eligible = [];
+    items = [];
+    global = { observed: 0, capacity: 5, state: 'under', counted: 3, unreadable: 0 };
+    await user.click(within(region).getByRole('button', { name: 'Actualiser' }));
+
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'File de décisions' })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'À regarder' }));
+  });
+
+  it('W1 : une relecture qui rend la file indisponible pendant que le lien d’une ligne a le focus le rend au titre de la file', async () => {
+    let items = DEMO;
+    let global = OVER;
+    stubApi({ projects: THREE, issues: { atelier: [], rivage: [], colline: [] }, decisionQueue: (asked) => queueOf(items, global)(asked) });
+    const { queryClient } = renderApp('/');
+    const region = await queueRegion();
+    within(rows(region)[0]!).getByRole('link', { name: 'Titre de at-12' }).focus();
+
+    items = [];
+    global = read(0, 3);
+    await act(() => queryClient.invalidateQueries());
+
+    await waitFor(() => expect(text(region)).toContain('File de décisions indisponible : aucun Projet n’a pu être lu.'));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('File de décisions'));
+  });
+
+  it('W2 : sous une file qui porte des Validations qui attendent et la Porte humaine saturée, l’avis dit « Aucun autre Signal »', async () => {
+    const waiting = (item: DecisionQueueItem): ApiSignal => ({ kind: 'waitingValidation', project: item.project, ticket: item.ticket, since: item.since, duration: item.duration });
+    serve({ signals: { atelier: [waiting(DEMO[0]!)], rivage: [waiting(DEMO[1]!)] } });
+    renderApp('/');
+
+    const region = await queueRegion();
+    expect(text(region)).toContain('Porte humaine saturée');
+    expect(await screen.findByRole('status', { name: 'Aucun autre Signal' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Aucun Signal' })).toBeNull();
+  });
+
+  it('W2 : sous une file qui n’en porte aucun (ni plus de 24 h, ni saturation), l’avis dit « Aucun Signal »', async () => {
+    serve({ items: DEMO.slice(3), global: { observed: 3, capacity: 5, state: 'under', counted: 3, unreadable: 0 } });
+    renderApp('/');
+
+    await queueRegion();
+    expect(await screen.findByRole('status', { name: 'Aucun Signal' })).toBeTruthy();
+  });
+
+  it('W3 : la page d’un Projet dont la lecture échoue dit que ce Projet n’a pas pu être lu, le compte de tous les Projets et la saturation certaine', async () => {
+    stubApi({
+      projects: THREE,
+      issues: { atelier: [], rivage: [], colline: [] },
+      signals: { colline: httpFailure(503, { message: 'Base Dolt verrouillée par un autre processus' }) },
+      decisionQueue: () => ({ items: [], undetailed: 0, eligible: [], global: read(2, 1, 6) }),
+    });
+    renderApp('/p/colline/signals');
+
+    const region = await queueRegion();
+    expect(text(region)).toContain('Ce Projet n’a pas pu être lu en entier.');
+    expect(text(region)).toContain('Tous Projets : Au moins 6 validations pour une capacité de 5');
+    expect(text(region)).toContain('Porte humaine saturée');
+    expect(await screen.findByRole('status', { name: 'Signaux indisponibles' })).toBeTruthy();
+    expect(text(screen.getByRole('main'))).not.toMatch(/aucun Projet n’a pu être lu/i);
+  });
+
+  it('W3 : « indisponible » seulement quand aucun compte n’a pu être établi, sur la page d’un Projet comme sur l’accueil', async () => {
+    stubApi({
+      projects: THREE,
+      issues: { atelier: [], rivage: [], colline: [] },
+      signals: { colline: httpFailure(503, { message: 'Base Dolt verrouillée par un autre processus' }) },
+      decisionQueue: () => ({ items: [], undetailed: 0, eligible: [], global: read(0, 3) }),
+    });
+    renderApp('/p/colline/signals');
+
+    const region = await queueRegion();
+    expect(text(region)).toContain('File de décisions indisponible : aucun Projet n’a pu être lu.');
+    expect(text(region)).not.toMatch(/validation/);
+  });
+
+  it('S1 : des demandes comptées sans ligne sont dites en toutes lettres, sur l’accueil comme sur la page de leur Projet, jamais « Aucune validation en attente »', async () => {
+    // L'historique de colline ne se lit pas, ses tickets si : ses deux demandes sont comptées par son résumé, sans ligne.
+    const global: DecisionLoad = { observed: 6, capacity: 5, state: 'over', counted: 3, unreadable: 0 };
+    stubApi({
+      projects: THREE,
+      issues: { atelier: [], rivage: [], colline: [] },
+      signals: { colline: httpFailure(503, { message: 'La lecture a dépassé 60 s' }) },
+      decisionQueue: (asked) =>
+        asked.length === 0 ? { items: DEMO.slice(0, 4), undetailed: 2, eligible: ['atelier', 'rivage'], global } : { items: [], undetailed: 2, eligible: [], global },
+    });
+    const home = renderApp('/');
+
+    const region = await queueRegion();
+    expect(text(region)).toContain('Tous Projets : 6 validations pour une capacité de 5');
+    expect(text(region)).toContain('2 demandes comptées ne sont pas détaillées : leur Projet n’a pas pu être lu en entier.');
+    expect(rows(region)).toHaveLength(4);
+    home.unmount();
+
+    renderApp('/p/colline/signals');
+    const own = await queueRegion();
+    expect(text(own)).toContain('2 demandes comptées ne sont pas détaillées : leur Projet n’a pas pu être lu en entier.');
+    expect(text(own)).toContain('Tous Projets : 6 validations pour une capacité de 5');
+    expect(text(own)).not.toMatch(/Aucune validation/);
+  });
+
+  it('S1 : sur l’accueil, des demandes comptées et aucune ligne : la file est là, et ne se dit pas vide', async () => {
+    stubApi({
+      projects: THREE,
+      issues: { atelier: [], rivage: [], colline: [] },
+      signals: { atelier: httpFailure(503, { message: 'La lecture a dépassé 60 s' }) },
+      decisionQueue: () => ({ items: [], undetailed: 1, eligible: [], global: { observed: 1, capacity: 5, state: 'under', counted: 3, unreadable: 0 } }),
+    });
+    renderApp('/');
+
+    const region = await queueRegion();
+    expect(text(region)).toContain('Une demande comptée n’est pas détaillée : son Projet n’a pas pu être lu en entier.');
+    expect(text(region)).not.toContain('Aucune validation en attente');
+  });
+
+  it('W4 : la description de la page d’un Projet est courte et ne range plus les Validations qui attendent parmi ses Signaux', async () => {
+    serve();
+    renderApp('/p/atelier/signals');
+
+    const description = await screen.findByText(/^Ce qui attend votre décision, puis ce qui mérite d’être regardé maintenant, dans .+\.$/);
+    expect(text(description)).not.toMatch(/Validations qui attendent|Dérives/);
+  });
+
+  it('W9 : dit le type de chaque demande en toutes lettres, pas seulement par son pictogramme', async () => {
+    serve({ items: [request('atelier', 'at-12', 2, { ticket: { id: 'at-12', title: 'Titre de at-12', type: 'feature', priority: 2 } })], global: { observed: 1, capacity: 5, state: 'under', counted: 3, unreadable: 0 } });
+    renderApp('/');
+
+    const [row] = rows(await queueRegion());
+    expect(text(row!)).toMatch(/^Fonctionnalité Titre de at-12/);
   });
 });

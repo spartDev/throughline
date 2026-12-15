@@ -118,6 +118,7 @@ describe('le rapport de rétrospective', () => {
     fireEvent(details, new Event('toggle'));
     const region = screen.getByRole('region', { name: 'Rapport de rétrospective (markdown)' });
     await waitFor(() => expect(plain(region.textContent)).toContain('# Rétrospective : beads-desktop'));
-    expect(within(region).getByText(/Signaux en cours \(1 Signal/)).toBeTruthy();
+    // legacy-api est illisible : l'état de la Porte humaine saturée est inconnu, et le compte ne dit que les Signaux établis.
+    expect(within(region).getByText(/Signaux en cours \(au moins 1 Signal/)).toBeTruthy();
   });
 });

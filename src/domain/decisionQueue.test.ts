@@ -230,7 +230,17 @@ describe('decisionQueueOf : l’ordre de la file', () => {
   it('A07 : deux tickets de même identifiant et de même date dans deux Projets font deux lignes, dans l’ordre des Projets puis des tickets', () => {
     const queue = queueAt([project('zeta', [awaitingSince('t-1', ago(HOUR))]), project('alpha', [awaitingSince('t-1', ago(HOUR)), awaitingSince('t-10', ago(HOUR)), awaitingSince('t-2', ago(HOUR))])]);
 
-    expect(queue.map(({ project: id, ticket: { id: ticketId } }) => `${id}/${ticketId}`)).toEqual(['alpha/t-1', 'alpha/t-2', 'alpha/t-10', 'zeta/t-1']);
+    expect(queue.map(({ project: id, ticket: { id: ticketId } }) => `${id}/${ticketId}`)).toEqual(['alpha/t-1', 'alpha/t-10', 'alpha/t-2', 'zeta/t-1']);
+  });
+
+  it('a un ordre total, indépendant de la locale : deux identifiants que la comparaison « numérique » confond (at-01, at-1) gardent le même ordre quel que soit l’ordre de lecture', () => {
+    const tickets = [awaitingSince('at-1', ago(HOUR)), awaitingSince('at-01', ago(HOUR))];
+    const order = (list: MetricsTicket[], projects: string[]) =>
+      queueAt(projects.map((id) => project(id, list))).map(({ project: id, ticket: { id: ticketId } }) => `${id}/${ticketId}`);
+
+    const expected = ['Zeta/at-01', 'Zeta/at-1', 'alpha/at-01', 'alpha/at-1'];
+    expect(order(tickets, ['alpha', 'Zeta'])).toEqual(expected);
+    expect(order([...tickets].reverse(), ['Zeta', 'alpha'])).toEqual(expected);
   });
 
   it('une demande datée après l’instant du calcul (un commit pendant le calcul, une horloge qui recule) a une attente nulle, jamais négative, et vient en dernier', () => {

@@ -60,9 +60,9 @@ export interface MetricsService {
    * illisible ou disparu (listé dans la réponse) et pour un demandeur qui part.
    *
    * Avec `decisionQueue`, la File de décisions (bdesk-3e9.6, ADR 0011) : les demandes des Projets demandés, tirées de leur analyse sans autre lecture, et le
-   * compte de tous les Projets suivis contre la Capacité de décision. Celui des Projets hors de la requête vient d'un résumé léger de leur état courant (leurs
-   * tickets au Dernier commit, gardés par HEAD), jamais de leur historique ; un résumé qu'on ne peut pas lire rend le compte incomplet (« au moins »), pas la
-   * réponse en échec.
+   * compte de tous les Projets suivis contre la Capacité de décision. Chaque Projet s'y compte par la même règle, quelle que soit la page : son analyse au HEAD
+   * courant quand elle est là (lue par la requête, ou en cache), sinon un résumé léger de son état courant (ses tickets au Dernier commit, gardés par HEAD),
+   * jamais son historique. Un Projet dont ni l'un ni l'autre ne se lit rend le compte incomplet (« au moins »), pas la réponse en échec.
    */
   signals(query: SignalsQuery, options?: ReadOptions): Promise<SignalsResponse>;
   /**
@@ -142,9 +142,10 @@ export function createMetricsService(
 
   /**
    * Une analyse par Projet : celle du HEAD le plus récent vu. Elle sert aussi les requêtes simultanées, qui l'attendent ensemble :
-   * elle est abandonnée dès que la dernière part (voir `Flight`), et une analyse abandonnée n'est pas gardée.
+   * elle est abandonnée dès que la dernière part (voir `Flight`), et une analyse abandonnée n'est pas gardée. `analyzed` : son résultat, une fois là ; le
+   * compte de la File de décisions le lit sans attendre une analyse en cours (`countOf`).
    */
-  const cache = new Map<string, { head: string; analysis: Flight<Analyzed> }>();
+  const cache = new Map<string, { head: string; analysis: Flight<Analyzed>; analyzed?: Analyzed }>();
 
   /**
    * La lecture de l'historique du Projet à son HEAD, que les analyses qui se succèdent se partagent. Elle seule a le délai de grâce :
@@ -202,27 +203,29 @@ export function createMetricsService(
     const cached = cache.get(projectId);
     if (cached?.head === head && !cached.analysis.abandoned) return cached.analysis.join(signal);
     if (signal?.aborted) throw new ReadAborted(); // parti pendant la lecture du HEAD : inutile de lire l'historique pour personne
-    const entry = { head, analysis: new Flight((flightSignal) => analyze(projectId, head, flightSignal)) };
+    const entry: { head: string; analysis: Flight<Analyzed>; analyzed?: Analyzed } = { head, analysis: new Flight((flightSignal) => analyze(projectId, head, flightSignal)) };
     cache.set(projectId, entry);
     entry.analysis.start();
-    entry.analysis.done.catch(() => {
-      if (cache.get(projectId) === entry) cache.delete(projectId); // un échec n'est pas un résultat, ni une analyse abandonnée
-    });
+    entry.analysis.done.then(
+      (analyzed) => void (entry.analyzed = analyzed),
+      () => {
+        if (cache.get(projectId) === entry) cache.delete(projectId); // un échec n'est pas un résultat, ni une analyse abandonnée
+      },
+    );
     return entry.analysis.join(signal);
   }
 
   /**
-   * Le résumé léger d'un Projet hors de la requête, pour le compte tous Projets de la File de décisions : son nombre de tickets À valider, lu dans ses tickets
-   * au Dernier commit (la lecture du tableau, un processus de la voie `normal`), jamais dans son historique (ADR 0011). Gardé par HEAD comme les analyses, et
-   * partagé par les requêtes simultanées (`Flight`, sans délai de grâce : il part avec son dernier demandeur, comme la liste des tickets d'une analyse).
+   * Le résumé léger d'un Projet pour le compte tous Projets de la File de décisions : son nombre de tickets À valider, lu dans ses tickets au Dernier commit (la
+   * lecture du tableau, un processus de la voie `normal`), jamais dans son historique (ADR 0011). Gardé par HEAD comme les analyses, et partagé par les requêtes
+   * simultanées (`Flight`, sans délai de grâce : il part avec son dernier demandeur, comme la liste des tickets d'une analyse).
    */
   const summaries = new Map<string, { head: string; read: Flight<number> }>();
 
-  async function awaitingOf(projectId: string, signal: AbortSignal | undefined): Promise<number> {
-    const head = await readHead(projectId, signal);
+  function summaryOf(projectId: string, head: string, signal: AbortSignal | undefined): Promise<number> {
     const cached = summaries.get(projectId);
     if (cached?.head === head && !cached.read.abandoned) return cached.read.join(signal);
-    if (signal?.aborted) throw new ReadAborted();
+    if (signal?.aborted) return Promise.reject(new ReadAborted());
     const entry = { head, read: new Flight(async (flightSignal) => awaitingValidationCountOf(await projects.issues(projectId, { signal: flightSignal }))) };
     summaries.set(projectId, entry);
     entry.read.start();
@@ -233,21 +236,23 @@ export function createMetricsService(
   }
 
   /**
-   * Le compte À valider de chacun des Projets hors de la requête, dans l'ordre de `others` : `null` pour un Projet qu'on n'a pas pu lire (illisible à la liste,
-   * ou dont la lecture échoue, ou qui disparaît entre la liste et sa lecture). Un demandeur qui part l'est aussitôt (`ReadAborted`).
+   * Le compte À valider d'un Projet que la requête n'a pas analysé (hors de la requête, ou dont l'analyse vient d'échouer), par la règle de tous les comptes
+   * (ADR 0011) : celui de son analyse au HEAD courant quand elle est en cache, sinon celui de son résumé léger. Une analyse en cours n'est pas attendue (elle lit
+   * l'historique) : le résumé, au même HEAD, donne le même compte. `null` quand rien ne se lit (illisible à la liste, lecture qui échoue, Projet disparu entre
+   * la liste et sa lecture). Un demandeur qui part l'est aussitôt (`ReadAborted`).
    */
-  const othersAwaiting = (others: Project[], signal: AbortSignal | undefined): Promise<Array<number | null>> =>
-    Promise.all(
-      others.map(async (project) => {
-        if (project.status !== 'ok') return null;
-        try {
-          return await awaitingOf(project.id, signal);
-        } catch (err) {
-          if (err instanceof ProjectUnreadableError || err instanceof ProjectNotFoundError) return null;
-          throw err;
-        }
-      }),
-    );
+  async function countOf(project: Project, signal: AbortSignal | undefined): Promise<number | null> {
+    if (project.status !== 'ok') return null;
+    try {
+      const head = await readHead(project.id, signal);
+      const cached = cache.get(project.id);
+      if (cached?.head === head && cached.analyzed) return awaitingValidationCount(cached.analyzed.analysis);
+      return await summaryOf(project.id, head, signal);
+    } catch (err) {
+      if (err instanceof ProjectUnreadableError || err instanceof ProjectNotFoundError) return null;
+      throw err;
+    }
+  }
 
   /**
    * Les analyses des Projets demandés (tous pour une liste vide), dans l'ordre de la liste des Projets, et ceux qu'on n'a pas pu lire. Un Projet que la
@@ -295,13 +300,14 @@ export function createMetricsService(
       if (signal?.aborted) throw new ReadAborted();
       const at = now();
       const zone = asked ?? timeZone;
-      // La file d'une page de Projet compte aussi les autres Projets suivis, par leur résumé léger, lu en même temps que l'analyse des Projets demandés.
-      // Sur l'accueil (aucun Projet demandé : tous le sont), aucun autre Projet n'est à résumer, et la file ne coûte aucune lecture de plus.
-      const known = withQueue && ids.length > 0 ? (await projects.list()).projects : undefined;
+      // La file compte tous les Projets suivis, chacun par la même règle, quelle que soit la page (ADR 0011) : son analyse, celle que la requête lit ou celle du
+      // cache ; sinon son résumé léger. Ceux hors de la requête se comptent en même temps que l'analyse des Projets demandés ; sur l'accueil (aucun Projet
+      // demandé : tous le sont), il n'y en a pas, et la file ne coûte aucune lecture de plus tant que les analyses aboutissent.
+      const known = withQueue ? (await projects.list()).projects : undefined;
       // Un Projet inconnu est un 404 avant toute lecture, celles des autres Projets comprises.
       for (const id of ids) if (known && !known.some((project) => project.id === id)) throw new ProjectNotFoundError(id);
-      const others = known?.filter((project) => !ids.includes(project.id)) ?? [];
-      const [{ measured, unreadable }, outside] = await Promise.all([measure(ids, signal, known), othersAwaiting(others, signal)]);
+      const others = ids.length === 0 ? [] : (known?.filter((project) => !ids.includes(project.id)) ?? []);
+      const [{ measured, unreadable }, outside] = await Promise.all([measure(ids, signal, known), Promise.all(others.map((project) => countOf(project, signal)))]);
       const signals = signalsOf(measured, { now: at.getTime(), timeZone: zone });
       const response: SignalsResponse = {
         generatedAt: at.toISOString(),
@@ -312,14 +318,20 @@ export function createMetricsService(
         signals: signals.map(toApiSignal),
         humanGates: measured.flatMap((project) => project.humanGates).sort(compareHumanGates),
       };
-      if (!withQueue) return response;
-      const observed =
-        measured.reduce((total, project) => total + awaitingValidationCount(project.analysis), 0) + outside.reduce<number>((total, count) => total + (count ?? 0), 0);
-      const missing = unreadable.length + outside.filter((count) => count === null).length;
+      if (!withQueue || !known) return response;
+      // Un Projet demandé dont l'analyse a échoué se compte par son résumé, comme partout ailleurs : ses demandes sont comptées sans ligne (`undetailed`).
+      const unanalyzed = await Promise.all(
+        known.filter((project) => unreadable.some(({ id }) => id === project.id)).map((project) => countOf(project, signal)),
+      );
+      const counts = [...measured.map((project) => awaitingValidationCount(project.analysis)), ...outside, ...unanalyzed];
+      const read = counts.filter((count) => count !== null);
+      const observed = read.reduce((total, count) => total + count, 0);
+      const missing = counts.length - read.length;
       const decisionQueue: DecisionQueue = {
         items: decisionQueueOf(measured, signals, at.getTime()).map(toApiRequest),
+        undetailed: unanalyzed.reduce<number>((total, count) => total + (count ?? 0), 0),
         eligible: measured.filter((project) => hasDecisionQueue(project.analysis)).map((project) => project.id),
-        global: { observed, capacity: decisionCapacity, state: decisionLoadState(observed, decisionCapacity, missing === 0), unreadable: missing },
+        global: { observed, capacity: decisionCapacity, state: decisionLoadState(observed, decisionCapacity, missing === 0), counted: read.length, unreadable: missing },
       };
       return { ...response, decisionQueue };
     },

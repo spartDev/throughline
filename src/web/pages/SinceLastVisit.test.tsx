@@ -279,7 +279,8 @@ describe('« Depuis votre dernière visite » en échec', () => {
 
     const region = await section();
     expect(await within(region).findByText('Impossible de lire ce qui s’est passé depuis votre dernière visite')).toBeTruthy();
-    expect(await screen.findByText(/Rien à regarder/)).toBeTruthy();
+    // legacy-api est illisible : l'avis des Signaux ne dit que ce qui a été lu (bdesk-3e9.6, relecture 1), et il est là.
+    expect(await screen.findByRole('status', { name: 'Aucun Signal dans les Projets lus' })).toBeTruthy();
 
     serve();
     await user.click(within(region).getByRole('button', { name: /Réessayer/ }));

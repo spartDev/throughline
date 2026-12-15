@@ -47,7 +47,12 @@ const EPIC_HELD: Issue[] = [
   issue({ id: 'bdesk-2', title: 'Annoncer la refonte', blockedBy: ['bdesk-e1'] }),
 ];
 
-const stubGates = (issues: Record<string, Issue[]> = { bdesk: BDESK, mpm: MPM }) => stubApi({ projects: projectsResponse, issues, signals: {} });
+/**
+ * Les Projets lisibles de la liste : ces essais disent ce que la page écrit quand tout a été lu. Avec un Projet illisible, le compte de la File de décisions est
+ * incomplet, et la page ne dit plus « Rien à regarder » (bdesk-3e9.6, relecture 1 : `SignalsPage.test.tsx`).
+ */
+const READ = { projects: projectsResponse.projects.filter(({ status }) => status === 'ok'), ignored: [] };
+const stubGates = (issues: Record<string, Issue[]> = { bdesk: BDESK, mpm: MPM }) => stubApi({ projects: READ, issues, signals: {} });
 const rows = (section: HTMLElement) => within(section).getAllByRole('listitem');
 
 describe('« Questions bloquantes » sur l’accueil : les Barrières humaines ouvertes de tous les Projets', () => {
@@ -181,7 +186,7 @@ describe('« Questions bloquantes » sur la page « À regarder » d’un Projet
     await screen.findByRole('region', { name: 'Questions bloquantes' });
     expect(await screen.findByText('Aucun Signal')).toBeTruthy();
     expect(screen.queryByText('Rien à regarder')).toBeNull();
-    expect(screen.getByText(/^Ce qui vous attend, puis ce qui mérite d’être regardé maintenant/)).toBeTruthy();
+    expect(screen.getByText(/^Ce qui attend votre décision, puis ce qui mérite d’être regardé maintenant/)).toBeTruthy();
   });
 });
 
@@ -197,7 +202,7 @@ describe('“Blocking questions”, in English', () => {
     const section = await screen.findByRole('region', { name: 'Blocking questions' });
     const [oldest, , newest] = rows(section);
     if (!oldest || !newest) throw new Error('trois Barrières attendues');
-    expect(visible(section)).toContain('3 barriers');
+    expect(visible(section)).toContain('3 Barriers');
 
     expect(visible(newest)).toContain('holds Publier la page bdesk-1');
     expect(visible(newest)).toContain('placed 3 days ago');

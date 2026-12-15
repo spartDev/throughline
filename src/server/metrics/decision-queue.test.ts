@@ -70,6 +70,11 @@ interface FakeProject {
   status?: 'ok' | 'unreadable';
   /** La lecture de ses tickets échoue (le résumé léger d'un Projet hors de la requête). */
   issuesFail?: boolean;
+  /**
+   * La lecture de son historique échoue, celle de ses tickets non : un SQL stocké d'une ancienne époque du schéma, que seule la lecture de l'historique relit
+   * (ADR 0005), ou le délai de la lecture de l'historique dépassé.
+   */
+  historiesFail?: boolean;
   /** Retarde la lecture de ses tickets. */
   issuesDelayMs?: number;
 }
@@ -108,7 +113,9 @@ function fakeProjects(world: Record<string, FakeProject>) {
     },
     async histories(id) {
       calls.histories.push(id);
-      return (find(id).tickets ?? []).map(({ history }) => history);
+      const project = find(id);
+      if (project.historiesFail) throw new ProjectUnreadableError(id, 'la lecture a dépassé 60 s');
+      return (project.tickets ?? []).map(({ history }) => history);
     },
     async issue() {
       throw new Error('inutile ici');
@@ -149,7 +156,7 @@ describe('File de décisions : la Capacité de décision et la Porte humaine sat
 
     const response = await home(metrics);
 
-    expect(queueOf(response).global).toEqual({ observed: 5, capacity: 5, state: 'at', unreadable: 0 });
+    expect(queueOf(response).global).toEqual({ observed: 5, capacity: 5, state: 'at', counted: 2, unreadable: 0 });
     expect(queueOf(response).eligible).toEqual(['atelier', 'rivage']);
     expect(ids(response)).toEqual(['atelier/at-1', 'atelier/at-2', 'rivage/ri-1', 'rivage/ri-2', 'atelier/at-3']);
     expect(queueOf(response).items[0]).toMatchObject({ since: ago(30 * HOUR).toISOString(), duration: 30 * HOUR, waitingValidation: true });
@@ -163,7 +170,7 @@ describe('File de décisions : la Capacité de décision et la Porte humaine sat
     const page = await pageOf(metrics, 'atelier');
 
     expect(ids(page)).toEqual(['atelier/at-1', 'atelier/at-2', 'atelier/at-3']);
-    expect(queueOf(page).global).toEqual({ observed: 6, capacity: 5, state: 'over', unreadable: 0 });
+    expect(queueOf(page).global).toEqual({ observed: 6, capacity: 5, state: 'over', counted: 2, unreadable: 0 });
     expect(queueOf(page).eligible).toEqual(['atelier']);
     expect(JSON.stringify(page)).not.toMatch(/Titre de ri-/);
     expect(queueOf(await home(metrics)).global).toEqual(queueOf(page).global);
@@ -181,14 +188,14 @@ describe('File de décisions : la Capacité de décision et la Porte humaine sat
     clock = new Date(NOW.getTime() + 5 * MINUTE);
     const after = await pageOf(metrics, 'atelier');
 
-    expect(queueOf(after).global).toEqual({ observed: 5, capacity: 5, state: 'at', unreadable: 0 });
+    expect(queueOf(after).global).toEqual({ observed: 5, capacity: 5, state: 'at', counted: 2, unreadable: 0 });
     expect(after.generatedAt).toBe(clock.toISOString());
   });
 
   it('A06 : une capacité de 2, configurée, s’applique', async () => {
     const { metrics } = serviceOf(fiveOnTwo(), { decisionCapacity: 2 });
 
-    expect(queueOf(await home(metrics)).global).toEqual({ observed: 5, capacity: 2, state: 'over', unreadable: 0 });
+    expect(queueOf(await home(metrics)).global).toEqual({ observed: 5, capacity: 2, state: 'over', counted: 2, unreadable: 0 });
   });
 
   it('A07 : deux tickets de même identifiant et de même date dans deux Projets font deux lignes, chacune de son Projet, dans un ordre stable', async () => {
@@ -219,12 +226,12 @@ describe('File de décisions : la Capacité de décision et la Porte humaine sat
     };
     const { metrics } = serviceOf(world);
 
-    const four: DecisionLoad = { observed: 4, capacity: 5, state: 'unknown', unreadable: 1 };
+    const four: DecisionLoad = { observed: 4, capacity: 5, state: 'unknown', counted: 2, unreadable: 1 };
     expect(queueOf(await home(metrics)).global).toEqual(four);
     expect(queueOf(await pageOf(metrics, 'atelier')).global).toEqual(four);
 
     world.rivage = { head: 'h2', tickets: [...world.rivage!.tickets!, waiting('ri-3', ago(HOUR)), waiting('ri-4', ago(HOUR))] };
-    const six: DecisionLoad = { observed: 6, capacity: 5, state: 'over', unreadable: 1 };
+    const six: DecisionLoad = { observed: 6, capacity: 5, state: 'over', counted: 2, unreadable: 1 };
     expect(queueOf(await home(metrics)).global).toEqual(six);
     expect(queueOf(await pageOf(metrics, 'atelier')).global).toEqual(six);
   });
@@ -275,6 +282,9 @@ describe('File de décisions : le même compte, la même capacité et le même �
     ['6 pour 5', () => ({ ...fiveOnTwo(), colline: { tickets: [working('co-1'), waiting('co-2', ago(DAY))] } })],
     ['un Projet illisible', () => ({ ...fiveOnTwo(), colline: { status: 'unreadable' } })],
     ['aucun Projet n’a À valider', () => ({ atelier: { tickets: [working('at-1')] }, rivage: { tickets: [] } })],
+    // L'historique de colline ne se lit pas, ses tickets si : il se compte par son résumé partout, sa propre page comprise.
+    ['l’historique d’un Projet ne se lit pas, ses tickets si', () => ({ ...fiveOnTwo(), colline: { tickets: [waiting('co-1', ago(HOUR))], historiesFail: true } })],
+    ['ni l’historique ni les tickets d’un Projet ne se lisent', () => ({ ...fiveOnTwo(), colline: { tickets: [waiting('co-1', ago(HOUR))], historiesFail: true, issuesFail: true } })],
     ['une Barrière, une Epic et un ticket fermé À valider par le passé', () => ({
       atelier: {
         tickets: [
@@ -296,6 +306,33 @@ describe('File de décisions : le même compte, la même capacité et le même �
     for (const id of Object.keys(projects).filter((candidate) => projects[candidate]!.status !== 'unreadable')) {
       expect(queueOf(await pageOf(metrics, id)).global).toEqual(expected);
     }
+  });
+
+  it('l’historique d’un Projet ne se lit pas, ses tickets si : ses demandes sont comptées partout, et dites sans ligne là où on le demande', async () => {
+    const { metrics } = serviceOf({ ...fiveOnTwo(), colline: { tickets: [waiting('co-1', ago(HOUR))], historiesFail: true } });
+    const six: DecisionLoad = { observed: 6, capacity: 5, state: 'over', counted: 3, unreadable: 0 };
+
+    const onHome = await home(metrics);
+    expect(onHome.unreadable.map(({ id }) => id)).toEqual(['colline']); // ses Signaux et ses lignes manquent
+    expect(queueOf(onHome)).toMatchObject({ undetailed: 1, global: six });
+    expect(ids(onHome)).not.toContain('colline/co-1');
+
+    const own = await pageOf(metrics, 'colline');
+    expect(own.projects).toEqual([]);
+    expect(queueOf(own)).toEqual({ items: [], undetailed: 1, eligible: [], global: six });
+    expect(queueOf(await pageOf(metrics, 'atelier'))).toMatchObject({ undetailed: 0, global: six });
+  });
+
+  it('l’analyse d’un Projet en cache, puis ses tickets illisibles un instant au même HEAD : l’accueil et la page d’un autre gardent le même compte', async () => {
+    const world = fiveOnTwo();
+    const { metrics } = serviceOf(world);
+    const five: DecisionLoad = { observed: 5, capacity: 5, state: 'at', counted: 2, unreadable: 0 };
+    expect(queueOf(await home(metrics)).global).toEqual(five);
+
+    world.rivage!.issuesFail = true;
+
+    expect(queueOf(await home(metrics)).global).toEqual(five);
+    expect(queueOf(await pageOf(metrics, 'atelier')).global).toEqual(five);
   });
 });
 
@@ -331,6 +368,20 @@ describe('File de décisions : ce qu’elle coûte (ADR 0011)', () => {
     expect(calls.histories).toEqual(['atelier']);
   });
 
+  it('après l’accueil, sans commit entre-temps, la page d’un Projet ne relit les tickets d’aucun autre : leur analyse au même HEAD donne leur compte', async () => {
+    const { metrics, calls } = serviceOf({ ...fiveOnTwo(), colline: { tickets: [] } });
+    await home(metrics);
+    calls.head.length = 0;
+    calls.issues.length = 0;
+    calls.histories.length = 0;
+
+    await pageOf(metrics, 'atelier');
+
+    expect(sorted(calls.head)).toEqual(['atelier', 'colline', 'rivage']);
+    expect(calls.issues).toEqual([]);
+    expect(calls.histories).toEqual([]);
+  });
+
   it('la requête du kanban, sans file, ne lit aucun autre Projet', async () => {
     const { metrics, calls } = serviceOf({ ...fiveOnTwo(), colline: { tickets: [] } });
 
@@ -358,11 +409,11 @@ describe('File de décisions : ce qu’elle coûte (ADR 0011)', () => {
 
     const page = await pageOf(metrics, 'atelier');
     expect(ids(page)).toEqual(['atelier/at-1', 'atelier/at-2', 'atelier/at-3']);
-    expect(queueOf(page).global).toEqual({ observed: 5, capacity: 5, state: 'unknown', unreadable: 1 });
+    expect(queueOf(page).global).toEqual({ observed: 5, capacity: 5, state: 'unknown', counted: 2, unreadable: 1 });
 
     world.atelier!.tickets!.push(waiting('at-5', ago(MINUTE)));
     world.atelier!.head = 'h2';
-    expect(queueOf(await pageOf(metrics, 'atelier')).global).toEqual({ observed: 6, capacity: 5, state: 'over', unreadable: 1 });
+    expect(queueOf(await pageOf(metrics, 'atelier')).global).toEqual({ observed: 6, capacity: 5, state: 'over', counted: 2, unreadable: 1 });
   });
 
   it('un demandeur qui part est libéré aussitôt, sans attendre le résumé des autres', async () => {

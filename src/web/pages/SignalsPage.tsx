@@ -13,7 +13,7 @@ import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
-import { DecisionQueueSection, type QueueShown, queueShown } from './DecisionQueue';
+import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially } from './DecisionQueue';
 import { NoProjects } from './GlobalPage';
 import { HumanGates } from './HumanGates';
 import { Page } from './Page';
@@ -85,7 +85,7 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
         </div>
       )}
       {lead}
-      {response ? <SignalGroups response={response} queue={queueShown(response, project)} /> : null}
+      {response ? <SignalGroups response={response} queue={queueShown(response, project)} local={project !== undefined} /> : null}
     </Page>
   );
 }
@@ -98,15 +98,23 @@ const NOT_GROUPED: readonly ApiSignal['kind'][] = ['waitingValidation'];
 
 /**
  * Les Signaux, par sorte. La Porte humaine saturée, quand la page ne montre pas de file pour la dire dans son en-tête (la page d'un Projet sans À valider),
- * vient en tête, en groupe à part : un Signal de l'utilisateur, pas d'un Projet. `queue` : ce que la page fait de la File de décisions (`queueShown`).
+ * vient en tête, en groupe à part : un Signal de l'utilisateur, pas d'un Projet. `queue` : ce que la page fait de la File de décisions (`queueShown`) ; `local` :
+ * la page d'un Projet.
+ *
+ * Sans Signal à grouper, le titre de l'avis ne dit que ce qui est sûr : « Rien à regarder » seulement quand tout a été lu et que rien n'attend ; « Aucun Signal »
+ * sous des Barrières ou des demandes ; « Aucun autre Signal » sous une file qui en porte déjà un ; et, quand un compte manque ou qu'un Projet de la page n'a pas pu
+ * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet ») : ce qui manque ne peut pas se dire absent.
  */
-function SignalGroups({ response, queue }: { response: SignalsResponse; queue: QueueShown }) {
+function SignalGroups({ response, queue, local }: { response: SignalsResponse; queue: QueueShown; local: boolean }) {
   const named = useProjectNamer();
   const { language, t } = useLanguage();
   const projects = response.projects.map(named);
   const saturated = queue === 'hidden' && response.decisionQueue?.global.state === 'over' ? response.decisionQueue.global : null;
   // Sous des Barrières ou des demandes, « Rien à regarder » contredirait la page : il n'y a alors qu'aucun Signal.
   const awaiting = response.humanGates.length > 0 || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
+  const other = queueCarriesSignal(response, queue);
+  const scope = readsPartially(response) ? (local ? 'project' : 'read') : 'all';
+  const title = awaiting || other || scope !== 'all' ? t.shell.signalsPage.noSignalsTitle(other, scope) : t.shell.signalsPage.nothingTitle;
   const help: Partial<Record<ApiSignal['kind'], string>> = {
     stalledFlow: t.metrics.metricHelp.stalledFlow,
     risingStock: t.metrics.metricHelp.risingStock,
@@ -126,10 +134,10 @@ function SignalGroups({ response, queue }: { response: SignalsResponse; queue: Q
       {unavailable ? (
         // Aucun Projet lu : ni « Rien à regarder », ni zéro. L'avis des Projets illisibles, juste au-dessus, dit pourquoi ; l'en-tête de la file, de quoi actualiser.
         <Notice icon={CircleAlert} title={t.shell.signalsPage.unavailableTitle}>
-          <p>{t.shell.signalsPage.unavailable}</p>
+          <p>{local ? t.shell.signalsPage.unavailableHere : t.shell.signalsPage.unavailable}</p>
         </Notice>
       ) : groups.length === 0 && !saturated ? (
-        <Notice icon={CircleCheck} title={awaiting ? t.shell.signalsPage.noSignalsTitle : t.shell.signalsPage.nothingTitle}>
+        <Notice icon={scope === 'all' ? CircleCheck : CircleAlert} title={title}>
           <p>{t.shell.signalsPage.nothing}</p>
         </Notice>
       ) : (
