@@ -27,6 +27,7 @@ export function Page({
   title,
   loadingWidth = 'w-40',
   description,
+  banner,
   eyebrow,
   children,
   wide = false,
@@ -36,6 +37,8 @@ export function Page({
   /** La largeur du squelette du titre tant qu'il charge, une classe Tailwind : celle du titre qu'il remplace (`w-2/3` pour un nom d'Epic), pour qu'il ne saute pas à l'arrivée du texte. */
   loadingWidth?: string;
   description?: ReactNode;
+  /** Une bande d'accueil remplace l'introduction visible. Le même h1 reste le repère de navigation et renvoie à son résumé. */
+  banner?: { summaryId: string; content: ReactNode };
   eyebrow?: ReactNode;
   children?: ReactNode;
   wide?: boolean;
@@ -56,8 +59,10 @@ export function Page({
   return (
     <div
       className={cx(
-        'mx-auto flex w-full min-w-0 flex-col px-4 py-6 md:py-8',
-        wide ? 'gap-4 md:px-5' : 'max-w-4xl gap-7 md:px-8',
+        'mx-auto flex w-full min-w-0 flex-col px-4',
+        banner ? 'gap-4 pb-6 pt-2 md:gap-5 md:py-5' : 'py-6 md:py-8',
+        wide ? 'gap-4 md:px-5' : 'max-w-4xl md:px-8',
+        !banner && !wide && 'gap-7',
       )}
     >
       <header className="min-w-0">
@@ -66,16 +71,18 @@ export function Page({
         <h1
           data-skeleton={loading ? '' : undefined}
           aria-label={loading ? t.shell.pages.loadingTitle : undefined}
+          aria-describedby={banner?.summaryId}
           className={cx(
             'wrap-anywhere text-2xl font-extrabold tracking-[-0.015em] text-ink md:text-[1.75rem] md:leading-9',
             // Le titre prend le focus par programme à l'arrivée d'une page qu'un « Réessayer » a rechargée (voir `useRetryFocus`) : son contour (au clavier
             // seulement) entoure le texte, pas toute la largeur de l'en-tête. Pas pour un squelette, dont la largeur en pourcentage tomberait à zéro.
             !loading && TIGHT_OUTLINE,
+            banner && 'sr-only focus:not-sr-only',
           )}
         >
           {loading ? <Skeleton className={cx('h-7', loadingWidth)} /> : text}
         </h1>
-        {description ? <p className="mt-1.5 max-w-[68ch] wrap-anywhere text-[0.9375rem] leading-6 text-ink-2">{description}</p> : null}
+        {banner ? banner.content : description ? <p className="mt-1.5 max-w-[68ch] wrap-anywhere text-[0.9375rem] leading-6 text-ink-2">{description}</p> : null}
       </header>
       {children}
     </div>

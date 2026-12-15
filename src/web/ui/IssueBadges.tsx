@@ -115,8 +115,8 @@ export function PriorityGlyph({
  * masquées (une carte d'une colonne étroite du tableau) ; le code, qui dit la priorité en clair, et le libellé restent.
  */
 export function PriorityBadge({ priority, className, glyphClassName }: { priority: number; className?: string; glyphClassName?: string | undefined }) {
-  const meta = priorityMeta(priority);
-  const t = useT();
+  const { language, t } = useLanguage();
+  const meta = priorityMeta(priority, language);
   return (
     <span
       className={cx('inline-flex items-center gap-1.5 text-ink-2', className)}

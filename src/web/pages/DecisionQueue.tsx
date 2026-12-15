@@ -1,4 +1,4 @@
-import { Clock, RefreshCw, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Clock, FileText, GitMerge, MessageSquareText, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { type MouseEvent, useEffect, useId, useRef } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { ticketTitle } from '../data/helpers';
@@ -10,6 +10,7 @@ import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift } from '../lib/focus';
 import { titleOf, watchContent, zoneOf } from '../lib/zoneFocus';
 import { MetricHelp } from '../metrics/MetricHelp';
+import { SpokenText } from '../metrics/SpokenText';
 import { paths } from '../paths';
 import { Button } from '../ui/Button';
 import { PriorityBadge, TypeGlyph } from '../ui/IssueBadges';
@@ -23,8 +24,7 @@ import { type NamedProject, ProjectName } from './ProjectName';
  *
  * Ce que la page montre selon la réponse (`queueShown`) :
  * - aucun compte n'a pu être établi, d'aucun Projet : la file est indisponible, et rien ne dit zéro ;
- * - sur l'accueil, la file dès qu'un Projet en a une, qu'un compte manque (l'état est alors inconnu, et la page ne le tait pas) ou que des demandes sont
- *   comptées sans ligne ; sinon pas de file, la page d'avant ;
+ * - sur l'accueil, la phrase du Brief dit le compte ou ce qui manque ; la section ne vient qu'avec ses demandes détaillées ;
  * - sur la page d'un Projet qui n'a pas pu être lu, la file dit qu'il ne l'a pas été, avec le compte de tous les Projets ; d'un Projet lu qui n'a pas À valider, pas
  *   de file, la page d'avant (la Porte humaine saturée établie, même ailleurs, se lit alors parmi les Signaux) ;
  * - sinon la file, même vide (« Aucune validation en attente », seulement quand tout a été lu : une lecture partielle dit « au moins »).
@@ -55,7 +55,7 @@ export const queueCarriesSignal = (response: SignalsResponse, shown: QueueShown)
   shown === 'shown' && Boolean(response.decisionQueue && (response.decisionQueue.global.state === 'over' || response.decisionQueue.items.some((item) => item.waitingValidation)));
 
 /** La requête des Signaux, telle que l'en-tête de la file la lit : de quoi actualiser, et si la dernière relecture a échoué. */
-interface Refresh {
+export interface Refresh {
   refetch: () => unknown;
   isFetching: boolean;
   isRefetchError: boolean;
@@ -80,6 +80,31 @@ function rowLeftFrom(state: unknown): string | null {
 const opensHere = (event: MouseEvent<HTMLAnchorElement>) => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 const rowKey = ({ project, ticket }: Pick<DecisionQueueItem, 'project' | 'ticket'>) => `${project}/${ticket.id}`;
+
+/** Lors d'un Retour, le navigateur peut encore rétablir le défilement après le changement de focus. Respecter un focus déplacé entre-temps. */
+function revealOnReturn(target: Element, block: ScrollLogicalPosition) {
+  const focused = document.activeElement;
+  target.scrollIntoView?.({ block });
+  requestAnimationFrame(() => {
+    if (document.activeElement === focused && target.isConnected) target.scrollIntoView?.({ block });
+  });
+}
+
+/** Le lien de la carte ou de la ligne rend le focus à la demande entière, même quand elle a changé de place. */
+function focusRequest(slot: HTMLElement | null, row: string) {
+  const request = slot?.querySelector(`[data-queue-row="${CSS.escape(row)}"]`);
+  if (!request || !focusElement(request.querySelector('a'))) return false;
+  revealOnReturn(request, 'nearest');
+  return true;
+}
+
+function focusHeading(slot: Element, section: HTMLElement | null) {
+  const zone = zoneOf(slot);
+  const heading = section?.querySelector('h2') ?? (zone && titleOf(zone));
+  if (!focusContainer(heading)) return focusContainer(zone);
+  if (heading) revealOnReturn(heading, 'center');
+  return true;
+}
 
 export function DecisionQueueSection({
   response,
@@ -115,11 +140,10 @@ export function DecisionQueueSection({
   useEffect(() => {
     const slot = slotRef.current;
     if (slot === null) return undefined;
-    return watchContent(slot, (from) => {
-      const queueTitle = titleRef.current?.querySelector('h2') ?? null;
-      if (queueTitle?.isConnected) return focusContainer(queueTitle);
-      const zone = zoneOf(from);
-      return (zone !== null && focusContainer(titleOf(zone))) || focusContainer(zone);
+    return watchContent(slot, (from, gone) => {
+      // Quand une ligne devient la carte ou l'inverse, son lien change mais la demande reste.
+      const row = gone?.closest('[data-queue-row]')?.getAttribute('data-queue-row');
+      return Boolean(row && focusRequest(slot, row)) || focusHeading(from, titleRef.current);
     });
   }, []);
 
@@ -134,39 +158,47 @@ export function DecisionQueueSection({
     [key],
   );
   useEffect(() => {
-    if (shown !== 'shown' || served.current) return;
+    if (served.current) return;
     served.current = true;
     const row = rowLeftFrom(state);
     if (row === null || navigation !== 'POP' || (visits?.size ?? 0) < 2) return;
     const main = document.querySelector('main');
     if (!focusIsAdrift() && document.activeElement !== main) return;
-    const link = slotRef.current?.querySelector(`[data-queue-row="${CSS.escape(row)}"] a`) ?? null;
-    // La ligne entière à l'écran, pas seulement son titre : son attente et ses preuves sont ce qu'on revient lire.
-    if (focusElement(link)) link?.closest('li')?.scrollIntoView?.({ block: 'nearest' });
-    else focusContainer(titleRef.current?.querySelector('h2') ?? null);
-  }, [shown, key, state, navigation, visits]);
+    const slot = slotRef.current;
+    if (slot && !focusRequest(slot, row)) focusHeading(slot, titleRef.current);
+  }, [key, state, navigation, visits]);
 
   const local = project !== undefined;
-  if (!queue) return <div ref={slotRef} className="contents" />;
+  if (!queue || (!local && (shown !== 'shown' || queue.items.length === 0))) return <div ref={slotRef} className="contents" />;
+  const { brief } = t.shell;
+  const title = local ? text.title : brief.title;
 
   return (
     <div ref={slotRef} className="contents">
       <section aria-labelledby={titleId} data-decision-queue="" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1">
           <div ref={titleRef} className="flex min-w-0 items-center gap-0.5">
-            <SectionTitle id={titleId}>{text.title}</SectionTitle>
-            <MetricHelp title={text.title} help={text.help} />
+            <SectionTitle id={titleId}>{title}</SectionTitle>
+            {!local ? (
+              <span className="ml-2 wrap-anywhere rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
+                {brief.requests(format.formatCount(queue.global.observed), queue.global.observed, queue.global.unreadable > 0)}
+              </span>
+            ) : null}
+            <MetricHelp title={title} help={local ? text.help : `${text.title}. ${text.help}`} />
           </div>
-          {shown === 'unavailable' ? (
-            <p className="wrap-anywhere text-ink-2">{text.unavailable}</p>
-          ) : (
+          {local ? (
             <>
-              {local ? <LocalLoad queue={queue} unread={unreadHere(response, project)} /> : null}
-              <GlobalLoad load={queue.global} />
-              {!local && queue.undetailed > 0 ? <p className="wrap-anywhere text-ink-2">{text.undetailed(format.formatCount(queue.undetailed), queue.undetailed)}</p> : null}
+              {shown === 'unavailable' ? (
+                <p className="wrap-anywhere text-ink-2">{text.unavailable}</p>
+              ) : (
+                <>
+                  <LocalLoad queue={queue} unread={unreadHere(response, project)} />
+                  <GlobalLoad load={queue.global} />
+                </>
+              )}
+              <Freshness generatedAt={response.generatedAt} refresh={refresh} />
             </>
-          )}
-          <Freshness generatedAt={response.generatedAt} refresh={refresh} />
+          ) : null}
         </div>
         {shown === 'shown' ? <Requests queue={queue} projects={projects} local={local} /> : null}
       </section>
@@ -207,18 +239,22 @@ function GlobalLoad({ load }: { load: DecisionLoad }) {
         {t.shell.signalsPage.separator}
         {count}
       </span>
-      <span
-        className={cx(
-          'inline-flex items-center gap-1 rounded-full border px-2 text-xs font-medium',
-          // Posée sur le fond de la page : le texte d'alerte y garde son contraste AA (`design/contrast.test.ts`), sans aplat.
-          load.state === 'over' ? 'border-danger/40 text-danger' : 'border-line-strong text-ink-2',
-        )}
-      >
-        {load.state === 'over' ? <TriangleAlert size={12} aria-hidden="true" /> : null}
-        {text.states[load.state]}
-      </span>
+      <LoadBadge state={load.state} />
       {partial ? <span className="wrap-anywhere">{text.unreadable(format.formatCount(load.unreadable), load.unreadable)}</span> : null}
     </p>
+  );
+}
+
+export function LoadBadge({ state }: { state: DecisionLoad['state'] }) {
+  const { t } = useLanguage();
+  return (
+    <span data-decision-load={state} className={cx(
+      'inline-flex items-center gap-1 rounded-full border px-2 text-xs font-medium',
+      state === 'over' ? 'border-danger/40 text-danger' : 'border-line-strong text-ink-2',
+    )}>
+      {state === 'over' ? <TriangleAlert size={12} aria-hidden="true" /> : null}
+      {t.shell.decisionQueue.states[state]}
+    </span>
   );
 }
 
@@ -226,13 +262,13 @@ function GlobalLoad({ load }: { load: DecisionLoad }) {
  * L'instant du calcul et de quoi actualiser ; si la dernière relecture a échoué, ce qui est affiché est le calcul d'avant, et la ligne le dit. Sans région d'annonce :
  * le bandeau de l'échec (`RefreshFailedBanner`) l'annonce déjà, une seconde voix le dirait deux fois.
  */
-function Freshness({ generatedAt, refresh }: { generatedAt: string; refresh: Refresh }) {
+export function Freshness({ generatedAt, refresh, computed }: { generatedAt: string; refresh: Refresh; computed?: string }) {
   const { t } = useLanguage();
   const format = useFormat();
   const text = t.shell.decisionQueue;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
-      <time dateTime={generatedAt}>{text.computedAt(format.formatInstant(generatedAt))}</time>
+      <time dateTime={generatedAt}>{computed ?? text.computedAt(format.formatInstant(generatedAt))}</time>
       {refresh.isRefetchError ? (
         <p className="inline-flex items-center gap-1 wrap-anywhere text-ink">
           <TriangleAlert size={12} aria-hidden="true" className="shrink-0 text-danger" />
@@ -253,49 +289,130 @@ function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: 
   const text = t.shell.decisionQueue;
   const { pathname, search, hash, state } = useLocation();
   const navigate = useNavigate();
-  if (queue.items.length === 0) {
-    // Vide et mesurée : tout a été lu, et tout ce qui est compté a sa ligne. Une lecture partielle ne dit pas « aucune » (l'en-tête dit « au moins »), ni une
-    // file dont des demandes sont comptées sans ligne (l'en-tête le dit) ; la page d'un Projet a dit son propre compte.
-    return local || queue.global.unreadable > 0 || queue.undetailed > 0 ? null : <p className="text-ink-2">{text.empty}</p>;
+  const only = !local && queue.items.length === 1;
+  const Wrapper = only ? 'div' : 'ol';
+  const Row = only ? 'article' : 'li';
+  if (!queue.items.length) return null;
+
+  function openRequest(event: MouseEvent<HTMLAnchorElement>, item: DecisionQueueItem) {
+    if (!opensHere(event)) return;
+    // L'entrée qu'on quitte garde sa ligne, puis le Panneau s'ouvre dans l'entrée suivante : deux navigations, l'une après l'autre (lancée pendant la
+    // première, la seconde l'interromprait, et l'entrée ne garderait rien).
+    event.preventDefault();
+    void (async () => {
+      await navigate({ pathname, search, hash }, { replace: true, state: leftFromRow(state, rowKey(item)) });
+      await navigate(paths.issue(item.project, item.ticket.id));
+    })();
   }
+
   return (
-    <ol aria-label={text.list} className="flex flex-col divide-y divide-line rounded-lg border border-line border-l-4 border-l-accent bg-panel">
-      {queue.items.map((item) => (
-        <li key={rowKey(item)} data-queue-row={rowKey(item)} className="flex min-w-0 flex-col gap-1 px-3 py-2.5">
-          <Request
-            item={item}
-            projects={projects}
-            onOpen={(event) => {
-              if (!opensHere(event)) return;
-              // L'entrée qu'on quitte garde sa ligne, puis le Panneau s'ouvre dans l'entrée suivante : deux navigations, l'une après l'autre (lancée pendant la
-              // première, la seconde l'interromprait, et l'entrée ne garderait rien).
-              event.preventDefault();
-              void (async () => {
-                await navigate({ pathname, search, hash }, { replace: true, state: leftFromRow(state, rowKey(item)) });
-                await navigate(paths.issue(item.project, item.ticket.id));
-              })();
-            }}
-          />
-        </li>
-      ))}
-    </ol>
+    <Wrapper
+      aria-label={only ? undefined : text.list}
+      className={cx('flex min-w-0 flex-col divide-y divide-line border border-line bg-panel', local ? 'rounded-lg border-l-4 border-l-accent' : 'rounded-xl')}
+    >
+      {queue.items.map((item, index) => {
+        const featured = !local && index === 0;
+        return (
+          <Row
+            key={featured ? `featured:${rowKey(item)}` : rowKey(item)}
+            data-queue-row={rowKey(item)}
+            data-featured={featured ? '' : undefined}
+            className={cx(
+              // Au retour, garder la demande au-dessous du bandeau collant et, sur téléphone, au-dessus de la barre des onglets.
+              'flex min-w-0 scroll-mt-14 scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] flex-col md:scroll-mb-2',
+              featured ? 'gap-2 p-3 sm:gap-3 sm:p-5' : 'gap-1 px-3 py-2.5',
+            )}
+          >
+            <Request item={item} projects={projects} featured={featured} onOpen={(event) => openRequest(event, item)} />
+          </Row>
+        );
+      })}
+    </Wrapper>
   );
 }
 
-/** Une demande : son titre (le lien vers son Panneau), son identifiant et sa priorité ; son Projet et son attente ; ses preuves et ses autres états, en toutes lettres. */
-function Request({ item, projects, onOpen }: { item: DecisionQueueItem; projects: NamedProject[]; onOpen: (event: MouseEvent<HTMLAnchorElement>) => void }) {
+interface RequestProps {
+  item: DecisionQueueItem;
+  projects: NamedProject[];
+  onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
+}
+
+/** La carte du Brief et les lignes de la file décrivent la même demande, à deux niveaux de lecture. */
+function Request({ item, projects, onOpen, featured }: RequestProps & { featured: boolean }) {
   const { language, t } = useLanguage();
   const format = useFormat();
-  const text = t.shell.decisionQueue;
+  const { decisionQueue: text, brief } = t.shell;
   const { ticket, sendBacks } = item;
+  const titleId = useId();
   const origins = (['review', 'integration', 'validation'] as const).filter((origin) => sendBacks[origin] > 0);
   const evidence = [
-    text.writtenIntent[item.writtenIntent],
+    (featured ? brief : text).writtenIntent[item.writtenIntent],
     text.rounds(format.formatCount(item.reviewRounds), item.reviewRounds),
     text.sendBacks(origins.map((origin) => text.sendBackOrigin[origin](format.formatCount(sendBacks[origin])))),
     item.integrationObserved ? text.integration.observed : text.integration.notObserved,
   ];
   const states = [...(item.blocked ? [text.blocked] : []), ...item.signals.map((kind) => t.shell.signals.kinds[kind])];
+  const other = states.length > 0 ? (
+    <span className="font-medium text-ink">
+      {text.otherSignals}
+      {states.join(', ')}
+    </span>
+  ) : null;
+  const waiting = featured && item.waitingValidation ? brief.overdue : text.waiting;
+  const age = <SpokenText written={waiting(format.formatDuration(item.duration))} spoken={waiting(format.spokenDuration(item.duration))} />;
+  if (featured) {
+    const icons = [FileText, MessageSquareText, RotateCcw, GitMerge];
+    return (
+      <>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-medium text-ink-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <TypeGlyph type={ticket.type} size={16} />
+            <span className="min-w-0 wrap-anywhere font-bold text-accent">
+              <ProjectName id={item.project} projects={projects} />
+            </span>
+            <span className="min-w-0 wrap-anywhere font-mono">{ticket.id}</span>
+            <PriorityBadge priority={ticket.priority} className="text-xs" />
+          </div>
+          <time
+            dateTime={item.since}
+            title={format.formatDateTime(item.since)}
+            className={cx('inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 wrap-anywhere', item.waitingValidation ? 'bg-danger-soft text-danger' : 'bg-well')}
+          >
+            <Clock size={14} aria-hidden="true" className="shrink-0" />
+            {age}
+          </time>
+        </div>
+        <div>
+          <h3 id={titleId} className="wrap-anywhere text-lg font-bold leading-tight tracking-tight text-ink sm:text-xl">
+            <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
+            {ticketTitle(ticket, language)}
+          </h3>
+          <p className="mt-1 text-ui text-ink-2">{brief.questionMissing}</p>
+        </div>
+        <ul aria-label={brief.evidence} className="order-last flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2 sm:order-none">
+          {evidence.map((piece, i) => {
+            const Icon = icons[i]!;
+            return (
+              <li key={i} className="inline-flex min-w-0 items-start gap-1.5 wrap-anywhere">
+                <Icon size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-3" />
+                {piece}
+              </li>
+            );
+          })}
+        </ul>
+        {other ? <p className="order-last wrap-anywhere text-xs sm:order-none">{other}</p> : null}
+        <Link
+          to={paths.issue(item.project, ticket.id)}
+          onClick={onOpen}
+          aria-describedby={titleId}
+          className="inline-flex min-h-11 max-w-full items-center gap-2 self-start rounded-lg bg-accent px-4 py-2 text-ui font-semibold text-accent-ink hover:underline sm:min-h-9"
+        >
+          {brief.open}
+          <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      </>
+    );
+  }
   return (
     <>
       {/* Le pictogramme hors du flux du texte, dans le retrait du paragraphe, en face de sa première ligne : il y reste quelle que soit la longueur du titre, même
@@ -316,7 +433,7 @@ function Request({ item, projects, onOpen }: { item: DecisionQueueItem; projects
         <span aria-hidden="true">·</span>
         <time dateTime={item.since} title={format.formatDateTime(item.since)} className="inline-flex items-center gap-1">
           <Clock size={12} aria-hidden="true" className="shrink-0" />
-          {text.waiting(format.formatDuration(item.duration))}
+          {age}
         </time>
         {item.waitingValidation ? (
           <span className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 font-medium text-danger">
@@ -327,15 +444,7 @@ function Request({ item, projects, onOpen }: { item: DecisionQueueItem; projects
       </p>
       <p className="wrap-anywhere text-xs text-ink-2">
         {evidence.join(' · ')}
-        {states.length > 0 ? (
-          <>
-            {' · '}
-            <span className="font-medium text-ink">
-              {text.otherSignals}
-              {states.join(', ')}
-            </span>
-          </>
-        ) : null}
+        {other ? <> · {other}</> : null}
       </p>
     </>
   );
