@@ -1,6 +1,5 @@
 import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useId } from 'react';
-import { Link } from 'react-router';
 import { useProjects, useSignals } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
 import { UnreadableProjects } from '../metrics/Notices';
@@ -15,7 +14,7 @@ import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { Brief } from './Brief';
 import { BriefActions } from './BriefActions';
-import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially } from './DecisionQueue';
+import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially, SignalsLink } from './DecisionQueue';
 import { NoProjects } from './GlobalPage';
 import { HumanGates } from './HumanGates';
 import { Page } from './Page';
@@ -181,9 +180,9 @@ function SaturatedGate({ load }: { load: DecisionLoad }) {
       <p className="flex min-w-0 items-start gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-ink-2">
         <TriangleAlert size={14} aria-hidden="true" className="mt-1 shrink-0 text-danger" />
         <span className="wrap-anywhere">
-          <Link to={paths.home()} className="font-medium text-ink hover:underline">
+          <SignalsLink to={paths.home()} className="font-medium text-ink hover:underline">
             {t.shell.decisionQueue.allProjects}
-          </Link>
+          </SignalsLink>
           {t.shell.signalsPage.separator}
           {t.shell.signals.saturatedGateSentence(format.formatCount(load.observed), format.formatCount(load.capacity), load.unreadable > 0)}
         </span>
@@ -225,9 +224,9 @@ function SignalRow({ signal, projects }: { signal: ApiSignal; projects: NamedPro
   if (!('ticket' in signal)) {
     return (
       <p className="wrap-anywhere text-ink-2">
-        <Link to={paths.kanban(signal.project)} className="font-medium text-ink hover:underline">
+        <SignalsLink to={paths.kanban(signal.project)} className="font-medium text-ink hover:underline">
           <ProjectName id={signal.project} projects={projects} />
-        </Link>
+        </SignalsLink>
         {t.shell.signalsPage.separator}
         {signalSentence(signal, language)}
       </p>
@@ -237,9 +236,9 @@ function SignalRow({ signal, projects }: { signal: ApiSignal; projects: NamedPro
   return (
     <>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <Link to={paths.issue(signal.project, signal.ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
+        <SignalsLink to={paths.issue(signal.project, signal.ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
           {title}
-        </Link>
+        </SignalsLink>
         <span className="wrap-anywhere font-mono text-xs text-ink-3">{signal.ticket.id}</span>
       </p>
       <p className="wrap-anywhere text-xs text-ink-2">

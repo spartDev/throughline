@@ -257,6 +257,37 @@ describe('De l’accueil à l’épisode et retour', () => {
     expect(document.activeElement).not.toBe(link(next.planAfter));
   });
 
+  it.each(['Précédent', 'Retour au Brief'])('après %s, recharger une question bloquante ne rouvre pas le groupe du Brief au retour', async (back) => {
+    serve(actions(), atelier.name, [issue({ id: 'at-2', type: 'gate', title: 'Gate: human', gate: { awaits: 'human' } })]);
+    const view = renderApp('/');
+    const { router, user } = view;
+    await user.click((await apply()).querySelector('summary')!);
+    await user.click(link(next.planAfter));
+    await article();
+    if (back === 'Précédent') await act(() => router.navigate(-1));
+    else await user.click(screen.getByRole('link', { name: back }));
+    await expectReturned();
+    await user.click((await apply()).querySelector('summary')!);
+
+    let home = router.state.location;
+    const stop = router.subscribe(({ location }) => {
+      if (location.pathname === '/') home = location;
+    });
+    const gates = await screen.findByRole('region', { name: 'Questions bloquantes' });
+    await user.click(within(gates).getByRole('link'));
+    await screen.findByRole('dialog');
+    stop();
+    view.unmount();
+
+    vi.resetModules();
+    const fresh = await import('../test/render');
+    const reloaded = fresh.renderApp([home, router.state.location]);
+    await screen.findByRole('dialog');
+    await act(() => reloaded.router.navigate(-1));
+    expect((await apply()).querySelector('details')!.open).toBe(false);
+    expect(document.activeElement).not.toBe(link(next.planAfter));
+  });
+
   it('laisse les clics modifiés au navigateur sans marquer la ligne comme quittée', async () => {
     serve();
     const { router } = renderApp('/');

@@ -1,6 +1,5 @@
 import { ArrowUpRight, ListChecks, ScanEye, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
-import { Link } from 'react-router';
 import type { BriefActions as Actions } from '../../domain/brief';
 import { useFormat, useT } from '../i18n';
 import { epicName } from '../kanban/epics';
@@ -8,7 +7,7 @@ import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../
 import { watchContent } from '../lib/zoneFocus';
 import { briefRow } from '../paths';
 import { episodePath } from '../weekly/WeeklyLink';
-import { useOpenFromSignals, useSignalsReturn } from './DecisionQueue';
+import { SignalsLink, useSignalsReturn } from './DecisionQueue';
 import { type NamedProject, ProjectName } from './ProjectName';
 
 type Item = Actions['apply'][number] | Actions['effects'][number];
@@ -57,12 +56,11 @@ function Action({ item, projects }: { item: Item; projects: NamedProject[] }) {
   const params = plan ? new URLSearchParams({ brief: 'apply', arbitration: item.arbitrationId }) : new URLSearchParams({ brief: 'effect' });
   const to = episodePath(item.project, item.epic.id, item.episodeId, params);
   const target = rowOf(item);
-  const open = useOpenFromSignals();
   const status = plan ? words.declared : item.status === 'both' ? words.both : t.epics.learning.state[item.status];
   return (
-    <Link
+    <SignalsLink
       to={to}
-      onClick={(event) => open(event, to, { briefTarget: target })}
+      row={{ briefTarget: target }}
       data-brief-link={target}
       className="group flex min-h-11 min-w-0 scroll-mt-16 scroll-mb-20 items-start gap-2 rounded-lg px-3 py-2 wrap-anywhere text-ink hover:bg-hover"
     >
@@ -89,7 +87,7 @@ function Action({ item, projects }: { item: Item; projects: NamedProject[] }) {
         <span className="sr-only">{t.metrics.weekly.see(item.episodeId, item.epic.id)}</span>
       </span>
       <ArrowUpRight size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-accent" />
-    </Link>
+    </SignalsLink>
   );
 }
 

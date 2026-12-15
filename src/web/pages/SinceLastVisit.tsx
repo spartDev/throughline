@@ -1,6 +1,5 @@
 import { CheckCheck, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
-import { Link } from 'react-router';
 import { ApiError } from '../data/apiError';
 import { ticketTitle } from '../data/helpers';
 import { useSinceLastVisit } from '../data/hooks';
@@ -14,6 +13,7 @@ import { UnreadableProjects } from '../metrics/Notices';
 import { paths } from '../paths';
 import { Button } from '../ui/Button';
 import { ErrorNotice, Skeleton } from '../ui/states';
+import { SignalsLink } from './DecisionQueue';
 import { SectionTitle } from './Page';
 import { type NamedProject, ProjectName, useProjectNamer } from './ProjectName';
 
@@ -203,9 +203,9 @@ function TicketRow({
   return (
     <>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <Link to={paths.issue(ticket.project, ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
+        <SignalsLink to={paths.issue(ticket.project, ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
           {ticketTitle(ticket, language)}
-        </Link>
+        </SignalsLink>
         <span className="wrap-anywhere font-mono text-xs text-ink-3">{ticket.id}</span>
       </p>
       <p className="wrap-anywhere text-xs text-ink-2">
