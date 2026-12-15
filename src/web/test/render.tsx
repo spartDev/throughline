@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { vi } from 'vitest';
 import { createMemoryRouter, type InitialEntry, RouterProvider } from 'react-router';
+import type { BriefActions } from '../../domain/brief';
 import { epicOf } from '../../domain/epics';
 import { compareHumanGates, humanGatesOf } from '../../domain/humanGates';
 import type {
@@ -62,6 +63,7 @@ interface ApiFixture {
    * ceux dont la lecture échoue ne sont pas comptés, les autres le sont).
    */
   decisionQueue?: (asked: string[]) => DecisionQueue;
+  brief?: () => BriefActions;
 }
 
 const isFailure = (value: unknown): value is HttpFailure =>
@@ -94,7 +96,7 @@ function epicNamedBy(listed: Issue, list: Issue[]): IssueEpic | null {
 }
 
 /** Remplace fetch par un faux serveur d'API ; renvoie le mock pour inspecter les appels. */
-export function stubApi({ projects, issues = {}, details = {}, chronologies = {}, signals = {}, declared = {}, sinceLastVisit, decisionQueue }: ApiFixture) {
+export function stubApi({ projects, issues = {}, details = {}, chronologies = {}, signals = {}, declared = {}, sinceLastVisit, decisionQueue, brief }: ApiFixture) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input), 'http://localhost');
     if (pathname === '/api/projects') return respond(projects);
@@ -176,8 +178,9 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
         return reasonDetail === undefined ? { id, name, reason: reason ?? 'Projet illisible.' } : { id, name, reason: reason ?? 'Projet illisible.', reasonDetail };
       });
     const missing = projects.projects.filter((project) => project.status !== 'ok' || isFailure(signals[project.id])).length;
+    const home = asked.length === 0 && params.get('include') === 'decisionQueueAndBrief';
     const queue: DecisionQueue | undefined =
-      params.get('include') !== 'decisionQueue'
+      !home && params.get('include') !== 'decisionQueue'
         ? undefined
         : (decisionQueue?.(asked) ?? {
             items: [],
@@ -187,6 +190,7 @@ export function stubApi({ projects, issues = {}, details = {}, chronologies = {}
           });
     return json({
       ...(queue === undefined ? {} : { decisionQueue: queue }),
+      ...(home ? { brief: brief?.() ?? { apply: [], effects: [], partial: unreadable.length > 0 } } : {}),
       generatedAt: new Date().toISOString(),
       timeZone: params.get('timeZone') ?? 'UTC',
       timeZoneHonoured: params.has('timeZone'),

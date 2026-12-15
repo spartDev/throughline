@@ -14,6 +14,7 @@ import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { Brief } from './Brief';
+import { BriefActions } from './BriefActions';
 import { DecisionQueueSection, queueCarriesSignal, type QueueShown, queueShown, readsPartially } from './DecisionQueue';
 import { NoProjects } from './GlobalPage';
 import { HumanGates } from './HumanGates';
@@ -35,6 +36,7 @@ export function GlobalSignalsPage() {
   if (projects.data?.projects.length === 0) {
     return (
       <Page title={t.shell.sections.signals} description={t.shell.signalsPage.globalDescription}>
+        <BriefActions projects={[]} loading={false} />
         <NoProjects />
       </Page>
     );
@@ -78,6 +80,7 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
 
   return (
     <Page title={t.shell.sections.signals} description={description} banner={banner}>
+      {!project ? <BriefActions actions={response?.brief} projects={projects} loading={query.isPending} /> : null}
       {response ? (
         <>
           <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />
@@ -93,7 +96,7 @@ function SignalsView({ project, description, lead }: { project?: Project; descri
         </div>
       )}
       {lead}
-      {response ? <SignalGroups response={response} queue={queueShown(response, project)} local={project !== undefined} /> : null}
+      {response ? <SignalGroups response={response} queue={queueShown(response, project)} local={project !== undefined} stale={query.isRefetchError} /> : null}
     </Page>
   );
 }
@@ -111,17 +114,19 @@ const NOT_GROUPED: readonly ApiSignal['kind'][] = ['waitingValidation'];
  *
  * Sans Signal à grouper, le titre de l'avis ne dit que ce qui est sûr : « Rien à regarder » seulement quand tout a été lu et que rien n'attend ; « Aucun Signal »
  * sous des Barrières ou des demandes ; « Aucun autre Signal » sous une file qui en porte déjà un ; et, quand un compte manque ou qu'un Projet de la page n'a pas pu
- * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet ») : ce qui manque ne peut pas se dire absent. L'icône d'alerte n'accompagne
- * que « … dans les Projets lus », sous l'avis des Projets illisibles qui dit ce qui manque ; « … dans ce Projet » parle d'un Projet lu en entier (sinon les Signaux
- * sont indisponibles) : il garde l'icône de réussite, rien de ce qui manque ailleurs ne le concerne.
+ * être lu, seulement ce qui a été lu (« … dans les Projets lus », « … dans ce Projet »). L'icône d'alerte accompagne les lectures partielles de l'accueil,
+ * y compris quand seul le Brief est incomplet. La page d'un Projet lu en entier garde son icône de réussite.
  */
-function SignalGroups({ response, queue, local }: { response: SignalsResponse; queue: QueueShown; local: boolean }) {
+function SignalGroups({ response, queue, local, stale }: { response: SignalsResponse; queue: QueueShown; local: boolean; stale: boolean }) {
   const named = useProjectNamer();
   const { language, t } = useLanguage();
   const projects = response.projects.map(named);
   const saturated = queue === 'hidden' && response.decisionQueue?.global.state === 'over' ? response.decisionQueue.global : null;
-  // Sous des Barrières ou des demandes, « Rien à regarder » contredirait la page : il n'y a alors qu'aucun Signal.
-  const awaiting = response.humanGates.length > 0 || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
+  // Rien de rassurant quand un rappel attend, quand l’apprentissage est incomplet ou quand le dernier calcul a échoué.
+  const brief = local ? undefined : response.brief;
+  const incomplete = !local && (brief?.partial || brief?.effects.some((item) => item.invalid) || stale);
+  const awaiting = incomplete || brief?.apply.length || brief?.effects.length || response.humanGates.length > 0
+    || (queue === 'shown' && (response.decisionQueue?.items.length ?? 0) > 0);
   const other = queueCarriesSignal(response, queue);
   const scope = readsPartially(response) ? (local ? 'project' : 'read') : 'all';
   const title = awaiting || other || scope !== 'all' ? t.shell.signalsPage.noSignalsTitle(other, scope) : t.shell.signalsPage.nothingTitle;
@@ -147,7 +152,7 @@ function SignalGroups({ response, queue, local }: { response: SignalsResponse; q
           <p>{local ? t.shell.signalsPage.unavailableHere : t.shell.signalsPage.unavailable}</p>
         </Notice>
       ) : groups.length === 0 && !saturated ? (
-        <Notice icon={scope === 'read' ? CircleAlert : CircleCheck} title={title}>
+        <Notice icon={scope === 'read' || incomplete ? CircleAlert : CircleCheck} title={title}>
           <p>{t.shell.signalsPage.nothing}</p>
         </Notice>
       ) : (

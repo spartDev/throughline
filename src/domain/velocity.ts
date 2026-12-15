@@ -2,7 +2,7 @@ import type { Period } from './calendar';
 import type { LearningEpisode, LearningStep } from './learning';
 import type { Evidence } from './learning-input';
 import { percentile } from './metrics';
-import { projectedEpisodes, type ProjectLearning } from './weekly';
+import { episodesAt, type ProjectLearning } from './weekly';
 
 export const SEVEN_DAYS = 7 * 24 * 3_600_000;
 export const MIN_MEDIAN = 4;
@@ -67,8 +67,7 @@ export function learningVelocity(source: ProjectLearning, period: Pick<Period, '
   let episodeCount = 0;
   let minFollowUpMs = Infinity;
   let maxFollowUpMs = 0;
-  const traces = source.historyUnavailable ? [] : source.traces.filter((trace) => trace.at <= now);
-  const entries = projectedEpisodes({ ...source, traces }, { asOf: now });
+  const entries = episodesAt(source, now);
   for (const { epic, episode, original, input } of entries) {
     const origin = { epic, episodeId: episode.id };
     const before = cases.length;

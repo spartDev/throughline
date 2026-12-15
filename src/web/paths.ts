@@ -33,6 +33,22 @@ export const paths = {
   issue: (projectId: string, issueId: string) => `/p/${enc(projectId)}/t/${enc(issueId)}`,
 } as const;
 
+/** Deux arbitrages du même épisode ont deux lignes. L’effet a sa propre ligne, sans arbitrage. */
+export const briefRow = (project: string, epic: string, episode: string, arbitration?: string) =>
+  JSON.stringify([project, epic, episode, arbitration]);
+
+/** Le lien de retour fonctionne aussi sur une adresse copiée, sans l’état de l’onglet d’origine. */
+export function returnToBrief(project: string, params: URLSearchParams) {
+  const epic = params.get('epic');
+  const episode = params.get('episode');
+  const kind = params.get('brief');
+  if (!epic || !episode || params.has('week') || requestsVelocity(params) || params.getAll('brief').length !== 1) return;
+  const arbitration = params.get('arbitration');
+  if (kind !== 'effect' && (kind !== 'apply' || !arbitration)) return;
+  const briefTarget = briefRow(project, epic, episode, kind === 'apply' ? arbitration! : undefined);
+  return { to: paths.home(), state: { briefTarget } };
+}
+
 export function sectionPath(section: ProjectSection, projectId: string): string {
   return paths[section](projectId);
 }

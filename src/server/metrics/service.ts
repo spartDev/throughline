@@ -1,3 +1,4 @@
+import { briefOf } from '../../domain/brief';
 import { type PeriodSpec, resolvePeriod } from '../../domain/calendar';
 import { computeCycleTimeBreakdown } from '../../domain/cycleTimeBreakdown';
 import { awaitingValidationCount, awaitingValidationCountOf, type DecisionRequest, decisionLoadState, decisionQueueOf, DEFAULT_DECISION_CAPACITY, hasDecisionQueue } from '../../domain/decisionQueue';
@@ -24,7 +25,7 @@ import type {
 } from '../../shared/api';
 import type { ProjectReasonDetail } from '../../shared/errors';
 import { projectReason } from '../../shared/project-reasons';
-import { ReadAborted } from '../abort';
+import { isAbortError, ReadAborted } from '../abort';
 import type { ProjectHistory } from '../dolt/history';
 import { ANALYSIS_GRACE_MS, Flight } from '../flight';
 import { createHeadReader } from '../projects/head-reader';
@@ -84,6 +85,8 @@ export interface SignalsQuery {
   timeZone?: string;
   /** Rendre aussi la File de décisions (`include=decisionQueue`) ; sans lui, la réponse et son coût sont ceux d'avant. */
   decisionQueue?: boolean;
+  /** Avec la file de l’accueil, les suites des Épisodes d’apprentissage de tous les Projets. */
+  brief?: boolean;
 }
 
 export interface MetricsServiceOptions {
@@ -116,6 +119,8 @@ export interface MetricsServiceOptions {
 interface Analyzed {
   analysis: ProjectAnalysis;
   humanGates: HumanGate[];
+  /** Seule la présence de la clé est gardée par HEAD. Les suites du Brief vieillissent même sans nouveau commit. */
+  hasLearning: boolean;
 }
 
 /**
@@ -188,7 +193,8 @@ export function createMetricsService(
       // Lus avec l'historique, dans le même état : les tickets du tableau (`issues`) ne donnent que ce qui est joint plus haut. Absents : le Projet n'en déclare aucun.
       rows.declaredStatuses ?? NO_DECLARED_STATUSES,
     );
-    return { analysis, humanGates: humanGatesOf(projectId, issues) };
+    const hasLearning = issues.some((issue) => issue.type === 'epic' && issue.hasLearning);
+    return { analysis, humanGates: humanGatesOf(projectId, issues), hasLearning };
   }
 
   /**
@@ -284,7 +290,7 @@ export function createMetricsService(
     const listed = known;
 
     const unreadable: MetricsUnreadableProject[] = [];
-    const measured: Array<MetricsInput & Pick<Analyzed, 'humanGates'>> = [];
+    const measured: Array<MetricsInput & Analyzed> = [];
     const heads = new Map<string, string>();
     await Promise.all(
       selected.map(async (project) => {
@@ -309,8 +315,21 @@ export function createMetricsService(
     return { measured, unreadable, heads };
   }
 
+  /** Une lecture groupée par Projet, jamais par Epic. Son échec ne prive ni des Signaux ni des autres rappels. */
+  async function learningOf(id: string, signal: AbortSignal | undefined) {
+    if (signal?.aborted) throw new ReadAborted();
+    try {
+      const learning = await projects.projectLearning(id, { signal });
+      return { id, learning };
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      if (signal?.aborted) throw new ReadAborted();
+      return { id, learning: null };
+    }
+  }
+
   return {
-    async signals({ projects: ids, timeZone: asked, decisionQueue: withQueue = false }, { signal } = {}) {
+    async signals({ projects: ids, timeZone: asked, decisionQueue: withQueue = false, brief = false }, { signal } = {}) {
       if (signal?.aborted) throw new ReadAborted();
       const at = now();
       const zone = asked ?? timeZone;
@@ -335,9 +354,12 @@ export function createMetricsService(
       if (!withQueue || !known) return response;
       // Un Projet demandé dont l'analyse a échoué se compte par son résumé, comme partout ailleurs, au HEAD que l'analyse a lu : ses demandes sont comptées sans
       // ligne (`undetailed`).
-      const unanalyzed = await Promise.all(
-        known.filter((project) => unreadable.some(({ id }) => id === project.id)).map((project) => countOf(project, signal, heads.get(project.id))),
-      );
+      const home = brief && ids.length === 0;
+      const [unanalyzed, sources] = await Promise.all([
+        Promise.all(known.filter((project) => unreadable.some(({ id }) => id === project.id)).map((project) => countOf(project, signal, heads.get(project.id)))),
+        Promise.all(home ? measured.filter((project) => project.hasLearning).map(({ id }) => learningOf(id, signal)) : []),
+      ]);
+      if (signal?.aborted) throw new ReadAborted();
       const counts = [...measured.map((project) => awaitingValidationCount(project.analysis)), ...outside, ...unanalyzed];
       const read = counts.filter((count) => count !== null);
       const observed = read.reduce((total, count) => total + count, 0);
@@ -348,6 +370,10 @@ export function createMetricsService(
         eligible: measured.filter((project) => hasDecisionQueue(project.analysis)).map((project) => project.id),
         global: { observed, capacity: decisionCapacity, state: decisionLoadState(observed, decisionCapacity, missing === 0), counted: read.length, unreadable: missing },
       };
+      if (home) {
+        const missingSources = unreadable.map(({ id }) => ({ id, learning: null }));
+        response.brief = briefOf([...sources, ...missingSources], at.getTime());
+      }
       return { ...response, decisionQueue };
     },
     async sinceLastVisit({ since }, { signal } = {}) {

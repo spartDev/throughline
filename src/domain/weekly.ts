@@ -203,6 +203,12 @@ export function projectedEpisodes(source: ProjectLearning, cutoff: Cutoff) {
   }));
 }
 
+/** Jusqu’à l’instant de lecture inclus, pour Learning Velocity et le Brief. Une lignée indisponible ne vérifie aucune application. */
+export function episodesAt(source: ProjectLearning, now: number) {
+  const traces = source.historyUnavailable ? [] : source.traces.filter((trace) => trace.at <= now);
+  return projectedEpisodes({ ...source, traces }, { asOf: now });
+}
+
 /** L'horloge est celle de la semaine demandée. Le calcul ne lit ni l'heure de la machine, ni un journal parallèle. */
 export function weeklyLearning(source: ProjectLearning, week: ReviewWeek): WeeklyLearning {
   const facts: Story[] = [];

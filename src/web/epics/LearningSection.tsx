@@ -9,7 +9,7 @@ import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../
 import { keepFocusInContent, locationOf } from '../lib/zoneFocus';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
-import { paths, requestsVelocity } from '../paths';
+import { paths, requestsVelocity, returnToBrief } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
 import { returnToAnalysis } from '../weekly/WeeklyLink';
 import { Elapsed } from './Figure';
@@ -215,6 +215,8 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
   const requested = params.get('episode');
   const { state } = useLocation();
   const fromVelocity = requestsVelocity(params);
+  const brief = returnToBrief(projectId, params);
+  const back = useT().shell.brief.actions.back;
   const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
   // Sur un lien direct, l'article n'existe qu'après les deux lectures. Ne pas reprendre le focus à un autre contrôle.
@@ -237,15 +239,15 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
               aria-label={weekly.episode(episode.id)}
               className="min-w-0 scroll-mt-16 divide-y divide-line rounded-xl border border-line bg-panel shadow-panel"
             >
-              {selected === episode.id && (fromVelocity || params.has('week')) ? (
+              {selected === episode.id && (brief || fromVelocity || params.has('week')) ? (
                 <div className="flex flex-wrap items-center justify-between gap-x-3 bg-accent-soft px-3 text-ui font-semibold text-accent">
                   <span>{weekly.episode(episode.id)}</span>
                   <Link
                     className="inline-flex min-h-11 items-center underline"
-                    to={returnToAnalysis(projectId, params)}
-                    state={fromVelocity ? { velocityTarget: state?.returnTarget } : undefined}
+                    to={brief?.to ?? returnToAnalysis(projectId, params)}
+                    state={brief?.state ?? (fromVelocity ? { velocityTarget: state?.returnTarget } : undefined)}
                   >
-                    {fromVelocity ? velocity.back : weekly.back}
+                    {brief ? back : fromVelocity ? velocity.back : weekly.back}
                   </Link>
                 </div>
               ) : null}
