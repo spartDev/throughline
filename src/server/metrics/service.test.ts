@@ -1213,3 +1213,48 @@ describe('service de métriques : les statuts que déclare le Projet (bdesk-pz0.
     expect(response.cfd.at(-1)).toMatchObject({ inProgress: 0, inReview: 1 });
   });
 });
+
+describe('service de métriques : « Vous attendent » dans la réponse des Signaux (ADR 0010)', () => {
+  const opened = (id: string): Issue => ({ ...issueOf(id), status: 'open' });
+  const human = (id: string, createdAt: string, reason?: string): Issue => ({
+    ...opened(id),
+    type: 'gate',
+    createdAt,
+    gate: { awaits: 'human', ...(reason === undefined ? {} : { reason }) },
+  });
+  const world = (): Record<string, FakeProject> => ({
+    a: { issues: [human('a-g1', '2026-10-20T09:00:00.000Z', 'Relire'), { ...opened('a-1'), blockedBy: ['a-g1'] }] },
+    b: { issues: [human('b-g1', '2026-10-10T09:00:00.000Z'), opened('b-1')] },
+    c: { status: 'unreadable', issues: [human('c-g1', '2026-10-01T09:00:00.000Z')] },
+  });
+
+  it('rend les Barrières humaines ouvertes des Projets lisibles, de la plus ancienne à la plus récente, avec ce qu’elles retiennent', async () => {
+    const { service } = fakeProjects(world());
+
+    const response = await createMetricsService(service, options).signals({ projects: [] });
+
+    expect(response.humanGates).toEqual([
+      { project: 'b', id: 'b-g1', createdAt: '2026-10-10T09:00:00.000Z', holds: [] },
+      { project: 'a', id: 'a-g1', createdAt: '2026-10-20T09:00:00.000Z', reason: 'Relire', holds: [{ id: 'a-1', title: 'Titre de a-1' }] },
+    ]);
+  });
+
+  it('ne rend que celles du Projet demandé', async () => {
+    const { service } = fakeProjects(world());
+
+    const response = await createMetricsService(service, options).signals({ projects: ['a'] });
+
+    expect(response.humanGates.map((gate) => gate.id)).toEqual(['a-g1']);
+  });
+
+  it('les tire des tickets que l’analyse lit déjà : une lecture des tickets par Projet et par HEAD, Signaux et métriques confondus', async () => {
+    const { service, calls } = fakeProjects(world());
+    const metrics = createMetricsService(service, options);
+
+    await metrics.compute({ projects: [], ...week });
+    await metrics.signals({ projects: [] });
+    await metrics.signals({ projects: [] });
+
+    expect(calls.issues.sort()).toEqual(['a', 'b']);
+  });
+});

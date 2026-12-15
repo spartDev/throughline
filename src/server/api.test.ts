@@ -339,6 +339,7 @@ describe('API des Signaux', () => {
       timeZoneHonoured: true,
       projects: [{ id: 'beads-desktop', name: 'beads-desktop' }],
       unreadable: [],
+      humanGates: [],
       signals: [
         {
           kind: 'drift',

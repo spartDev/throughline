@@ -18,7 +18,6 @@ import {
   defaultColumn,
   doneSince,
   isBlocked,
-  isBoardCard,
   onlyPaused,
   placeClosed,
   showsStatus,
@@ -375,12 +374,48 @@ describe('placeClosed : où va un ticket fermé', () => {
   });
 });
 
-describe('isBoardCard', () => {
-  it('exclut les Epics : ce sont des conteneurs, pas du travail (même règle que le CFD)', () => {
-    expect(isBoardCard({ type: 'epic' })).toBe(false);
-    for (const type of ['task', 'feature', 'bug', 'chore', 'spike', 'decision', 'story', 'milestone', 'autre']) {
-      expect(isBoardCard({ type }), type).toBe(true);
-    }
+describe('les cartes du tableau : tout ticket sauf une Epic et une Barrière (même règle que le CFD)', () => {
+  const card = (id: string, type: string, status = 'open', extra: Partial<Issue> = {}) => issue({ id, title: `Ticket ${id}`, type, status, ...extra });
+  const shown = (board: ReturnType<typeof buildBoard>) => [...Object.values(board.columns).flat(), ...board.paused].map((i) => i.id).sort();
+
+  it('fait une carte de chaque type de travail, connu ou personnalisé', () => {
+    const types = ['task', 'feature', 'bug', 'chore', 'spike', 'decision', 'story', 'milestone', 'autre'];
+    expect(shown(buildBoard(types.map((type) => card(type, type)), { now: NOW }))).toEqual([...types].sort());
+  });
+
+  it('n’en fait aucune d’une Epic ni d’une Barrière, ouverte, À valider, différée ou levée, et ne les compte pas parmi les fermés plus tôt', () => {
+    const board = buildBoard(
+      [
+        card('tache', 'task'),
+        card('epic', 'epic'),
+        card('barriere', 'gate'),
+        card('barriere-a-valider', 'gate', 'awaiting_human'),
+        card('barriere-differee', 'gate', 'deferred'),
+        card('barriere-levee', 'gate', 'closed', { closedAt: daysAgo(1) }),
+        card('barriere-levee-avant', 'gate', 'closed', { closedAt: daysAgo(40) }),
+      ],
+      { now: NOW },
+    );
+
+    expect(shown(board)).toEqual(['tache']);
+    expect(board.total).toBe(1);
+    expect([board.closedEarlier, board.closedUndated]).toEqual([0, 0]);
+    // Le statut d'une Barrière n'ouvre pas de colonne de relais : elle n'est pas une carte.
+    expect(board.columnIds).toEqual(['backlog', 'ready', 'inProgress', 'blocked', 'done']);
+  });
+
+  it('range en Backlog le ticket qu’une Barrière ouverte retient, et dans Bloqué s’il est en cours : son Blocage reste un Blocage', () => {
+    const board = buildBoard(
+      [
+        card('barriere', 'gate'),
+        card('attend', 'task', 'open', { blockedBy: ['barriere'] }),
+        card('commence', 'task', 'in_progress', { blockedBy: ['barriere'] }),
+      ],
+      { now: NOW },
+    );
+
+    expect(board.columns.backlog.map((i) => i.id)).toEqual(['attend']);
+    expect(board.columns.blocked.map((i) => i.id)).toEqual(['commence']);
   });
 });
 

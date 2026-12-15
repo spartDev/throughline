@@ -3,6 +3,8 @@ import { readsOutsideHead, tableReads } from '../testing/reads-at-head';
 import { type DoltDatabase, DoltQueryError, type QueryOptions, type Row } from './client';
 import {
   CUSTOM_STATUSES_SQL,
+  GATES_SQL,
+  gateReasonOf,
   parseCustomStatuses,
   readClosureLabels,
   readComments,
@@ -198,7 +200,7 @@ describe('l’état des tickets est celui du dernier commit (bdesk-38k.36)', () 
 
     const sqls = grouped.groups.flat();
     expect(readsOutsideHead(sqls)).toEqual([]);
-    expect(sqls.map((sql) => tableReads(sql).map(({ table }) => table))).toEqual([['issues'], ['dependencies'], ['labels'], ['config'], ['issues'], ['issues'], ['labels'], ['comments']]);
+    expect(sqls.map((sql) => tableReads(sql).map(({ table }) => table))).toEqual([['issues'], ['dependencies'], ['labels'], ['config'], ['issues'], ['issues'], ['issues'], ['labels'], ['comments']]);
   });
 });
 
@@ -326,7 +328,7 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     expect(base.declaredStatuses).toEqual({ handoff: ['in_review', 'in_integration', 'awaiting_human'], others: [] });
   });
 
-  it('envoie les mêmes requêtes que readIssueSummaries, readDependencies, readClosureLabels et readDeclaredStatuses, puis celle des métadonnées des Epics', async () => {
+  it('envoie les mêmes requêtes que readIssueSummaries, readDependencies, readClosureLabels et readDeclaredStatuses, puis celles des métadonnées des Epics et des Barrières', async () => {
     const grouped = groupedDb(answer);
     const single = fakeDb();
 
@@ -336,14 +338,93 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     await readClosureLabels(single);
     await readDeclaredStatuses(single);
 
-    expect(grouped.groups[0]).toEqual([...single.queries, TARGET_OUTCOMES_SQL]);
+    expect(grouped.groups[0]).toEqual([...single.queries, TARGET_OUTCOMES_SQL, GATES_SQL]);
   });
 
   it('se replie sur une lecture par requête avec une base qui ne sait pas grouper', async () => {
     const db = fakeDb([]);
 
     expect(await readIssueBase(db)).toEqual({ summaries: [], dependencies: [], labels: [], declaredStatuses: { handoff: [], others: [] } });
-    expect(db.queries).toHaveLength(5);
+    expect(db.queries).toHaveLength(6);
+  });
+
+  /**
+   * Les Barrières (ADR 0010). Dolt rend, pour les seules Barrières, ce qu'elles attendent (`await_type`, NULL sur une base d'avant la colonne : absent de la ligne) et
+   * leur description, dont l'app ne garde que la raison : ce qu'elle rend de chaque schéma, en lisant les fichiers comme derrière un serveur, se juge sur une vraie base
+   * (`gates.integration.test.ts`). Ici, ce que l'app fait des lignes.
+   */
+  describe('les Barrières (ADR 0010)', () => {
+    const ticket = (id: string, type: string): Row => ({ id, title: id, issue_type: type, status: 'open', priority: 2, created_at: '2026-10-19 16:46:38', updated_at: '2026-10-19 16:46:38' });
+    const tickets = [ticket('xx-1', 'gate'), ticket('xx-2', 'gate'), ticket('xx-3', 'gate'), ticket('xx-4', 'gate'), ticket('xx-5', 'gate'), ticket('xx-6', 'gate'), ticket('xx-7', 'gate'), ticket('xx-8', 'task')];
+    const answer = (gates: Row[]) => (sql: string) => (sql === GATES_SQL ? gates : sql.includes('from issues') && !sql.includes('json_') ? tickets : []);
+    const gatesOf = async (rows: Row[]) => Object.fromEntries((await readIssueBase(groupedDb(answer(rows)).db)).summaries.map((s) => [s.id, s.gate]));
+
+    it('ne lit la description que des Barrières, au dernier commit, sans fonction à admettre', () => {
+      expect(GATES_SQL).toContain("where issue_type = 'gate'");
+      expect(readsOutsideHead([GATES_SQL])).toEqual([]);
+      expect(GATES_SQL).not.toMatch(/\w\(/);
+    });
+
+    it('dit ce qu’attend chaque Barrière, selon la valeur que le Projet écrit ; toute autre valeur, ou l’absence de la colonne, n’en dit rien', async () => {
+      expect(
+        await gatesOf([
+          { id: 'xx-1', await_type: 'human', description: '' },
+          { id: 'xx-2', await_type: 'timer', description: '' },
+          { id: 'xx-3', await_type: 'gh:pr', description: '' },
+          { id: 'xx-4', await_type: 'gh:run', description: '' },
+          { id: 'xx-5', await_type: 'bead', description: '' },
+          { id: 'xx-6', await_type: 'constructor', description: '' },
+          { id: 'xx-7', description: '' },
+        ]),
+      ).toEqual({
+        'xx-1': { awaits: 'human' },
+        'xx-2': { awaits: 'timer' },
+        'xx-3': { awaits: 'pr' },
+        'xx-4': { awaits: 'run' },
+        'xx-5': { awaits: 'ticket' },
+        'xx-6': { awaits: 'unknown' },
+        'xx-7': { awaits: 'unknown' },
+        'xx-8': undefined,
+      });
+    });
+
+    it('lit la raison sur la ligne « Reason: » que le Projet génère, sans les blancs qui l’entourent, et rien d’autre de la description', async () => {
+      const gates = await gatesOf([
+        { id: 'xx-1', await_type: 'human', description: 'Ad-hoc gate blocking xx-8\n\nReason:   Relire la maquette  ' },
+        { id: 'xx-2', await_type: 'human', description: 'Ad-hoc gate blocking xx-8' },
+        { id: 'xx-3', await_type: 'human', description: 'Ad-hoc gate blocking xx-8\n\nReason:  \n' },
+      ]);
+
+      expect(gates['xx-1']).toEqual({ awaits: 'human', reason: 'Relire la maquette' });
+      expect(gates['xx-2']).toEqual({ awaits: 'human' });
+      expect(gates['xx-3']).toEqual({ awaits: 'human' });
+    });
+  });
+});
+
+describe('gateReasonOf : la raison d’une Barrière (ADR 0010)', () => {
+  it('prend ce qui suit « Reason: » sur la première ligne qui commence ainsi, et sur elle seule', () => {
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Valider le texte')).toBe('Valider le texte');
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Première ligne\nseconde ligne\n')).toBe('Première ligne');
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason: Relire la maquette\n\n## Notes\n- compte rendu\n- autre chose')).toBe('Relire la maquette');
+    expect(gateReasonOf('Reason:sans espace')).toBe('sans espace');
+  });
+
+  it('lit la même raison avec des fins de ligne CRLF', () => {
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\r\n\r\nReason: Relire la maquette\r\n\r\nNotes')).toBe('Relire la maquette');
+  });
+
+  it('n’en trouve aucune sans ligne « Reason: », vide, ou quand le mot n’ouvre pas la ligne', () => {
+    expect(gateReasonOf('')).toBeUndefined();
+    expect(gateReasonOf('Ad-hoc gate blocking t-3')).toBeUndefined();
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason:')).toBeUndefined();
+    expect(gateReasonOf('The Reason: is not at the start of the line')).toBeUndefined();
+    expect(gateReasonOf('reason: en minuscules')).toBeUndefined();
+  });
+
+  it('ne prend jamais la ligne qui suit une ligne « Reason: » vide', () => {
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\n\nReason:\n\nNotes libres, pas une raison')).toBeUndefined();
+    expect(gateReasonOf('Ad-hoc gate blocking t-3\r\n\r\nReason:  \r\nNotes libres')).toBeUndefined();
   });
 
   /**

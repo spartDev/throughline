@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bug,
   CircleDot,
+  Fence,
   Flag,
   FlaskConical,
   GitFork,
@@ -30,6 +31,7 @@ const TYPE_ICONS: Record<IssueType, LucideIcon> = {
   spike: FlaskConical,
   story: BookOpen,
   milestone: Flag,
+  gate: Fence,
 };
 
 export function TypeGlyph({

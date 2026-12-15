@@ -95,6 +95,7 @@
   --type-spike: oklch(0.62 0.13 222);
   --type-story: oklch(0.6 0.19 350);
   --type-milestone: oklch(0.64 0.17 52);
+  --type-gate: oklch(0.57 0.09 195);
   --type-other: oklch(0.58 0.02 255);
 
   --prio-0: oklch(0.56 0.22 25);
@@ -159,6 +160,7 @@
   --type-spike: oklch(0.78 0.12 222);
   --type-story: oklch(0.75 0.15 350);
   --type-milestone: oklch(0.78 0.15 52);
+  --type-gate: oklch(0.74 0.08 195);
   --type-other: oklch(0.7 0.02 255);
 
   --prio-0: oklch(0.68 0.2 25);

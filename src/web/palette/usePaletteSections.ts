@@ -1,6 +1,7 @@
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { Eye, Keyboard, Languages, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { isMeasured } from '../../domain/measured';
 import { isBlankTitle, isEpic, isReadable, ticketTitle } from '../data/helpers';
 import { issuesQuery, useProjects } from '../data/hooks';
 import type { Issue, IssuesResponse, Project } from '../data/types';
@@ -297,7 +298,8 @@ export function usePaletteSections({
         .sort((a, b) => Number(Boolean(a.issue.closedAt)) - Number(Boolean(b.issue.closedAt))),
     [scoped],
   );
-  const tickets = useMemo(() => scoped.filter(({ issue }) => !isEpic(issue)), [scoped]);
+  // Les tickets mesurés (`isMeasured`) : ni les Epics, qui ont leur rubrique, ni les Barrières, qui ne sont pas du travail (leur panneau s'ouvre depuis le ticket qu'elles retiennent).
+  const tickets = useMemo(() => scoped.filter(({ issue }) => isMeasured(issue)), [scoped]);
 
   // Sans saisie : l'essentiel d'abord. Avec : tout ce qui correspond, la rubrique la plus pertinente en tête.
   const { sections, resultCount } = useMemo(() => {

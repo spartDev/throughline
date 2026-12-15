@@ -14,14 +14,15 @@ import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { NoProjects } from './GlobalPage';
+import { HumanGates } from './HumanGates';
 import { Page } from './Page';
 import { type NamedProject, ProjectName, useProjectNamer } from './ProjectName';
 import { useProject } from './ProjectGate';
 import { SinceLastVisit } from './SinceLastVisit';
 
 /**
- * L'accueil : « À regarder » tous Projets confondus. En tête, « Depuis votre dernière visite » (là seulement : la Dernière visite est unique), puis les
- * Signaux de tous les Projets suivis. Sans aucun Projet suivi, ni l'un ni l'autre : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
+ * L'accueil : « À regarder » tous Projets confondus. En tête, « Depuis votre dernière visite » (là seulement : la Dernière visite est unique), puis ce qui vous
+ * attend (les Barrières humaines ouvertes : `HumanGates`, dans `SignalsView`), puis les Signaux de tous les Projets suivis. Sans aucun Projet suivi, ni l'un ni l'autre : des zéros et « Rien à regarder » tairaient qu'il n'y a rien à suivre,
  * et l'accueil dit plutôt comment en faire suivre (`NoProjects`, l'avis de la Vue globale).
  */
 export function GlobalSignalsPage() {
@@ -38,23 +39,18 @@ export function GlobalSignalsPage() {
   return <SignalsView description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} />;
 }
 
-/** La page « À regarder » d'un Projet : ses seuls Signaux. */
+/** La page « À regarder » d'un Projet : ses Barrières humaines ouvertes (`HumanGates`, dans `SignalsView`), puis ses Signaux. */
 export function ProjectSignalsPage() {
   const project = useProject();
   const { language, t } = useLanguage();
   const text = t.shell.signalsPage;
   useDocumentTitle(t.shell.sections.signals, project.name);
-  return (
-    <SignalsView
-      project={project}
-      description={text.projectDescription(projectInSentence(project, language))}
-    />
-  );
+  return <SignalsView project={project} description={text.projectDescription(projectInSentence(project, language))} />;
 }
 
 /**
- * Les Signaux, groupés par sorte (l'ordre du serveur : Dérive, Blocage long, Prêt qui stagne, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Validation qui
- * attend, Boucle de Retours, le plus en excès d'abord).
+ * Les Barrières humaines ouvertes (« Vous attendent », `HumanGates`), puis les Signaux, groupés par sorte (l'ordre du serveur : Dérive, Blocage long, Prêt qui
+ * stagne, WIP inhabituel, Flux à l'arrêt, Stock en hausse, Validation qui attend, Boucle de Retours, le plus en excès d'abord) : la même réponse porte les deux.
  * Un Signal vit tant que sa condition est vraie : il n'y a rien à écarter, la page se relit avec les données.
  */
 function SignalsView({ project, description, lead }: { project?: Project; description: string; lead?: ReactNode }) {
@@ -91,6 +87,7 @@ function SignalGroups({ response }: { response: SignalsResponse }) {
   const named = useProjectNamer();
   const { language, t } = useLanguage();
   const projects = response.projects.map(named);
+  const awaiting = response.humanGates.length > 0;
   const help: Partial<Record<ApiSignal['kind'], string>> = {
     // PROVISOIRE (bdesk-3e9.6) : la Validation qui attend forme un groupe, comme les autres Signaux, tant que la File de décisions n'existe pas. Celle-ci le
     // remplacera par une marque sur la ligne du ticket (cadrage bdesk-3e9) : il faudra alors remettre `waitingValidation` dans `NOT_GROUPED`.
@@ -105,16 +102,20 @@ function SignalGroups({ response }: { response: SignalsResponse }) {
     .filter((group) => group.signals.length > 0);
 
   return (
-    <div className="flex flex-col gap-6">
-      {response.unreadable.length > 0 ? <UnreadableProjects projects={response.unreadable.map(named)} /> : null}
-      {groups.length === 0 ? (
-        <Notice icon={CircleCheck} title={t.shell.signalsPage.nothingTitle}>
-          <p>{t.shell.signalsPage.nothing}</p>
-        </Notice>
-      ) : (
-        groups.map((group) => <SignalGroup key={group.kind} label={group.label} help={help[group.kind]} signals={group.signals} projects={projects} />)
-      )}
-    </div>
+    <>
+      <HumanGates gates={response.humanGates} projects={projects} />
+      <div className="flex flex-col gap-6">
+        {response.unreadable.length > 0 ? <UnreadableProjects projects={response.unreadable.map(named)} /> : null}
+        {groups.length === 0 ? (
+          // Sous « Vous attendent », « Rien à regarder » contredirait la section : il n'y a alors qu'aucun Signal.
+          <Notice icon={CircleCheck} title={awaiting ? t.shell.signalsPage.noSignalsTitle : t.shell.signalsPage.nothingTitle}>
+            <p>{t.shell.signalsPage.nothing}</p>
+          </Notice>
+        ) : (
+          groups.map((group) => <SignalGroup key={group.kind} label={group.label} help={help[group.kind]} signals={group.signals} projects={projects} />)
+        )}
+      </div>
+    </>
   );
 }
 

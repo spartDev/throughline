@@ -13,9 +13,9 @@ import { NO_DECLARED_STATUSES } from '../../domain/statuses';
  * dernier point du CFD. Le test est ici, dans le projet vitest `node`, parce qu'il passe par `buildIssues` : la suite de
  * `src/web` n'importe aucun code du serveur.
  *
- * C'est aussi le seul garde-fou de deux définitions encore écrites deux fois : l'exclusion des Epics (`isBoardCard` côté
- * tableau, `analyzeProject` côté CFD) et le Blocage par dépendance (`buildIssues` côté serveur, `dependencyBlockage` côté
- * domaine). La règle statut × Blocage -> colonne, elle, n'existe qu'à un endroit (`src/domain/columns.ts`), et son croisement
+ * C'est aussi le seul garde-fou d'une définition encore écrite deux fois, le Blocage par dépendance (`buildIssues` côté serveur,
+ * `dependencyBlockage` côté domaine), et de l'exclusion des Epics et des Barrières : une seule règle (`isMeasured`), que le
+ * tableau (`buildBoard`) et le CFD (`analyzeProject`) appliquent chacun de leur côté. La règle statut × Blocage -> colonne, elle, n'existe qu'à un endroit (`src/domain/columns.ts`), et son croisement
  * ticket par ticket entre le tableau et le CFD est dans `src/web/kanban/columns.test.ts`.
  */
 
@@ -84,6 +84,15 @@ describe('le tableau d’un Projet et le dernier point de son CFD comptent les m
     // Une Epic n'est une carte ni du tableau ni du CFD, ouverte ou fermée.
     open('epic-ouverte', { type: 'epic' }),
     shipped('epic-fermee', '2026-10-15T09:00', { type: 'epic' }),
+    // Une Barrière non plus (ADR 0010) : ouverte, levée, rouverte, ou au statut d'un relais (sa colonne n'apparaît pas pour elle).
+    open('barriere', { type: 'gate' }),
+    shipped('barriere-levee', '2026-10-20T09:00', { type: 'gate' }),
+    ticket('barriere-rouverte', [['open', CREATED], ['closed', '2026-10-02T09:00'], ['open', '2026-10-04T09:00']], { type: 'gate' }),
+    moved('barriere-a-valider', 'awaiting_human', { type: 'gate' }),
+    // Mais le ticket qu'une Barrière ouverte retient est en Blocage, comme par tout autre ticket ; levée, elle ne retient plus rien.
+    open('attend-barriere', { dependencies: [blocks('barriere')] }),
+    moved('attend-barriere-en-cours', 'in_progress', { dependencies: [blocks('barriere-rouverte', '2026-10-02T09:00')] }),
+    open('libere-par-barriere', { dependencies: [blocks('barriere-levee')] }),
   ];
 
   /** L'état présent du Projet, tel que le serveur le tire de la base : statut courant, dépendances actives, date de clôture. */
@@ -135,10 +144,10 @@ describe('le tableau d’un Projet et le dernier point de son CFD comptent les m
   it('répartit les tickets comme le CFD à cet instant, Terminé compris quand sa fenêtre est infinie', () => {
     const board = buildBoard(currentIssues(PROJECT), { now: NOW, doneDays: Infinity });
 
-    expect(ids(board.columns.backlog)).toEqual(['backlog', 'rebloque']);
-    expect(ids(board.columns.ready)).toEqual(['cible-fermee', 'cible-rouverte', 'hors-projet', 'lien-retire', 'ready', 'rouvert', 'simple-lien']);
+    expect(ids(board.columns.backlog)).toEqual(['attend-barriere', 'backlog', 'rebloque']);
+    expect(ids(board.columns.ready)).toEqual(['cible-fermee', 'cible-rouverte', 'hors-projet', 'libere-par-barriere', 'lien-retire', 'ready', 'rouvert', 'simple-lien']);
     expect(ids(board.columns.inProgress)).toEqual(['agent', 'en-cours']);
-    expect(ids(board.columns.blocked)).toEqual(['agent-coince', 'coince', 'statut-bloque']);
+    expect(ids(board.columns.blocked)).toEqual(['agent-coince', 'attend-barriere-en-cours', 'coince', 'statut-bloque']);
     expect(ids(board.columns.done)).toEqual(['livre-ancien', 'livre-malgre-dependance', 'livre-recent']);
     expect(ids(board.paused)).toEqual(['differe', 'differe-bloque', 'epingle', 'revue']);
     expect(counts(board)).toEqual(lastCfdPoint());
@@ -190,7 +199,7 @@ describe('le tableau d’un Projet et le dernier point de son CFD comptent les m
     expect(ids(board.columns.inReview)).toEqual(['relecture']);
     expect(ids(board.columns.inIntegration)).toEqual(['integration']);
     expect(ids(board.columns.awaitingHuman)).toEqual(['validation']);
-    expect(ids(board.columns.blocked)).toEqual(['agent-coince', 'coince', 'recette-coincee', 'relecture-coincee', 'statut-bloque']);
+    expect(ids(board.columns.blocked)).toEqual(['agent-coince', 'attend-barriere-en-cours', 'coince', 'recette-coincee', 'relecture-coincee', 'statut-bloque']);
     expect(ids(board.paused)).toEqual(['differe', 'differe-bloque', 'epingle', 'gele', 'revue']);
     expect(counts(board)).toEqual(lastCfdPoint(extended, declared));
     // Les mêmes colonnes, dans le même ordre : celles des Statuts de relais que portent les tickets, sans qu'ils soient déclarés.

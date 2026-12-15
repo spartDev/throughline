@@ -1,12 +1,13 @@
 import { type DependencyHistory, recordedTransitions, type TicketFlow, type TicketHistory, type TicketId } from './flow';
+import { isMeasured } from './measured';
 
 /** À quoi un bug est rattaché. */
 export interface BugAttribution {
   /**
-   * Relié à un autre ticket du Projet (hors Epic) : son origine est renseignée, même si ce ticket n'est pas
+   * Relié à un autre ticket mesuré du Projet (`isMeasured` : ni Epic ni Barrière) : son origine est renseignée, même si ce ticket n'est pas
    * une Livraison antérieure (bug trouvé en cours de travail, par exemple). Le lien peut être celui d'un bug en
-   * Abandon que ce bug remplace. Un bug qui n'est relié qu'à une Epic, à un ticket hors Projet ou à lui-même n'est
-   * pas relié : une Epic n'est l'origine d'aucun échec.
+   * Abandon que ce bug remplace. Un bug qui n'est relié qu'à une Epic, à une Barrière, à un ticket hors Projet ou à lui-même n'est
+   * pas relié : ni l'une ni l'autre n'est l'origine d'un échec.
    */
   linked: boolean;
   /**
@@ -75,9 +76,9 @@ export function analyzeFailures(tickets: TicketHistory[], flows: Map<TicketId, T
     }
   }
 
-  // Origines possibles : tickets hors Epic connus à la fois de `tickets` et de `flows`. `linked` et `failedDeliveries`
+  // Origines possibles : tickets mesurés (ni Epic ni Barrière) connus à la fois de `tickets` et de `flows`. `linked` et `failedDeliveries`
   // en dérivent tous deux, donc un `flows` qui ne correspond pas aux tickets ne peut pas les mettre en désaccord.
-  const possibleOrigins = new Set(tickets.filter((t) => t.type !== 'epic' && flows.has(t.id)).map((t) => t.id));
+  const possibleOrigins = new Set(tickets.filter((t) => isMeasured(t) && flows.has(t.id)).map((t) => t.id));
   const replaced = replacedBugs(tickets, flows);
   const byId = new Map(tickets.map((t) => [t.id, t]));
   const bugs = new Map<TicketId, BugAttribution>();

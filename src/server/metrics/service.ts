@@ -2,6 +2,7 @@ import { type PeriodSpec, resolvePeriod } from '../../domain/calendar';
 import { computeCycleTimeBreakdown } from '../../domain/cycleTimeBreakdown';
 import { computeDecisions } from '../../domain/decisions';
 import { computeHealth } from '../../domain/health';
+import { compareHumanGates, humanGatesOf } from '../../domain/humanGates';
 import { longTrendOf } from '../../domain/longTrend';
 import { analyzeProject, computeMetrics, type MetricsInput, type ProjectAnalysis } from '../../domain/metrics';
 import { type Signal, signalsOf } from '../../domain/signals';
@@ -10,6 +11,7 @@ import { lastVisitWindow, type SinceGroup, sinceLastVisit } from '../../domain/s
 import { NO_DECLARED_STATUSES } from '../../domain/statuses';
 import type {
   ApiSignal,
+  HumanGate,
   MetricsResponse,
   MetricsUnreadableProject,
   Project,
@@ -50,8 +52,9 @@ export interface MetricsService {
    */
   compute(query: MetricsQuery, options?: ReadOptions): Promise<MetricsResponse>;
   /**
-   * Les Signaux des Projets demandés à l'instant présent, tirés de la même analyse que les métriques (même cache, par HEAD). Mêmes règles que
-   * `compute` pour un Projet inconnu (`ProjectNotFoundError`), illisible ou disparu (listé dans la réponse) et pour un demandeur qui part.
+   * Les Signaux des Projets demandés à l'instant présent, tirés de la même analyse que les métriques (même cache, par HEAD), et leurs Barrières humaines
+   * ouvertes (« Vous attendent »), tirées des tickets que cette analyse lit. Mêmes règles que `compute` pour un Projet inconnu (`ProjectNotFoundError`),
+   * illisible ou disparu (listé dans la réponse) et pour un demandeur qui part.
    */
   signals(query: SignalsQuery, options?: ReadOptions): Promise<SignalsResponse>;
   /**
@@ -95,6 +98,15 @@ export interface MetricsServiceOptions {
 }
 
 /**
+ * L'analyse d'un Projet à un HEAD, et ses Barrières humaines ouvertes (`humanGatesOf`), tirées des tickets qu'elle lit : « Vous attendent » ne coûte ainsi aucune
+ * lecture de plus, et se garde avec l'analyse, par HEAD, puisqu'elle ne dépend que de l'état du Dernier commit.
+ */
+interface Analyzed {
+  analysis: ProjectAnalysis;
+  humanGates: HumanGate[];
+}
+
+/**
  * Calcul à la demande, avec cache : l'analyse d'un Projet (historique, Livraisons, Bugs d'origine, Blocage) est lourde
  * et ne dépend que de son historique, donc d'un commit Dolt à l'autre. Clé : Projet + hash du HEAD Dolt, relu à chaque
  * requête (une seule requête légère par Projet). L'agrégation sur la période, elle, se refait à chaque fois : bon
@@ -113,7 +125,7 @@ export function createMetricsService(
    * Une analyse par Projet : celle du HEAD le plus récent vu. Elle sert aussi les requêtes simultanées, qui l'attendent ensemble :
    * elle est abandonnée dès que la dernière part (voir `Flight`), et une analyse abandonnée n'est pas gardée.
    */
-  const cache = new Map<string, { head: string; analysis: Flight<ProjectAnalysis> }>();
+  const cache = new Map<string, { head: string; analysis: Flight<Analyzed> }>();
 
   /**
    * La lecture de l'historique du Projet à son HEAD, que les analyses qui se succèdent se partagent. Elle seule a le délai de grâce :
@@ -137,14 +149,14 @@ export function createMetricsService(
     return entry.read;
   }
 
-  async function analyze(projectId: string, head: string, signal: AbortSignal): Promise<ProjectAnalysis> {
+  async function analyze(projectId: string, head: string, signal: AbortSignal): Promise<Analyzed> {
     // Prise ici, dans l'instant où l'analyse est lancée (`Flight.start`) : le délai de grâce de la lecture ne peut pas expirer entre-temps.
     // Et l'analyse ne la retient pas : sa fonction de lancement, que le cache garde, ne cite que le Projet et le HEAD.
     const history = historyOf(projectId, head);
     const [issues, rows] = await Promise.all([projects.issues(projectId, { signal }), history.join(signal)]);
     if (historyReads.get(projectId)?.read === history) historyReads.delete(projectId); // l'historique est recueilli : seul le résultat de l'analyse reste en cache
     const current = new Map(issues.map((issue) => [issue.id, issue]));
-    return analyzeProject(
+    const analysis = analyzeProject(
       // Ce que l'historique ne dit pas vient du tableau, au Dernier commit : titre et priorité, et le parent et l'Outcome visé d'où se tire la part des Epics
       // démarrées qui en ont un.
       rows.flatMap((row) => {
@@ -156,6 +168,7 @@ export function createMetricsService(
       // Lus avec l'historique, dans le même état : les tickets du tableau (`issues`) ne donnent que ce qui est joint plus haut. Absents : le Projet n'en déclare aucun.
       rows.declaredStatuses ?? NO_DECLARED_STATUSES,
     );
+    return { analysis, humanGates: humanGatesOf(projectId, issues) };
   }
 
   /**
@@ -164,8 +177,8 @@ export function createMetricsService(
    */
   const readHead = createHeadReader(projects);
 
-  /** L'analyse du Projet à son HEAD actuel : relue seulement si HEAD a changé depuis la dernière. */
-  async function analysisOf(projectId: string, signal: AbortSignal | undefined): Promise<ProjectAnalysis> {
+  /** L'analyse du Projet à son HEAD actuel, avec ses Barrières humaines ouvertes : relue seulement si HEAD a changé depuis la dernière. */
+  async function analysisOf(projectId: string, signal: AbortSignal | undefined): Promise<Analyzed> {
     const head = await readHead(projectId, signal); // avant toute lecture : le cache ne peut être qu'en retard sur la base, jamais en avance
     const cached = cache.get(projectId);
     if (cached?.head === head && !cached.analysis.abandoned) return cached.analysis.join(signal);
@@ -195,12 +208,12 @@ export function createMetricsService(
     const selected = ids.length === 0 ? known : known.filter((project) => ids.includes(project.id));
 
     const unreadable: MetricsUnreadableProject[] = [];
-    const measured: MetricsInput[] = [];
+    const measured: Array<MetricsInput & Pick<Analyzed, 'humanGates'>> = [];
     await Promise.all(
       selected.map(async (project) => {
         if (project.status !== 'ok') return void unreadable.push(unreadableProject(project, project));
         try {
-          measured.push({ id: project.id, name: project.name, analysis: await analysisOf(project.id, signal) });
+          measured.push({ id: project.id, name: project.name, ...(await analysisOf(project.id, signal)) });
         } catch (err) {
           // La liste le connaissait il y a un instant : s'il n'est plus là à la lecture, il a disparu entre-temps (dossier
           // supprimé, déplacé, masqué). Ce n'est pas un identifiant inconnu (404), mais un Projet qu'on ne peut plus lire.
@@ -230,6 +243,7 @@ export function createMetricsService(
         projects: measured.map(({ id, name }) => ({ id, name })),
         unreadable,
         signals: signalsOf(measured, { now: at.getTime(), timeZone: zone }).map(toApiSignal),
+        humanGates: measured.flatMap((project) => project.humanGates).sort(compareHumanGates),
       };
     },
     async sinceLastVisit({ since }, { signal } = {}) {

@@ -91,6 +91,19 @@ describe('la page Epic : l’avancement', () => {
     expect(within(section('Avancement')).getByText(/100\s%/)).toBeTruthy();
   });
 
+  it('ne compte une Barrière ni parmi les Enfants ni parmi les Livraisons, ouverte ou levée (ADR 0010)', async () => {
+    await openEpic([
+      EPIC,
+      closedChild('bdesk-a', 'Livré', 3),
+      child('bdesk-d', 'Prêt', { blockedBy: ['bdesk-g1'] }),
+      child('bdesk-g1', 'Gate: human', { type: 'gate', gate: { awaits: 'human' } }),
+      closedChild('bdesk-g2', 'Gate: human', 2, { type: 'gate', gate: { awaits: 'human' } }),
+    ]);
+
+    expect(within(section('Avancement')).getByText(/1 Livraison sur 2 Enfants/)).toBeTruthy();
+    expect(screen.queryByText('Gate: human')).toBeNull();
+  });
+
   it('ne compte pas un Abandon comme une Livraison, ni parmi les Enfants à livrer, et le dit', async () => {
     await openEpic([
       EPIC,
@@ -352,6 +365,26 @@ describe('la page Epic : les Enfants par colonne', () => {
     expect(within(section('Bloqué')).getByText(/Attend bdesk-r/)).toBeTruthy();
     expect(within(section('Bloqué')).getByText(/Statut bloqué/, { selector: 'span' })).toBeTruthy();
   });
+
+  it('dit ce qu’attend un Enfant qu’une Barrière retient, comme sa carte, sans la nommer par son identifiant (ADR 0010)', async () => {
+    await openEpic([
+      EPIC,
+      issue({ id: 'bdesk-g1', title: 'Gate: human', type: 'gate', gate: { awaits: 'human', reason: 'Relire la maquette' } }),
+      issue({ id: 'bdesk-g2', title: 'Gate: gh:pr', type: 'gate', gate: { awaits: 'pr' } }),
+      child('bdesk-a', 'Publier la page', { blockedBy: ['bdesk-g1'] }),
+      child('bdesk-b', 'Fusionner', { status: 'in_progress', blockedBy: ['bdesk-g2', 'bdesk-r'] }),
+      child('bdesk-r', 'Autre bloquant'),
+    ]);
+
+    const row = (title: string) => within(screen.getByRole('region', { name: /Enfants/ })).getByRole('link', { name: new RegExp(title) });
+    expect(row('Publier la page').textContent?.replaceAll(NBSP, ' ')).toContain('Attend l’utilisateur : Relire la maquette');
+    expect(row('Publier la page').textContent).not.toContain('bdesk-g1');
+    expect(row('Fusionner').textContent).toContain('Attend une PR');
+    expect(row('Fusionner').textContent).toContain('Attend bdesk-r');
+    expect(row('Fusionner').textContent).not.toContain('bdesk-g2');
+    // La ligne est un lien : la Barrière n'en a pas un de plus dedans.
+    expect(within(row('Publier la page')).queryByRole('link')).toBeNull();
+  });
 });
 
 describe('la page Epic : l’arborescence', () => {
@@ -444,6 +477,27 @@ describe('la page Epic : l’arborescence', () => {
     await openEpic([EPIC, closedChild('bdesk-r', 'Décidé de ne pas le faire', 2, { declined: true })], '/p/bdesk/epics?epic=bdesk-e1&view=tree');
 
     expect(within(screen.getByRole('list', { name: 'Arborescence' })).getByText('Renoncement').getAttribute('title')).toBe('Renoncement : décidé de ne pas le faire');
+  });
+
+  it('montre sous le parent d’une Barrière les tickets dont elle est le parent : les mêmes Enfants que l’Avancement (ADR 0010)', async () => {
+    await openEpic(
+      [
+        EPIC,
+        child('bdesk-g1', 'Gate: human', { type: 'gate', gate: { awaits: 'human' }, createdAt: ago(30) }),
+        issue({ id: 'bdesk-t1', title: 'Sous la Barrière', parentId: 'bdesk-g1', createdAt: ago(20) }),
+        child('bdesk-t2', 'À côté', { createdAt: ago(10) }),
+      ],
+      '/p/bdesk/epics?epic=bdesk-e1&view=tree',
+    );
+
+    const root = screen.getByRole('list', { name: 'Arborescence' });
+    expect(within(root).getAllByRole('listitem').map((item) => item.querySelector('a')?.textContent ?? '')).toEqual([
+      expect.stringContaining('Sous la Barrière'),
+      expect.stringContaining('À côté'),
+    ]);
+    expect(within(root).getByText('Sous la Barrière').closest('ul')).toBe(root);
+    expect(within(section('Avancement')).getByText(/0 Livraison sur 2 Enfants/)).toBeTruthy();
+    expect(screen.queryByText('Gate: human')).toBeNull();
   });
 });
 
@@ -1141,6 +1195,13 @@ describe('la liste des Epics', () => {
     const summary = await screen.findByText(/regroupant/);
 
     expect(summary.textContent).toBe('3 Epics regroupant 3 Enfants');
+  });
+
+  it('ne compte pas une Barrière parmi les Enfants regroupés (ADR 0010)', async () => {
+    stub([...PROJECT, issue({ id: 'bdesk-g1', title: 'Gate: human', type: 'gate', parentId: 'bdesk-e1', gate: { awaits: 'human' } })]);
+    renderApp('/p/bdesk/epics');
+
+    expect((await screen.findByText(/regroupant/)).textContent).toBe('3 Epics regroupant 3 Enfants');
   });
 
   it('accorde le singulier', async () => {

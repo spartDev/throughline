@@ -1,6 +1,7 @@
 import type { DeclaredStatuses } from '../shared/api';
 import { type AbandonCause, closureOf } from './abandon';
 import { type Interval, intersect, measure } from './intervals';
+import { isMeasured } from './measured';
 import { HANDOFF_STATUSES, isDeclaredWip, NO_DECLARED_STATUSES } from './statuses';
 
 export type { AbandonCause };
@@ -66,7 +67,7 @@ export type Outcome =
     }
   /** Renoncement : fermé avec le label `declined` au Dernier commit (ADR 0008). L'utilisateur a décidé de ne pas faire le travail. */
   | { kind: 'declined'; at: Date }
-  /** Fermé sans être une Livraison (une Epic, par exemple). */
+  /** Fermé sans être une Livraison : un ticket qui n'est pas mesuré, une Epic ou une Barrière levée (`isMeasured`). */
   | { kind: 'closed'; at: Date }
   | { kind: 'open' };
 
@@ -215,12 +216,12 @@ function blockagePeriods(
 }
 
 /**
- * L'issue d'un ticket fermé : une Epic n'est jamais une Livraison ; pour tout autre ticket, la règle de clôture (`closureOf`, celle
- * que le kanban applique aussi) en fait un Abandon (ses liens le déclarent doublon ou remplacé), un Renoncement (il porte le label
- * `declined` au Dernier commit) ou une Livraison. Chacun est daté de la dernière clôture.
+ * L'issue d'un ticket fermé : un ticket qui n'est pas mesuré (une Epic, une Barrière levée : `isMeasured`) n'est jamais une Livraison, ni un Abandon, ni un
+ * Renoncement ; pour tout autre ticket, la règle de clôture (`closureOf`, celle que le kanban applique aussi) en fait un Abandon (ses liens le déclarent
+ * doublon ou remplacé), un Renoncement (il porte le label `declined` au Dernier commit) ou une Livraison. Chacun est daté de la dernière clôture.
  */
 function closedOutcome(ticket: TicketHistory, at: Date): Outcome {
-  if (ticket.type === 'epic') return { kind: 'closed', at };
+  if (!isMeasured(ticket)) return { kind: 'closed', at };
   const closure = closureOf(ticket.dependencies, ticket.labels ?? []);
   return closure.kind === 'abandoned' ? { kind: 'abandoned', at, cause: closure.cause, of: closure.of } : { kind: closure.kind, at };
 }

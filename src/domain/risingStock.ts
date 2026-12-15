@@ -8,7 +8,7 @@ import { statusAt } from './timeline';
  * de la moitié de cette hausse. Une rafale d'un jour (la planification d'une Epic) ne le fait pas : elle porte presque toute la hausse sur une semaine.
  * Sa limite : une rafale à cheval sur dimanche minuit, partagée à parts égales entre deux semaines, en fait un si la troisième monte aussi.
  *
- * Le Stock à un instant : les tickets du Projet (hors Epics, comme toute mesure) créés à cet instant ou avant, et dont le statut d'alors n'est pas fermé.
+ * Le Stock à un instant : les tickets du Projet (hors Epics et Barrières, comme toute mesure : `isMeasured`) créés à cet instant ou avant, et dont le statut d'alors n'est pas fermé.
  * Une Livraison, un Abandon ou un Renoncement en sort ; une Réouverture l'y remet. Chaque semaine se juge sur le Stock d'alors, lu à ses bornes : ce qui
  * arrive après les 3 semaines (une Réouverture, une nouvelle clôture, un label `declined`) ne change pas leur verdict. L'Écart Arrivées–Débit, lui, date
  * une Livraison de sa dernière clôture et la reconnaît à son label, tels que le Dernier commit les montre : il réécrirait les semaines passées, et le

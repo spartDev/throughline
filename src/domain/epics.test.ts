@@ -438,6 +438,36 @@ describe('epicTree : l’arborescence des Enfants, à tous les niveaux', () => {
 
     expect(shape(epicTree('x', loop))).toEqual([['y', ['z']]]);
   });
+
+  describe('une Barrière parmi les Enfants (ADR 0010)', () => {
+    const tickets = [
+      epic(),
+      child('e.1', { createdAt: '2026-10-02T09:00:00.000Z' }),
+      child('g', { type: 'gate', createdAt: '2026-10-03T09:00:00.000Z' }),
+      ticket('sous-g.2', { parentId: 'g', createdAt: '2026-10-05T09:00:00.000Z' }),
+      ticket('sous-g.1', { parentId: 'g', createdAt: '2026-10-01T09:00:00.000Z' }),
+      ticket('sous-g.1.x', { parentId: 'sous-g.1' }),
+      ticket('g2', { type: 'gate', parentId: 'g' }),
+      ticket('sous-g2', { parentId: 'g2', createdAt: '2026-10-04T09:00:00.000Z' }),
+    ];
+    const flat = (nodes: TreeNode<Issue>[]): string[] => nodes.flatMap((node) => [node.ticket.id, ...flat(node.children)]);
+
+    it('s’efface : ses enfants prennent sa place sous son parent, rangés parmi leurs nouveaux frères, à tous les niveaux', () => {
+      expect(shape(epicTree('e', tickets))).toEqual([['sous-g.1', ['sous-g.1.x']], 'e.1', 'sous-g2', 'sous-g.2']);
+    });
+
+    it('l’arbre montre les mêmes tickets que les Enfants de l’Epic, ceux que comptent l’Avancement et le filtre', () => {
+      expect(flat(epicTree('e', tickets)).sort()).toEqual(ids(epicChildren('e', tickets).children).sort());
+      expect(epicOf(tickets.find((issue) => issue.id === 'sous-g2') ?? epic(), new Map(tickets.map((issue) => [issue.id, issue])))?.id).toBe('e');
+    });
+
+    it('s’arrête sur une boucle de parentés entre Barrières', () => {
+      const loop = [epic(), ticket('g', { type: 'gate', parentId: 'g2' }), ticket('g2', { type: 'gate', parentId: 'g' }), ticket('t', { parentId: 'g2' })];
+
+      expect(shape(epicTree('e', loop))).toEqual([]);
+      expect(shape(epicTree('g', loop))).toEqual(['t']);
+    });
+  });
 });
 
 describe('recentWindow : sur quelle durée le Débit récent est mesuré', () => {

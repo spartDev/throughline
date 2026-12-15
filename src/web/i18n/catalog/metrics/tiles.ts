@@ -37,9 +37,9 @@ const fr = {
     waitingValidation:
       'Un ticket À valider depuis plus de 24 heures de Durée écoulée, nuits et week-ends compris. Il attend votre décision (un Feu vert, une réponse, un test) : tant que vous ne l’avez pas prise, la chaîne ne peut pas avancer.',
     stalledFlow:
-      'Un Projet a au moins 3 tickets Prêts et aucun ticket n’a changé de statut depuis plus de 12 heures de Durée écoulée, nuits comprises. Rien n’avance alors que du travail attend : il faut regarder pourquoi, ce que le Signal ne dit pas, et un agent peut travailler sans changer de statut. Les Epics ne comptent pas. Un Projet sans Transition depuis plus de 7 jours dort, et n’en a pas.',
+      'Un Projet a au moins 3 tickets Prêts et aucun ticket n’a changé de statut depuis plus de 12 heures de Durée écoulée, nuits comprises. Rien n’avance alors que du travail attend : il faut regarder pourquoi, ce que le Signal ne dit pas, et un agent peut travailler sans changer de statut. Les Epics et les Barrières ne comptent pas. Un Projet sans Transition depuis plus de 7 jours dort, et n’en a pas.',
     risingStock:
-      'Le Stock d’un Projet, ses tickets non fermés hors Epics, a monté chacune des 3 dernières semaines pleines (du lundi au dimanche) : d’au moins 25 % et d’au moins 3 tickets en tout, sans qu’une semaine porte plus de la moitié de la hausse. Le Signal dit que le Stock monte, pas pourquoi. Ce n’est pas une rafale d’un jour, comme la planification d’une Epic : il faut 3 semaines de suite.',
+      'Le Stock d’un Projet, ses tickets non fermés hors Epics et Barrières, a monté chacune des 3 dernières semaines pleines (du lundi au dimanche) : d’au moins 25 % et d’au moins 3 tickets en tout, sans qu’une semaine porte plus de la moitié de la hausse. Le Signal dit que le Stock monte, pas pourquoi. Ce n’est pas une rafale d’un jour, comme la planification d’une Epic : il faut 3 semaines de suite.',
     sendBackLoop:
       'Un ticket non fermé revenu au moins 3 fois au développement après une relecture, une intégration ou une validation (des Retours). Le défaut revient, ou le besoin est flou : mieux vaut regarder le ticket que relancer un tour de plus.',
     /** Les mesures de la Chaîne d'agents (bdesk-pz0.8, `AgentChain.tsx`). */
@@ -82,7 +82,7 @@ const fr = {
       'La part des Epics démarrées, celles dont au moins un Enfant a été démarré, qui ont un Outcome visé : le résultat que l’Epic doit produire au-delà de ses Livraisons, écrit dans la clé « outcome » de ses métadonnées. Elle se lit dans l’état présent des Projets, quelle que soit la période choisie : une Epic compte dès son premier Enfant démarré, ouverte ou fermée, et un Outcome visé écrit après le démarrage compte aussi. Elle ne dit pas si l’Outcome visé est atteint.',
     /** La Carte d'activité (`ActivityMap.tsx`), dans l'analyse du flux et parmi les deux horloges de l'onglet Décisions. */
     activityMap:
-      'Les Transitions de la période, les changements de statut des tickets, selon le jour de la semaine et l’heure où elles ont eu lieu, dans votre fuseau : une case par jour et par heure, du lundi au dimanche. La création d’un ticket n’en est pas une (c’est une Arrivée), et les Epics ne comptent pas. Comptes bruts, non rapportés au nombre de lundis ou de mardis de la période ; l’intensité d’une case se lit par rapport à la case la plus chargée de la carte. Elle dit quand le travail avance ; les Heures à l’arrêt, quand rien n’a bougé alors que du travail attendait.',
+      'Les Transitions de la période, les changements de statut des tickets, selon le jour de la semaine et l’heure où elles ont eu lieu, dans votre fuseau : une case par jour et par heure, du lundi au dimanche. La création d’un ticket n’en est pas une (c’est une Arrivée), et les Epics et les Barrières ne comptent pas. Comptes bruts, non rapportés au nombre de lundis ou de mardis de la période ; l’intensité d’une case se lit par rapport à la case la plus chargée de la carte. Elle dit quand le travail avance ; les Heures à l’arrêt, quand rien n’a bougé alors que du travail attendait.',
     decisionMap:
       'Les Décisions de la période selon le jour de la semaine et l’heure où vous les avez prises, dans votre fuseau, à lire à côté de la Carte d’activité : l’horloge de la chaîne face à la vôtre. Comptes bruts ; l’intensité d’une case se lit, comme sur la Carte d’activité, par rapport à la case la plus chargée de la carte.',
   },
@@ -304,9 +304,9 @@ const en: typeof fr = {
     waitingValidation:
       'A ticket Awaiting validation for more than 24 hours of Elapsed time, nights and weekends included. It waits for your decision (a Green light, an answer, a test): until you make it, the chain cannot move on.',
     stalledFlow:
-      'A project has at least 3 Ready tickets and no ticket has changed status for more than 12 hours of Elapsed time, nights included. Nothing moves while work is waiting: look into why, which the Signal does not say, and an agent can work without changing a status. Epics do not count. A project with no Transition for more than 7 days is dormant and has none.',
+      'A project has at least 3 Ready tickets and no ticket has changed status for more than 12 hours of Elapsed time, nights included. Nothing moves while work is waiting: look into why, which the Signal does not say, and an agent can work without changing a status. Epics and Barriers do not count. A project with no Transition for more than 7 days is dormant and has none.',
     risingStock:
-      'A project’s Inventory, its tickets not closed apart from Epics, rose in each of the last 3 full weeks (Monday to Sunday): by at least 25% and by at least 3 tickets in all, with no week carrying more than half of the rise. The Signal says the Inventory is rising, not why. It is not a one-day burst, like planning an Epic: it takes 3 weeks in a row.',
+      'A project’s Inventory, its tickets not closed apart from Epics and Barriers, rose in each of the last 3 full weeks (Monday to Sunday): by at least 25% and by at least 3 tickets in all, with no week carrying more than half of the rise. The Signal says the Inventory is rising, not why. It is not a one-day burst, like planning an Epic: it takes 3 weeks in a row.',
     sendBackLoop:
       'A ticket not yet closed that went back to development at least 3 times after a review, an integration or a validation (Send-backs). The defect keeps coming back, or the need is unclear: better look at the ticket than run one more round.',
     firstPassAcceptance:
@@ -346,7 +346,7 @@ const en: typeof fr = {
     targetOutcomes:
       'Share of started Epics, those with at least one Child started, that have a Target outcome: the result the Epic must produce beyond its Deliveries, written under the “outcome” key of its metadata. It reads the Projects as they are now, whatever the chosen period: an Epic counts from its first started Child, open or closed, and a Target outcome written after the start counts too. It does not say whether the Target outcome is reached.',
     activityMap:
-      'The period’s Transitions, the tickets’ status changes, by the day of the week and hour they happened, in your time zone: one cell per day and hour, Monday to Sunday. Creating a ticket is not one (it is an Arrival), and Epics do not count. Raw counts, not adjusted for how many Mondays or Tuesdays the period has; a cell’s intensity is read against the busiest cell of the map. It tells when work moves; the Stalled hours, when nothing moved while work was waiting.',
+      'The period’s Transitions, the tickets’ status changes, by the day of the week and hour they happened, in your time zone: one cell per day and hour, Monday to Sunday. Creating a ticket is not one (it is an Arrival), and Epics and Barriers do not count. Raw counts, not adjusted for how many Mondays or Tuesdays the period has; a cell’s intensity is read against the busiest cell of the map. It tells when work moves; the Stalled hours, when nothing moved while work was waiting.',
     decisionMap:
       'The period’s Decisions by the day of the week and hour you made them, in your time zone, to read next to the Activity map: the chain’s clock against yours. Raw counts; as on the Activity map, a cell’s intensity is read against the busiest cell of its own map.',
   },
