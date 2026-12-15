@@ -30,7 +30,7 @@ export interface DependencyAppearance {
  * chaîne : son ordre est total, sans égalité, et ne dépend d'aucune horloge. Les changements faits sur une branche
  * fusionnée y apparaissent à la date de la fusion.
  */
-const LINEAGE = `with recursive lineage (commit_hash, seq) as (
+export const LINEAGE = `with recursive lineage (commit_hash, seq) as (
     select hashof('HEAD'), 0
     union all
     select a.parent_hash, lineage.seq + 1
@@ -88,7 +88,7 @@ function statusChangesSql(criteria: boolean): string {
 }
 
 /** Les commits de la lignée, du plus ancien au plus récent. */
-const COMMITS_SQL = `${LINEAGE}
+export const COMMITS_SQL = `${LINEAGE}
   select l.commit_hash, l.date from lineage ln join dolt_log l on l.commit_hash = ln.commit_hash order by ln.seq desc`;
 
 /** Garde-fou : une base ne change pas de schéma de dépendances plus de quelques fois. */

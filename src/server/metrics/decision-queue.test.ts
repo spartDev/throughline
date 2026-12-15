@@ -129,6 +129,7 @@ function fakeProjects(world: Record<string, FakeProject>) {
     async issue() {
       throw new Error('inutile ici');
     },
+    learning: async () => null,
     async board() {
       throw new Error('inutile ici');
     },

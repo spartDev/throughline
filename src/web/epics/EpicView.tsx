@@ -13,6 +13,7 @@ import { paths } from '../paths';
 import { PriorityBadge, TypeBadge } from '../ui/IssueBadges';
 import { BackToEpics } from './BackToEpics';
 import { ByColumn } from './ByColumn';
+import { LearningSection } from './LearningSection';
 import { ProgressSection } from './ProgressSection';
 import { TargetOutcomeText } from './TargetOutcome';
 import { TimeSection } from './TimeSection';
@@ -33,9 +34,9 @@ import { ViewSwitch } from './ViewSwitch';
 const LINK = '-my-0.5 min-h-[24px] py-0.5 font-medium text-accent hover:underline';
 
 /**
- * La page d'une Epic (`/p/<projet>/epics?epic=<id>`) : en tête son Outcome visé (ADR 0009, ou qu'elle n'en a pas), puis son avancement (les Livraisons parmi
- * ses Enfants, en nombre), son Lead Time et la prévision de sa fin, puis ses Enfants, par colonne ou en arbre. Tout se calcule des tickets du Projet, ceux que
- * le kanban a déjà : rien de plus à lire, et les mises à jour en direct la tiennent à jour comme lui.
+ * La page d'une Epic (`/p/<projet>/epics?epic=<id>`) : en tête son Outcome visé (ADR 0009, ou qu'elle n'en a pas), son apprentissage éventuel (ADR 0012), puis son avancement (les Livraisons parmi
+ * ses Enfants, en nombre), son Lead Time et la prévision de sa fin, puis ses Enfants, par colonne ou en arbre. Seul l'apprentissage demande une lecture en plus des tickets du Projet.
+ * Les mises à jour en direct tiennent la page à jour comme le kanban.
  *
  * Les Enfants sont les mêmes que ceux du filtre Epic du kanban (`epicChildren`), rangés par la même règle de colonne
  * (`columnFor`), avec les statuts que le Projet déclare (`declared`, rendus avec ses tickets) : un statut qu'il déclare `wip` est en En cours, un
@@ -124,6 +125,7 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
         <TargetOutcomeText outcome={epic.targetOutcome} />
       </section>
 
+      {epic.hasLearning ? <LearningSection projectId={project.id} epicId={epic.id} /> : null}
       <ProgressSection progress={progress} groups={groups} />
       <TimeSection epic={epic} kids={children} now={now} />
 

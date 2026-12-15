@@ -5,6 +5,7 @@ import type {
   ApiErrorBody,
   IssueChronologyResponse,
   IssueResponse,
+  LearningResponse,
   IssuesResponse,
   MetricsResponse,
   ProjectsResponse,
@@ -98,6 +99,13 @@ export async function registerApi(
     '/api/projects/:projectId/issues/:issueId',
     async (req): Promise<IssueResponse> => ({
       issue: await projects.issue(req.params.projectId, req.params.issueId, { signal: req.signal }),
+    }),
+  );
+
+  app.get<{ Params: { projectId: string; issueId: string } }>(
+    '/api/projects/:projectId/issues/:issueId/learning',
+    async (req): Promise<LearningResponse> => ({
+      learning: await projects.learning(req.params.projectId, req.params.issueId, { signal: req.signal }),
     }),
   );
 

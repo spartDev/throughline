@@ -56,6 +56,7 @@ function lateDelivery() {
     issue: async () => {
       throw new Error('inutile ici');
     },
+    learning: async () => null,
     board: async () => {
       throw new Error('inutile ici');
     },

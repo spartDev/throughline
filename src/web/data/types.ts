@@ -32,6 +32,7 @@ export type {
   IssueRef,
   IssueResponse,
   IssuesResponse,
+  LearningResponse,
   IssueTransition,
   ProjectMode,
   ProjectStatus,

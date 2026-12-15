@@ -10,6 +10,7 @@ import type {
   IssueChronologyResponse,
   IssueResponse,
   IssuesResponse,
+  LearningResponse,
   NamedProjectsResponse,
   ProjectsResponse,
   SignalsResponse,
@@ -21,6 +22,8 @@ export const queryKeys = {
   issues: (projectId: string) => ['projects', projectId, 'issues'] as const,
   /** Rangé sous la liste des tickets du Projet : invalider la liste invalide aussi les fiches. */
   issue: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId] as const,
+  /** Un nouveau commit peut changer la preuve d'application ou l'Epic elle-même. */
+  learning: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId, 'learning'] as const,
   /** Rangée sous la fiche : la relire avec la liste des tickets du Projet relit aussi la chronologie. */
   chronology: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId, 'chronology'] as const,
   /**
@@ -71,6 +74,21 @@ export function issueQuery(projectId: string, issueId: string) {
       ),
     staleTime: 15_000,
     meta: HANDLES_NOT_FOUND,
+  });
+}
+
+/**
+ * L'Epic seule demande l'apprentissage, et seulement si le tableau y a vu sa clé. La liste des tickets l'invalide en direct.
+ */
+export function useLearning(projectId: string, issueId: string) {
+  return useQuery({
+    queryKey: queryKeys.learning(projectId, issueId),
+    queryFn: ({ signal }) => apiGet<LearningResponse>(
+      `/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/learning`,
+      signal,
+    ),
+    staleTime: 15_000,
+    select: (data) => data.learning,
   });
 }
 
