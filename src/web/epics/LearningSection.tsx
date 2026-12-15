@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Link, useLocation, useNavigationType } from 'react-router';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import type { LearningEpisode, LearningStep } from '../../domain/learning';
 import type { Evidence } from '../../domain/learning-input';
 import { useLearning } from '../data/hooks';
@@ -11,6 +11,7 @@ import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
 import { paths } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
+import { returnToWeek } from '../weekly/WeeklyLink';
 import { Duration } from './Figure';
 
 /** Au-delà de 24 h, garder aussi les heures et minutes : 5 h pour décider puis 20 h pour appliquer font 25 h. */
@@ -226,6 +227,17 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
   const retry = useRetryFocus(query);
   const section = useReturnToChange(query.isPending);
   const data = query.data;
+  const [params] = useSearchParams();
+  const requested = params.get('episode');
+  const fromWeek = params.has('week');
+  const weekly = useT().metrics.weekly;
+  const selected = data?.episodes.find((item) => item.id === requested)?.id;
+  // Sur un lien direct, l'article n'existe qu'après les deux lectures. Ne pas reprendre le focus à un autre contrôle.
+  useEffect(() => {
+    if (!selected || !(focusIsAdrift() || document.activeElement === document.querySelector('main'))) return;
+    const article = document.getElementById(`episode-${selected}`);
+    if (article && focusContainer(article)) revealOnReturn(article, 'start');
+  }, [selected, epicId]);
   if (data === null || (data && !data.invalid && data.episodes.length === 0)) return null;
   return (
     <section ref={section} aria-labelledby="epic-learning" data-focus-zone="" className="flex min-w-0 flex-col gap-3 wrap-anywhere">
@@ -234,7 +246,18 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
         <>
           {data.invalid ? <p className="text-ink-2">{words.invalid}</p> : null}
           {data.episodes.map((episode, index) => (
-            <article key={episode.id} className="min-w-0 divide-y divide-line rounded-xl border border-line bg-panel shadow-panel">
+            <article
+              key={episode.id}
+              id={`episode-${episode.id}`}
+              aria-label={weekly.episode(episode.id)}
+              className="min-w-0 scroll-mt-16 divide-y divide-line rounded-xl border border-line bg-panel shadow-panel"
+            >
+              {selected === episode.id && fromWeek ? (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 bg-accent-soft px-3 text-ui font-semibold text-accent">
+                  <span>{weekly.episode(episode.id)}</span>
+                  <Link className="inline-flex min-h-11 items-center underline" to={returnToWeek(projectId, params)}>{weekly.back}</Link>
+                </div>
+              ) : null}
               {episode.steps.length ? episode.steps.map((step) => (
                 <Step key={step.evidenceId} step={step} episode={episode} evidence={episode.evidence.find((item) => item.id === step.evidenceId)!} projectId={projectId} />
               )) : (

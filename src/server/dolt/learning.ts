@@ -1,31 +1,34 @@
 import { ABANDON_LINK_TYPES, DECLINED_LABEL } from '../../domain/abandon';
 import { analyzeLearning, type Learning, type TicketTrace } from '../../domain/learning';
-import { parseLearning } from '../../domain/learning-input';
+import { parseLearning, type LearningInput } from '../../domain/learning-input';
+import type { ProjectLearning } from '../../domain/weekly';
 import { isMeasured } from '../../domain/measured';
-import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString, withOptions } from './client';
+import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
 import { ascendingDates } from './commit-dates';
 import { COMMITS_SQL, LINEAGE } from './history';
 import { asText, ISSUES_WITH_METADATA, LEARNING, LEARNING_KIND } from './reader';
 
-const episodeSql = (id: string) => `
-  select id, issue_type, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
+const episodeSql = (id?: string) => `
+  select id, ${id === undefined ? 'title,' : ''} issue_type, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
          case when json_type(${LEARNING}) = 'OBJECT' then ${LEARNING} end as learning
-    from ${ISSUES_WITH_METADATA} where issue_type = 'epic' and id = ${sqlString(id)}`;
+    from ${ISSUES_WITH_METADATA} where issue_type = 'epic' ${id === undefined ? 'order by id' : `and id = ${sqlString(id)}`}`;
 
 /**
  * Une lecture de la lignée pour l'Epic et toutes les références locales distinctes, dans une seule transaction (ADR 0001 et 0003).
  * De la clé, l'historique ne lit que la présence. Du ticket, il faut aussi le type à la clôture et la continuité des statuts :
  * une création déjà fermée ou une recréation ne prouve aucune Transition. Ne jamais recourir aux dates de la fiche.
  */
-export function learningHistorySql(epicId: string, references: string[]): string[] {
-  const epic = sqlString(epicId);
+export function learningHistorySql(epicId: string | undefined, references: string[]): string[] {
+  // La première présence de la clé n'est utile que sur la page Epic. Le bilan ne relit que les tickets cités.
+  const ids = epicId === undefined ? references : [epicId, ...references];
+  const presence = epicId === undefined ? '' : `, case when h.id = ${sqlString(epicId)} then ${LEARNING_KIND} end as learning_kind`;
   const tickets = references.map(sqlString).join(', ');
   const sqls = [
     COMMITS_SQL,
     `${LINEAGE}
-     select h.id, h.status, h.issue_type, ln.seq, case when h.id = ${epic} then ${LEARNING_KIND} end as learning_kind
+     select h.id, h.status, h.issue_type, ln.seq${presence}
        from dolt_history_issues h join lineage ln on ln.commit_hash = h.commit_hash
-      where h.id in (${[epic, ...references.map(sqlString)].join(', ')}) order by ln.seq`,
+      where h.id in (${ids.map(sqlString).join(', ')}) order by ln.seq`,
   ];
   // Une migration peut rendre une colonne de l'ancien schéma NULL dans dolt_history_*. Garder ces lignes pour repérer les trous.
   if (tickets) sqls.push(
@@ -68,10 +71,10 @@ function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[], u
   }
 }
 
-function checkHistory(epicId: string, head: string, [log = [], records = [], labels = [], links = []]: Row[][], now: number) {
+function checkHistory(epicId: string | undefined, head: string, [log = [], records = [], labels = [], links = []]: Row[][], now: number) {
   const traces: TicketTrace[] = [];
   // Un nouveau commit entre la lecture de la clé et celle de l'historique ne doit pas confirmer une déclaration devenue caduque.
-  if (!head || log.at(-1)?.commit_hash !== head) return { traces };
+  if (!head || log.at(-1)?.commit_hash !== head) return { traces, historyUnavailable: true as const };
   const commits = log.map(({ date }) => ({ at: parseDoltDate(date) }));
   // La Chronologie corrige certaines horloges. Une date corrigée ne vérifie pas un instant précis.
   const dates = ascendingDates(commits, new Date(now)).map((commit, i) => commit === commits[i] ? commit.at : undefined).reverse();
@@ -105,7 +108,7 @@ function checkHistory(epicId: string, head: string, [log = [], records = [], lab
     else if (ABANDON_LINK_TYPES.includes(asText(row.type))) mark(row, 'dropped');
   }
   let firstRecordedAt: string | undefined;
-  for (const [index, row] of (byId.get(epicId) ?? []).entries()) {
+  for (const [index, row] of (epicId === undefined ? [] : byId.get(epicId) ?? []).entries()) {
     if (!row || row.type !== 'epic') break;
     if (row.hasLearning) firstRecordedAt = dates[index]?.toISOString();
   }
@@ -116,28 +119,61 @@ function checkHistory(epicId: string, head: string, [log = [], records = [], lab
   return { traces, firstRecordedAt };
 }
 
+function inputOf(row: Row): LearningInput {
+  // Dolt seul tranche le type. Dans les fichiers, l'objet arrive déjà décodé, derrière un serveur sous forme de texte.
+  // json_unquote sur un objet déferait aussi les échappements de ses textes, notamment les sauts de ligne.
+  return parseLearning(row.learning_kind === 'OBJECT' ? row.learning : undefined);
+}
+
+function collectReferences(input: LearningInput, local: Set<string>) {
+  for (const { changes } of input.episodes) {
+    for (const { kind, basis, reference } of changes) {
+      if (basis === 'history' && (kind === 'declined_ticket' || kind === 'delivered_ticket') && reference && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,254}$/u.test(reference)) local.add(reference);
+    }
+  }
+}
+
+/** Une histoire indisponible n'efface pas les déclarations. L'abandon du demandeur remonte au service. */
+async function verify(db: DoltDatabase, id: string | undefined, head: string, local: Set<string>, now: number) {
+  try {
+    const rows = await queryAll(db, learningHistorySql(id, [...local]), { lane: 'analysis' });
+    return checkHistory(id, head, rows, now);
+  } catch (error) {
+    if (!(error instanceof DoltQueryError)) throw error;
+    return { traces: [], historyUnavailable: true as const };
+  }
+}
+
 /** undefined pour une Epic inconnue, null en l'absence de la clé. Une histoire indisponible n'efface pas les déclarations. */
 export async function readLearning(db: DoltDatabase, id: string, now = Date.now()): Promise<Learning | null | undefined> {
   const [row] = await db.query(episodeSql(id));
   // La collation du Projet peut ignorer la casse ou les accents.
   if (row?.id !== id || row.issue_type !== 'epic') return undefined;
   if (row.learning_kind == null) return null;
-  // Dolt seul tranche le type. Dans les fichiers, l'objet arrive déjà décodé, derrière un serveur sous forme de texte.
-  // json_unquote sur un objet déferait aussi les échappements de ses textes, notamment les sauts de ligne.
-  const input = parseLearning(row.learning_kind === 'OBJECT' ? row.learning : undefined);
+  const input = inputOf(row);
   if (!input.episodes.length) return analyzeLearning(input, now);
   const local = new Set<string>();
-  for (const { changes } of input.episodes) {
-    for (const { kind, basis, reference } of changes) {
-      if (basis === 'history' && (kind === 'declined_ticket' || kind === 'delivered_ticket') && reference && /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,254}$/u.test(reference)) local.add(reference);
-    }
+  collectReferences(input, local);
+  const { traces, firstRecordedAt } = await verify(db, id, asText(row.head), local, now);
+  return { ...analyzeLearning(input, now, traces), firstRecordedAt };
+}
+
+/** Une seule lecture des Epics, titre compris. La semaine et les âges sont calculés dans le navigateur. */
+export async function readProjectLearning(db: DoltDatabase, now = Date.now()): Promise<ProjectLearning> {
+  const rows = (await db.query(episodeSql(), { lane: 'analysis' })).filter((row) => row.issue_type === 'epic');
+  const local = new Set<string>();
+  const epics = rows.flatMap((row) => {
+    if (row.learning_kind == null) return [];
+    const input = inputOf(row);
+    collectReferences(input, local);
+    return [{ id: asText(row.id), title: asText(row.title), input }];
+  });
+  const data: ProjectLearning = { epics, epicCount: rows.length, traces: [] };
+  if (local.size) {
+    const { traces, historyUnavailable } = await verify(db, undefined, asText(rows[0]?.head), local, now);
+    // Une collation insensible à la casse peut avoir trouvé d'autres tickets. Seuls les identifiants exacts sortent.
+    data.traces = traces.filter((trace) => local.has(trace.id));
+    if (historyUnavailable) data.historyUnavailable = true;
   }
-  try {
-    const rows = await queryAll(withOptions(db, { lane: 'analysis' }), learningHistorySql(id, [...local]));
-    const { traces, firstRecordedAt } = checkHistory(id, asText(row.head), rows, now);
-    return { ...analyzeLearning(input, now, traces), firstRecordedAt };
-  } catch (error) {
-    if (!(error instanceof DoltQueryError)) throw error; // notamment l'abandon du demandeur
-    return analyzeLearning(input, now);
-  }
+  return data;
 }

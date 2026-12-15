@@ -1,12 +1,12 @@
 import type { Learning } from '../../domain/learning';
-import type { Issue, IssueDetail, IssuesResponse, Project, ProjectsResponse } from '../../shared/api';
+import type { Issue, IssueDetail, IssuesResponse, Project, ProjectLearningResponse, ProjectsResponse } from '../../shared/api';
 import type { ApiErrorDetail, ProjectReasonDetail } from '../../shared/errors';
 import { projectReason } from '../../shared/project-reasons';
 import { ReadAborted } from '../abort';
 import type { Config } from '../config';
 import { type DoltClient, type DoltDatabase, DoltNotFoundError, DoltQueryError, withOptions } from '../dolt/client';
 import { type ProjectHistory, readTicketHistories } from '../dolt/history';
-import { readLearning } from '../dolt/learning';
+import { readLearning, readProjectLearning } from '../dolt/learning';
 import { readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
 import { type Discovery, type DiscoveredProject, discoverProjects, reasonOf } from './discovery';
@@ -79,6 +79,8 @@ export interface ProjectService {
   /** Les tickets du kanban, sans les statuts déclarés : ce que lisent les métriques et la Chronologie. Même lecture que `board`. */
   issues(projectId: string, options?: ReadOptions): Promise<Issue[]>;
   issue(projectId: string, issueId: string, options?: ReadOptions): Promise<IssueDetail>;
+  /** Apprentissage du Projet pour le bilan, sur la voie des analyses (ADR 0013). */
+  projectLearning(projectId: string, options?: ReadOptions): Promise<ProjectLearningResponse>;
   /** Apprentissage d'une Epic, vérifications comprises (ADR 0012). */
   learning(projectId: string, issueId: string, options?: ReadOptions): Promise<Learning | null>;
   /** Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`). */
@@ -270,6 +272,8 @@ export function createProjectService(
         },
         { signal },
       ),
+
+    projectLearning: (projectId, options) => read(projectId, readProjectLearning, options),
 
     learning: (projectId, issueId, options) =>
       read(projectId, async (db) => {

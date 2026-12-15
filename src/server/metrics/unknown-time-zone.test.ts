@@ -70,6 +70,7 @@ function projectsWith(statuses: [string, Date][]): ProjectService {
       throw new Error('inutile ici');
     },
     learning: async () => null,
+    projectLearning: async () => ({ epicCount: 0, epics: [], traces: [] }),
     board: async () => {
       throw new Error('inutile ici');
     },

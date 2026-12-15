@@ -2,6 +2,7 @@
  * Contrat de l'API HTTP (`src/server`), partagé avec l'interface.
  * Types seulement : aucun code d'exécution, importable des deux côtés.
  */
+import type { ProjectLearning } from '../domain/weekly';
 import type { Learning } from '../domain/learning';
 import type { ApiErrorDetail, ProjectReasonDetail } from './errors';
 
@@ -42,6 +43,9 @@ export interface ProjectsResponse {
   projects: Project[];
   ignored: IgnoredFolder[];
 }
+
+/** `GET /api/projects/:projectId/learning`. Données typées pour le bilan hebdomadaire (ADR 0013). */
+export type ProjectLearningResponse = ProjectLearning;
 
 /** `GET /api/projects/:projectId/issues/:issueId/learning`. Clé absente sur l'Epic : null. */
 export interface LearningResponse {
@@ -86,7 +90,7 @@ export interface Issue {
    * n'ont pas de colonne de métadonnées) et de tout ticket qui n'est pas une Epic. Rien ne dit s'il est atteint.
    */
   targetOutcome?: string;
-  /** Clé d'apprentissage présente sur l'Epic. Seule sa page en demande le contenu. */
+  /** Clé d'apprentissage présente sur l'Epic. La page Epic et le bilan hebdomadaire en demandent le contenu. */
   hasLearning?: true;
   /**
    * Présent sur une Barrière (ticket de type `gate`, ADR 0010), et sur elle seule : ce qu'elle attend et sa raison. Un ticket qui en dépend (`blockedBy`) est en

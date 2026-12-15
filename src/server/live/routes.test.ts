@@ -25,6 +25,7 @@ function fakeProjects(heads: Record<string, string | Error>, ids = Object.keys(h
   const service: ProjectService = {
     list: async () => ({ projects: ids.map(project), ignored: [] }),
     learning: async () => null,
+    projectLearning: async () => ({ epicCount: 0, epics: [], traces: [] }),
     board: unexpected('board'),
     issues: unexpected('issues'),
     issue: unexpected('issue'),

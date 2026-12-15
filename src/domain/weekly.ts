@@ -1,0 +1,178 @@
+import { addDays, calendarElapsed, dayOf, MIN_CUSTOM_DAY, startOfDay, weeksUntil } from './calendar';
+import { analyzeLearning, type LearningEpisode, type LearningStep, type TicketTrace } from './learning';
+import type { Change, Episode, LearningInput } from './learning-input';
+
+/** Au Dernier commit. Le serveur ne transmet que les clés décodées et les clôtures des tickets cités (ADR 0013). */
+export interface ProjectLearning {
+  epicCount: number;
+  epics: { id: string; title: string; input: LearningInput }[];
+  traces: TicketTrace[];
+  historyUnavailable?: true;
+}
+
+export interface ReviewWeek {
+  from: string;
+  to: string;
+  start: number;
+  end: number;
+  asOf: number;
+  timeZone: string;
+  currentMonday: string;
+  previous?: string;
+  next?: string;
+  invalid: boolean;
+}
+
+/** Un lien partage un lundi du calendrier local. Une erreur ramène à cette semaine en la signalant. */
+export function reviewWeek(requested: string | undefined, now: number, timeZone: string): ReviewWeek {
+  const currentMonday = weeksUntil(now, 1, timeZone)[0]!.from;
+  const day = requested ?? currentMonday;
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= MIN_CUSTOM_DAY && day <= currentMonday
+    && addDays(day, 0) === day && new Date(day).getUTCDay() === 1;
+  const from = valid ? day : currentMonday;
+  const previous = addDays(from, -7);
+  const next = addDays(from, 7);
+  const end = startOfDay(next, timeZone);
+  return {
+    from, to: addDays(from, 6), start: startOfDay(from, timeZone), end, asOf: Math.min(now, end),
+    currentMonday, timeZone, invalid: !valid,
+    previous: previous >= MIN_CUSTOM_DAY ? previous : undefined,
+    next: next <= currentMonday ? next : undefined,
+  };
+}
+
+type DateField = string | undefined | null;
+const later = (date: DateField, week: ReviewWeek) => !!date && (Date.parse(date) >= week.end || Date.parse(date) > week.asOf);
+export const inWeek = (date: DateField, week: ReviewWeek) => !!date && !later(date, week) && Date.parse(date) >= week.start;
+
+/** Un épisode ne figure que sous une rubrique. Un arbitrage peut s'appuyer sur plusieurs observations. */
+export const categories = [
+  'verified', 'declared', 'assessment', 'maintained', 'to_apply', 'to_decide', 'due', 'unverified', 'uncertain', 'trial', 'pending',
+] as const;
+export type Category = (typeof categories)[number];
+
+export interface Story extends LearningEpisode {
+  epic: { id: string; title: string };
+  category: Category;
+  due?: { day: string; days: number };
+  /** Une application datée avant le choix qui devait la déclencher. Ne pas révéler le choix à venir. */
+  premature: Change[];
+}
+
+export interface WeeklyLearning {
+  week: ReviewWeek;
+  facts: Story[];
+  open: Story[];
+  quality: {
+    epicCount: number;
+    readable: number;
+    invalid: number;
+    uncertain: number;
+    unverified: number;
+    historyUnavailable: boolean;
+  };
+}
+
+/**
+ * Écarter les étapes postérieures AVANT de mesurer. Sinon une observation du dimanche déjà traitée le lundi
+ * apparaîtrait incohérente, sans âge. Une date inconnue reste inconnue. Si une preuve manque à un arbitrage
+ * déjà daté, garder un témoin illisible pour qu'il ne puisse pas devenir un changement vérifié.
+ */
+function atCutoff(episode: Episode, week: ReviewWeek): Episode {
+  const { experiment, followUp } = episode;
+  const arbitrations = episode.arbitrations.filter((item) => !later(item.decidedAt, week));
+  const cited = new Set(arbitrations.flatMap((item) => item.evidenceIds));
+  const evidence = episode.evidence.flatMap((item) => {
+    if (!later(item.availableAt, week)) return [item];
+    return cited.has(item.id) ? [{
+      id: item.id, availableAt: null, sourceKind: undefined, reference: undefined, verdict: undefined, observation: undefined,
+    }] : [];
+  });
+  const changes = episode.changes.filter((item) => !later(item.effectiveAt, week));
+  const checkLater = later(followUp?.observedAt, week);
+  // Un relevé qui précède une application de l'épisode ne devient pas recevable simplement parce qu'on l'a masquée.
+  const tooEarly = arbitrations.length < episode.arbitrations.length || changes.length < episode.changes.length;
+  return {
+    ...episode, evidence, arbitrations, changes,
+    experiment: experiment && {
+      ...experiment,
+      startedAt: later(experiment.startedAt, week) ? null : experiment.startedAt,
+      observationAnchorAt: later(experiment.observationAnchorAt, week) ? undefined : experiment.observationAnchorAt,
+    },
+    followUp: !followUp ? undefined : checkLater ? {
+      question: followUp.question, observedAt: undefined, observation: undefined, reference: undefined, verdict: undefined,
+    } : tooEarly && followUp.observedAt ? { ...followUp, verdict: undefined } : followUp,
+  };
+}
+
+/** Le délai prévu suit l'heure du mur (ADR 0004). Il ne date ni un résultat ni une preuve. */
+function overdue(episode: LearningEpisode, week: ReviewWeek): Story['due'] {
+  const { observationAnchorAt, observeAfterDays } = episode.experiment ?? {};
+  if (!observationAnchorAt || observeAfterDays === undefined || episode.evidence.some((proof) => proof.verdict)) return;
+  const start = Date.parse(observationAnchorAt);
+  if (calendarElapsed(start, week.asOf, week.timeZone) <= observeAfterDays * 86_400_000) return;
+  return { day: addDays(dayOf(start, week.timeZone), observeAfterDays), days: observeAfterDays };
+}
+
+export const uncertainStep = ({ state }: LearningStep) => state === 'uncertain' || state === 'inconsistent' || state === 'incomplete';
+
+function classify(episode: LearningEpisode, input: Episode, due: Story['due'], week: ReviewWeek) {
+  const facts = new Set<Category>();
+  const open = new Set<Category>();
+  const during = (date: DateField) => inWeek(date, week);
+  const { evidence, steps, followUp, experiment } = episode;
+  const premature = input.changes.filter((change) => !input.arbitrations.some((item) => item.id === change.arbitrationId));
+  if (premature.some((change) => during(change.effectiveAt))) facts.add('uncertain');
+  const observed = input.followUp?.observedAt;
+  if (during(observed)) facts.add(followUp?.state === 'observed' ? 'assessment' : 'uncertain');
+  if (during(experiment?.startedAt) || during(experiment?.observationAnchorAt)) facts.add('trial');
+  if (due) (due.day >= week.from ? facts : open).add('due');
+  for (const step of steps) {
+    const { arbitration, state } = step;
+    const proofs = evidence.filter((proof) => proof.id === step.evidenceId || arbitration?.evidenceIds.includes(proof.id));
+    const recent = proofs.some((item) => during(item.availableAt)) || during(arbitration?.decidedAt);
+    if (state === 'to_decide' || state === 'to_apply') (recent ? facts : open).add(state);
+    else if (recent && state === 'maintained') facts.add('maintained');
+    else if (recent && uncertainStep(step)) facts.add('uncertain');
+    for (const change of step.changes) {
+      if (!during(change.effectiveAt)) continue;
+      facts.add(uncertainStep(step) || change.status === 'incomplete' ? 'uncertain' : change.status);
+    }
+  }
+  // La question n'a pas de date propre. On la rappelle dès qu'un fait daté de l'épisode est connu.
+  if (followUp?.state === 'pending' && (experiment?.startedAt || experiment?.observationAnchorAt || evidence.some((item) => item.availableAt))) {
+    open.add('pending');
+  }
+  const recent = facts.size > 0;
+  const category = categories.find((kind) => (recent ? facts : open).has(kind));
+  return { recent, category, premature };
+}
+
+/** L'horloge est celle de la semaine demandée. Le calcul ne lit ni l'heure de la machine, ni un journal parallèle. */
+export function weeklyLearning(source: ProjectLearning, week: ReviewWeek): WeeklyLearning {
+  const facts: Story[] = [];
+  const open: Story[] = [];
+  const quality = {
+    epicCount: source.epicCount, readable: 0, invalid: 0, uncertain: 0, unverified: 0,
+    historyUnavailable: !!source.historyUnavailable,
+  };
+  const entries = source.epics.flatMap(({ id, title, input }) => {
+    if (input.invalid) quality.invalid++;
+    if (input.episodes.length) quality.readable++;
+    return input.episodes.map((episode) => ({
+      epic: { id, title }, input: atCutoff(episode, week),
+      invalidDate: episode.experiment?.startedAt === null || episode.experiment?.observationAnchorAt === null,
+    }));
+  });
+  const { episodes } = analyzeLearning({ episodes: entries.map((entry) => entry.input), invalid: false }, week.asOf, source.traces);
+  episodes.forEach((episode, index) => {
+    const { input, epic, invalidDate } = entries[index]!;
+    const due = overdue(episode, week);
+    const { category, recent, premature } = classify(episode, input, due, week);
+    if (invalidDate || premature.length || episode.steps.some(uncertainStep) || episode.followUp?.state === 'invalid') quality.uncertain++;
+    if (episode.steps.some((step) => step.changes.some((change) => change.status === 'unverified'))) quality.unverified++;
+    if (category) (recent ? facts : open).push({ ...episode, epic, category, due, premature });
+  });
+  const byCategory = (a: Story, b: Story) => categories.indexOf(a.category) - categories.indexOf(b.category);
+  return { week, facts: facts.sort(byCategory), open: open.sort(byCategory), quality };
+}

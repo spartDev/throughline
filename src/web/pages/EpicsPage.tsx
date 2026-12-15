@@ -14,6 +14,7 @@ import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
+import { WeeklyLink } from '../weekly/WeeklyLink';
 import { Page } from './Page';
 import { useProject } from './ProjectGate';
 
@@ -38,6 +39,7 @@ function EpicsOverview({ project }: { project: Project }) {
 
   return (
     <Page title={words.title} description={words.description(projectInSentence(project))}>
+      <WeeklyLink projectId={project.id} />
       {issues.data ? (
         <EpicList projectId={project.id} issues={issues.data} />
       ) : issues.isError ? (
