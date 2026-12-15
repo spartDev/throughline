@@ -69,7 +69,7 @@ function EpicDetail({ project, epicId }: { project: Project; epicId: string }) {
   }
   if (issues.isError) {
     return (
-      <Page title={words.unavailable}>
+      <Page title={words.unavailable} eyebrow={<BackToEpics projectId={project.id} />}>
         <ErrorNotice error={issues.error} title={words.loadFailed} onRetry={retry} />
       </Page>
     );

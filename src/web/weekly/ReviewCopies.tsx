@@ -1,40 +1,24 @@
 import { Check, ClipboardCopy, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { SectionTitle } from '../pages/Page';
 
-type Result = 'idle' | 'copying' | 'copied' | 'failed';
+type Result = { state: 'copying' | 'copied' | 'failed'; anonymous: boolean; text: string };
 
-/** Le texte est déjà celui de l'aperçu. Écrire pendant le geste permet aussi la copie sur Safari. */
-function Copy({ text, anonymous = false }: { text: string; anonymous?: boolean }) {
+function Copy({ text, anonymous = false, state, copy }: {
+  text: string; anonymous?: boolean; state?: Result['state']; copy: (anonymous: boolean) => void;
+}) {
   const words = useT().metrics.weekly;
   const [open, setOpen] = useState(false);
-  const [state, setState] = useState<Result>('idle');
   const action = anonymous ? words.anonymous : words.copy;
   const preview = anonymous ? words.previewAnonymous : words.preview;
   const copied = anonymous ? words.copiedAnonymous : words.copied;
   const Icon = state === 'copied' ? Check : state === 'failed' ? TriangleAlert : ClipboardCopy;
 
-  useEffect(() => {
-    if (state === 'idle' || state === 'copying') return;
-    const timer = setTimeout(() => setState('idle'), 2500);
-    return () => clearTimeout(timer);
-  }, [state]);
-
-  async function copy() {
-    setState('copying');
-    try {
-      await navigator.clipboard.writeText(text);
-      setState('copied');
-    } catch {
-      setState('failed');
-    }
-  }
-
   return (
     <div className="min-w-0">
       <button
-        type="button" aria-disabled={state === 'copying'} onClick={() => { if (state !== 'copying') void copy(); }}
+        type="button" aria-disabled={state === 'copying'} onClick={() => copy(anonymous)}
         className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 text-ui font-semibold hover:bg-hover"
       >
         <Icon aria-hidden="true" size={16} />
@@ -53,15 +37,45 @@ function Copy({ text, anonymous = false }: { text: string; anonymous?: boolean }
   );
 }
 
-export function ReviewCopies({ full, anonymous }: { full: string; anonymous: string }) {
+export function ReviewCopies({ scope, full, anonymous }: { scope: string; full: string; anonymous: string }) {
   const words = useT().metrics.weekly;
+  const [result, setResult] = useState<Result>();
+  const writing = useRef(false);
+
+  useEffect(() => {
+    if (!result || result.state === 'copying') return;
+    const timer = setTimeout(() => setResult(undefined), 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  // Un seul presse-papiers, même lors d’un changement de semaine. Écrire pendant le geste permet aussi la copie sur Safari.
+  async function copy(redacted: boolean) {
+    if (writing.current) return;
+    writing.current = true;
+    const selection = { anonymous: redacted, text: redacted ? anonymous : full };
+    setResult({ ...selection, state: 'copying' });
+    try {
+      await navigator.clipboard.writeText(selection.text);
+      setResult({ ...selection, state: 'copied' });
+    } catch {
+      setResult({ ...selection, state: 'failed' });
+    } finally {
+      writing.current = false;
+    }
+  }
+
+  function state(redacted: boolean) {
+    if (result?.state === 'copying') return 'copying';
+    if (result?.anonymous === redacted && result.text === (redacted ? anonymous : full)) return result.state;
+  }
+
   return (
     <section className="flex min-w-0 flex-col gap-3 wrap-anywhere" aria-labelledby="weekly-copy">
       <SectionTitle id="weekly-copy">{words.share}</SectionTitle>
       <p className="text-ink-2">{words.privacy}</p>
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <Copy text={full} />
-        <Copy anonymous text={anonymous} />
+      <div key={scope} className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <Copy text={full} state={state(false)} copy={copy} />
+        <Copy anonymous text={anonymous} state={state(true)} copy={copy} />
       </div>
     </section>
   );

@@ -22,7 +22,7 @@ export function MetricsPage() {
   useDocumentTitle(review ? weekly.title : texts.title, project.name);
 
   if (review) return (
-    <Suspense fallback={<Page title={weekly.title}><p role="status">{weekly.loading}</p></Page>}>
+    <Suspense fallback={<Page title={weekly.title}><p role="status" aria-label={weekly.loading}>{weekly.loading}</p></Page>}>
       <WeeklyReview project={project} />
     </Suspense>
   );

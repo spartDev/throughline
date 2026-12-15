@@ -1,6 +1,6 @@
 import type { LearningStep } from '../../domain/learning';
 import type { Evidence } from '../../domain/learning-input';
-import { categories, inWeek, uncertainStep, type Category, type ReviewWeek, type Story, type WeeklyLearning } from '../../domain/weekly';
+import { categories, inWeek, uncertainApplication, uncertainStep, type Category, type ReviewWeek, type Story, type WeeklyLearning } from '../../domain/weekly';
 import { CATALOGS, FORMATS_BY_LANGUAGE, type Language, type Messages } from '../i18n';
 import { epicName } from '../kanban/epics';
 
@@ -85,18 +85,19 @@ function describe(story: Story, week: ReviewWeek, language: Language): Account {
   }
 
   if (due) lines.push({ tone: 'fact', text: words.dueDate(format.formatDay(due.day, { year: true })) });
-  if (experiment && (category === 'trial' || due)) {
+  if (experiment && (experiment.startedAt || experiment.observationAnchorAt)) {
+    const into = category === 'trial' || due ? lines : details;
     if (experiment.description || story.hypothesis) {
-      lines.push({ tone: 'reason', label: learning.experiment, text: experiment.description ?? story.hypothesis! });
+      into.push({ tone: 'reason', label: learning.experiment, text: experiment.description ?? story.hypothesis! });
     }
-    if (experiment.startedAt) lines.push({ tone: 'note', text: join(learning.started, date(experiment.startedAt)) });
-    if (experiment.observationAnchorAt) lines.push({ tone: 'note', text: join(learning.anchor, date(experiment.observationAnchorAt)) });
+    if (experiment.startedAt) into.push({ tone: 'note', text: join(learning.started, date(experiment.startedAt)) });
+    if (experiment.observationAnchorAt) into.push({ tone: 'note', text: join(learning.anchor, date(experiment.observationAnchorAt)) });
     if (experiment.observeAfterDays !== undefined) {
-      lines.push({ tone: 'note', text: learning.observeAfter(experiment.observeAfterDays, format.formatCount(experiment.observeAfterDays)) });
+      into.push({ tone: 'note', text: learning.observeAfter(experiment.observeAfterDays, format.formatCount(experiment.observeAfterDays)) });
     }
   }
 
-  function describeStep(step: LearningStep, into: Line[]) {
+  function describeStep(step: Story['steps'][number], into: Line[]) {
     const { state, arbitration, changes } = step;
     const proof = evidence.find((item) => item.id === step.evidenceId)!;
     observation(proof, into);
@@ -104,18 +105,23 @@ function describe(story: Story, week: ReviewWeek, language: Language): Account {
       const { choice, reason, planBefore, planAfter, decidedAt } = arbitration;
       into.push({ tone: 'reason', label: join(prior(decidedAt), learning.choice[choice]), text: reason ?? learning.reasonMissing });
       details.push({ tone: 'note', label: learning.decided, text: join(learning.choice[choice], date(decidedAt)) });
-      if (planBefore || planAfter) {
+      if (state === 'maintained') {
+        const plan = planBefore ?? planAfter;
+        if (plan) into.push({ tone: 'before', label: learning.state.maintained, text: plan });
+      } else if (planBefore || planAfter) {
         into.push({ tone: 'before', label: learning.before, text: planBefore ?? learning.missing });
-        if (state !== 'maintained') into.push({ tone: 'after', label: learning.after, text: planAfter ?? learning.missing });
+        into.push({ tone: 'after', label: learning.after, text: planAfter ?? learning.missing });
       }
-      for (const item of evidence) {
-        if (arbitration.evidenceIds.includes(item.id) && !story.steps.some((other) => other.evidenceId === item.id)) observation(item, details, true);
-      }
+    }
+    for (const item of evidence) {
+      if (!step.evidenceIds.includes(item.id) || story.steps.some((other) => other.evidenceId === item.id)) continue;
+      const newSupport = !arbitration && !inWeek(proof.availableAt, week) && inWeek(item.availableAt, week);
+      observation(item, newSupport ? lines : details, true);
     }
     if ((uncertainStep(step) || !changes.length) && category !== state) into.push({ tone: 'note', text: learning.state[state] });
     for (const change of changes) {
       // La clôture d'un ticket peut être attestée même si l'ordre de l'arbitrage ne tient pas. Ne pas la promouvoir.
-      const status = uncertainStep(step) ? words.cautious : learning.state[change.status];
+      const status = uncertainApplication(step) ? words.cautious : learning.state[change.status];
       const first = changes.length > 1 && 'changeId' in step && change.id === step.changeId;
       details.push({
         tone: 'reason', label: join(first && learning.firstChange, status),
@@ -142,11 +148,11 @@ function describe(story: Story, week: ReviewWeek, language: Language): Account {
     lines.push({ tone: 'note', label: learning.state.inconsistent, text: join(change.reference, date(change.effectiveAt)) });
   }
   if (category === 'assessment') assessment();
-  const primary = story.steps.find((step) => !uncertainStep(step) && step.changes.some((item) => item.status === category && inWeek(item.effectiveAt, week)));
+  const primary = story.steps.find((step) => !uncertainApplication(step) && step.changes.some((item) => item.status === category && inWeek(item.effectiveAt, week)));
   const application = primary?.changes.find((item) => item.status === category && inWeek(item.effectiveAt, week));
   const ordered = primary ? [primary, ...story.steps.filter((step) => step !== primary)] : story.steps;
   for (const step of ordered) {
-    const recent = inWeek(evidence.find((item) => item.id === step.evidenceId)?.availableAt, week)
+    const recent = evidence.some((item) => step.evidenceIds.includes(item.id) && inWeek(item.availableAt, week))
       || inWeek(step.arbitration?.decidedAt, week) || step.changes.some((item) => inWeek(item.effectiveAt, week));
     const waiting = 'ageMs' in step;
     if (waiting && !recent && category !== step.state) lines.push({ tone: 'note', text: words.open });

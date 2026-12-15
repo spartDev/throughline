@@ -12,7 +12,9 @@ Le navigateur reçoit les données typées et les traces utiles. Il calcule les 
 
 ## Portée
 
-Les étapes postérieures sont écartées avant le calcul des attentes et des délais. Chaque épisode donne un seul récit avec ses sources, ses arbitrages et son éventuel bilan humain. Une application de cette semaine peut avoir des causes plus anciennes, données en contexte. Les changements vérifiés puis déclarés passent en tête. Un épisode sans fait nouveau peut encore attendre un choix, une application ou une observation.
+Les étapes postérieures restent masquées. Avant un arbitrage, ses appuis déjà disponibles ne créent aucune attente supplémentaire dès que sa preuve déterminante est connue. Une clôture connue peut encore contredire la date du premier changement, même si son application est annoncée pour une semaine ultérieure. Deux applications simultanées vérifiées après le choix restent vérifiées, sans délai attribué.
+
+Chaque épisode donne un seul récit avec ses sources, ses arbitrages et son éventuel bilan humain. Une application de cette semaine peut avoir des causes plus anciennes, données en contexte. Les changements vérifiés puis déclarés passent en tête. Un épisode sans fait nouveau peut encore attendre un choix, une application ou une observation.
 
 Le bilan se recalcule à partir des Epics encore présentes et de leurs corrections au Dernier commit. Il ne reconstitue pas leurs anciennes versions. Les titres reflètent le Dernier commit. Une action attestée ne prouve ni la raison de l’Arbitrage ni l’atteinte de l’Outcome visé.
 

@@ -14,7 +14,8 @@ type Timing =
   | { state: 'to_apply'; decisionMs: number; ageMs: number }
   | { state: 'maintained'; decisionMs: number }
   | { state: 'declared' | 'verified'; changeId: string; decisionMs: number; applicationMs: number; adaptationMs: number }
-  | { state: 'incomplete' | 'inconsistent' | 'uncertain' | 'unverified' };
+  | { state: 'uncertain'; simultaneous?: true }
+  | { state: 'incomplete' | 'inconsistent' | 'unverified' };
 
 export type LearningStep = Timing & {
   evidenceId: string;
@@ -101,7 +102,11 @@ function timing(
     }
     if (change !== first && (!trace || trace.at <= applied)) uncertain = true;
   }
-  if (uncertain) return { state: 'uncertain', checkAfter };
+  // Ici seulement, l’ordre preuve → arbitrage → applications est établi. Distinguer l’ex æquo d’un doute sur une clôture.
+  if (uncertain) {
+    if (changes.every((change) => change.status !== 'unverified')) return { state: 'uncertain', simultaneous: true, checkAfter };
+    return { state: 'uncertain', checkAfter };
+  }
   if (first.status !== 'verified' && first.status !== 'declared') return { state: first.status, checkAfter };
   return { state: first.status, changeId: first.id, decisionMs, applicationMs: applied - decided, adaptationMs: applied - available, checkAfter };
 }

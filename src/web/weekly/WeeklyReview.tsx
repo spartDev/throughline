@@ -49,7 +49,7 @@ function WeekPicker({ week }: { week: ReviewWeek }) {
           </button>
         </div>
       </div>
-      {week.invalid ? <p role="status" className="text-ink-2">{words.wrong}</p> : null}
+      {week.invalid ? <p role="status" aria-label={words.wrong} className="text-ink-2">{words.wrong}</p> : null}
     </div>
   );
 }
@@ -177,7 +177,7 @@ function Review({ project, week, query }: { project: Project; week: ReviewWeek; 
         <SectionTitle id="weekly-quality">{words.quality}</SectionTitle>
         {notes.map((note) => <p key={note}>{note}</p>)}
       </section>
-      <ReviewCopies key={JSON.stringify([projectId, week.from, language])} full={fullText(reading, project.name, language)} anonymous={anonymousText(report, language)} />
+      <ReviewCopies scope={JSON.stringify([projectId, week.from, language])} full={fullText(reading, project.name, language)} anonymous={anonymousText(report, language)} />
     </div>
   );
 }

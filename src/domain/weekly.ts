@@ -51,7 +51,11 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number];
 
-export interface Story extends LearningEpisode {
+interface ReviewEpisode extends LearningEpisode {
+  steps: (LearningStep & { evidenceIds: string[] })[];
+}
+
+export interface Story extends ReviewEpisode {
   epic: { id: string; title: string };
   category: Category;
   due?: { day: string; days: number };
@@ -105,18 +109,51 @@ function atCutoff(episode: Episode, week: ReviewWeek): Episode {
   };
 }
 
+/** Conserver les contraintes du Dernier commit sans remettre un choix ou une application à venir dans le récit. */
+function reviewEpisode(episode: LearningEpisode, original: Episode, week: ReviewWeek, closures: ReadonlyMap<string, number>): ReviewEpisode {
+  // Avant le choix, ne réunir les appuis qu’à partir du moment où la preuve déterminante est disponible.
+  const available = new Set(episode.evidence.filter((item) => item.availableAt).map((item) => item.id));
+  const groups = original.arbitrations.filter((item) => available.has(item.decisiveEvidenceId));
+  const cited = new Set(groups.flatMap((item) => item.evidenceIds));
+  const steps: ReviewEpisode['steps'] = [];
+  for (const step of episode.steps) {
+    const { evidenceId, arbitration, changes } = step;
+    const group = arbitration ?? groups.find((item) => item.decisiveEvidenceId === evidenceId);
+    if (!group && available.has(evidenceId) && cited.has(evidenceId)) continue;
+    const evidenceIds = arbitration?.evidenceIds ?? group?.evidenceIds.filter((id) => available.has(id)) ?? [evidenceId];
+    if ('changeId' in step) {
+      const first = changes.find((change) => change.id === step.changeId)!;
+      const at = Date.parse(first.effectiveAt!);
+      const disputed = original.changes.some((change) => change.arbitrationId === first.arbitrationId
+        && later(change.effectiveAt, week) && change.basis === 'history' && change.kind !== 'control_applied'
+        && change.reference && (closures.get(change.reference) ?? Infinity) <= at);
+      if (disputed) {
+        steps.push({ evidenceId, evidenceIds, arbitration, changes, state: 'uncertain' });
+        continue;
+      }
+    }
+    steps.push({ ...step, evidenceIds });
+  }
+  return { ...episode, steps };
+}
+
 /** Le délai prévu suit l'heure du mur (ADR 0004). Il ne date ni un résultat ni une preuve. */
 function overdue(episode: LearningEpisode, week: ReviewWeek): Story['due'] {
   const { observationAnchorAt, observeAfterDays } = episode.experiment ?? {};
   if (!observationAnchorAt || observeAfterDays === undefined || episode.evidence.some((proof) => proof.verdict)) return;
   const start = Date.parse(observationAnchorAt);
   if (calendarElapsed(start, week.asOf, week.timeZone) <= observeAfterDays * 86_400_000) return;
-  return { day: addDays(dayOf(start, week.timeZone), observeAfterDays), days: observeAfterDays };
+  const day = addDays(dayOf(start, week.timeZone), observeAfterDays);
+  // Si minuit saute, la borne exclue peut déjà lire 1 h le lundi.
+  if (day > week.to) return;
+  return { day, days: observeAfterDays };
 }
 
 export const uncertainStep = ({ state }: LearningStep) => state === 'uncertain' || state === 'inconsistent' || state === 'incomplete';
 
-function classify(episode: LearningEpisode, input: Episode, due: Story['due'], week: ReviewWeek) {
+export const uncertainApplication = (step: LearningStep) => uncertainStep(step) && !(step.state === 'uncertain' && step.simultaneous);
+
+function classify(episode: ReviewEpisode, input: Episode, due: Story['due'], week: ReviewWeek) {
   const facts = new Set<Category>();
   const open = new Set<Category>();
   const during = (date: DateField) => inWeek(date, week);
@@ -129,14 +166,13 @@ function classify(episode: LearningEpisode, input: Episode, due: Story['due'], w
   if (due) (due.day >= week.from ? facts : open).add('due');
   for (const step of steps) {
     const { arbitration, state } = step;
-    const proofs = evidence.filter((proof) => proof.id === step.evidenceId || arbitration?.evidenceIds.includes(proof.id));
-    const recent = proofs.some((item) => during(item.availableAt)) || during(arbitration?.decidedAt);
+    const recent = evidence.some((item) => step.evidenceIds.includes(item.id) && during(item.availableAt)) || during(arbitration?.decidedAt);
     if (state === 'to_decide' || state === 'to_apply') (recent ? facts : open).add(state);
     else if (recent && state === 'maintained') facts.add('maintained');
     else if (recent && uncertainStep(step)) facts.add('uncertain');
     for (const change of step.changes) {
       if (!during(change.effectiveAt)) continue;
-      facts.add(uncertainStep(step) || change.status === 'incomplete' ? 'uncertain' : change.status);
+      facts.add(uncertainApplication(step) || change.status === 'incomplete' ? 'uncertain' : change.status);
     }
   }
   // La question n'a pas de date propre. On la rappelle dès qu'un fait daté de l'épisode est connu.
@@ -160,13 +196,15 @@ export function weeklyLearning(source: ProjectLearning, week: ReviewWeek): Weekl
     if (input.invalid) quality.invalid++;
     if (input.episodes.length) quality.readable++;
     return input.episodes.map((episode) => ({
-      epic: { id, title }, input: atCutoff(episode, week),
+      epic: { id, title }, original: episode, input: atCutoff(episode, week),
       invalidDate: episode.experiment?.startedAt === null || episode.experiment?.observationAnchorAt === null,
     }));
   });
   const { episodes } = analyzeLearning({ episodes: entries.map((entry) => entry.input), invalid: false }, week.asOf, source.traces);
-  episodes.forEach((episode, index) => {
-    const { input, epic, invalidDate } = entries[index]!;
+  const closures = new Map(source.traces.map((trace) => [trace.id, trace.at]));
+  episodes.forEach((analyzed, index) => {
+    const { input, original, epic, invalidDate } = entries[index]!;
+    const episode = reviewEpisode(analyzed, original, week, closures);
     const due = overdue(episode, week);
     const { category, recent, premature } = classify(episode, input, due, week);
     if (invalidDate || premature.length || episode.steps.some(uncertainStep) || episode.followUp?.state === 'invalid') quality.uncertain++;

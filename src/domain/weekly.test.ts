@@ -60,6 +60,28 @@ describe('un récit par Épisode, à la borne d’analyse', () => {
     const text = JSON.stringify(data);
     for (const hidden of [decision.reason, change.reference, followUp.reference, followUp.observation]) expect(text).not.toContain(hidden);
   });
+  it('avant le choix, réunit les appuis disponibles sans absorber les observations indépendantes', () => {
+    const support = { ...proof, id: 'appui', availableAt: '2026-10-23T11:00:00Z' };
+    const data = source({
+      ...episode, evidence: [support, proof, { ...proof, id: 'autre' }],
+      arbitrations: [{ ...decision, evidenceIds: ['appui', 'p'] }],
+    });
+    const first = review('2026-10-19', data).facts[0]!;
+    expect(first.evidence).toEqual([support]);
+    expect(first.steps).toMatchObject([{ evidenceId: 'appui', state: 'to_decide' }]);
+    const sunday = review('2026-10-26', data).facts[0]!;
+    expect(sunday.steps.map((step) => step.evidenceId)).toEqual(['p', 'autre']);
+    expect(sunday.steps[0]).toMatchObject({ state: 'to_decide', ageMs: 5 * hour });
+    expect(sunday.evidence).toContainEqual(support);
+    expect(JSON.stringify(sunday)).not.toContain(decision.reason);
+  });
+  it('l’arrivée d’un appui est un fait même si la preuve déterminante est plus ancienne', () => {
+    const data = source({
+      ...episode, evidence: [{ ...proof, availableAt: '2026-10-23T11:00:00Z' }, { ...proof, id: 'appui' }],
+      arbitrations: [{ ...decision, evidenceIds: ['appui', 'p'] }],
+    });
+    expect(review('2026-10-26', data)).toMatchObject({ facts: [{ category: 'to_decide', steps: [{ evidenceId: 'p' }] }], open: [] });
+  });
   it('le lundi, rassemble arbitrage et application avec le contexte du dimanche et les trois durées', () => {
     const data = review('2026-11-02');
     expect(data.facts).toHaveLength(1);
@@ -99,6 +121,36 @@ describe('un récit par Épisode, à la borne d’analyse', () => {
     );
     expect(review('2026-11-02', data).facts.map((story) => story.category)).toEqual(['verified', 'declared', 'unverified']);
   });
+  it('la clôture connue d’une application annoncée plus tard peut contredire la première, sans dévoiler la suite', () => {
+    const later = { ...change, id: 'suite', reference: 'port-4', effectiveAt: '2026-11-10T11:00:00Z' };
+    const data = source({ ...episode, changes: [change, later] });
+    const first = data.traces[0]!;
+    for (const at of [first.at - 1, first.at]) {
+      const report = review('2026-11-02', { ...data, traces: [first, { ...first, id: later.reference, at }] });
+      expect(report.facts[0]?.steps[0]).toMatchObject({ state: 'uncertain', changes: [{ status: 'verified' }] });
+      expect(report.facts[0]?.steps[0]).not.toHaveProperty('adaptationMs');
+      expect(report.quality.uncertain).toBe(1);
+      expect(JSON.stringify(report)).not.toContain(later.reference);
+      expect(JSON.stringify(report)).not.toContain(later.effectiveAt);
+    }
+    data.traces.push({ ...first, id: later.reference, at: first.at + 1 });
+    expect(review('2026-11-02', data).facts[0]?.steps[0]).toMatchObject({ adaptationMs: 25 * hour });
+  });
+  it('deux applications simultanées peuvent être vérifiées sans attribuer de délai, uniquement après le choix', () => {
+    const other = { ...change, id: 'suite', reference: 'port-4' };
+    const data = source({ ...episode, changes: [change, other] });
+    data.traces.push({ ...data.traces[0]!, id: other.reference });
+    const report = review('2026-11-02', data);
+    expect(report.facts[0]).toMatchObject({
+      category: 'verified', steps: [{ state: 'uncertain', changes: [{ status: 'verified' }, { status: 'verified' }] }],
+    });
+    expect(report.facts[0]?.steps[0]).not.toHaveProperty('adaptationMs');
+    expect(report.quality.uncertain).toBe(1);
+    for (const decidedAt of [proof.availableAt, change.effectiveAt]) {
+      const early = source({ ...episode, changes: [change, other], arbitrations: [{ ...decision, decidedAt }] });
+      expect(review('2026-11-02', { ...early, traces: data.traces }).facts[0]?.category).toBe('uncertain');
+    }
+  });
   it('ne transforme ni un ordre inversé, ni une preuve sans date en succès', () => {
     const data = source(
       { ...episode, arbitrations: [{ ...decision, decidedAt: change.effectiveAt }] },
@@ -118,6 +170,13 @@ describe('un récit par Épisode, à la borne d’analyse', () => {
     expect(review('2026-11-02', source(trial)).open[0]?.category).toBe('due');
     expect(review('2026-11-02', source({ ...trial, evidence: [proof] })).open[0]?.due).toBeUndefined();
     expect(review('2026-11-02', source({ ...trial, experiment: { observeAfterDays: 0 } })).open).toEqual([]);
+  });
+  it('le saut de minuit à Téhéran ne fait pas apparaître une échéance du lundi dans la semaine précédente', () => {
+    const data = source({ id: 'essai', experiment: { observationAnchorAt: '2021-03-08T00:30:00+03:30', observeAfterDays: 14 } });
+    const week = reviewWeek('2021-03-15', now, 'Asia/Tehran');
+    expect(weeklyLearning(data, week)).toMatchObject({ facts: [], open: [] });
+    const monday = reviewWeek('2021-03-22', week.end, week.timeZone);
+    expect(weeklyLearning(data, monday).facts[0]?.due).toMatchObject({ day: '2021-03-22' });
   });
   it('garde une application antérieure à son arbitrage pour signaler l’incohérence, sans révéler le choix futur', () => {
     const outOfOrder = source({ ...episode, arbitrations: [{ ...decision, decidedAt: '2026-11-09T12:00:00Z' }] });

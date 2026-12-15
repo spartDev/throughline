@@ -103,6 +103,8 @@ describe('le bilan hebdomadaire du Projet', () => {
     const report = () => screen.getByRole('region', { name: 'Faits de la semaine' });
     expect(report().textContent).not.toContain(choice.reason);
     expect(plain(shownText(report()))).toContain('En attente depuis 5 h');
+    expect(plain(shownText(report())).match(/En attente depuis/g)).toHaveLength(1);
+    for (const value of [proof.reference, 'Trois tempêtes.', '/privé/essai']) expect(report().textContent).toContain(value);
     next.focus();
     await user.keyboard(' ');
     const main = within(report()).getAllByRole('article')[0]!;
@@ -138,6 +140,56 @@ describe('le bilan hebdomadaire du Projet', () => {
     expect(router.state.location.search).toBe('?week=2026-11-02&range=30d');
   });
 
+  it('même en cas d’échec de lecture de l’Epic, le retour garde la semaine et les filtres', async () => {
+    const { fetch } = serve();
+    failRequests(fetch, (url) => url === '/api/projects/bdesk/issues');
+    const { user, router } = renderApp(link + '&range=30d');
+    const facts = await screen.findByRole('region', { name: 'Faits de la semaine' });
+    await user.click(within(facts).getByRole('link', { name: 'Voir l’épisode météo de l’Epic port-1' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Impossible');
+    await user.click(screen.getByRole('link', { name: 'Bilan hebdomadaire' }));
+    expect(router.state.location.search).toBe('?week=2026-11-02&range=30d');
+  });
+
+  it('l’essai reste dans les sources et la copie quand une observation arrive dans la même semaine', async () => {
+    const experiment = {
+      startedAt: '2026-11-02T10:00:00Z', observationAnchorAt: '2026-11-03T10:00:00Z', observeAfterDays: 7, description: 'Tester la voie nord',
+    };
+    serve(source({ ...extra, experiment }));
+    const { user } = renderApp(link);
+    const article = await screen.findByRole('article');
+    expect(article.textContent).toContain('À décider');
+    await user.click(screen.getByText('Aperçu du bilan'));
+    const preview = screen.getByRole('region', { name: 'Aperçu du bilan' });
+    for (const value of [experiment.description, 'Début de l’essai', 'Début du suivi', 'Observer après 7 jours']) {
+      expect(article.querySelector('details')?.textContent).toContain(value);
+      expect(preview.textContent).toContain(value);
+    }
+  });
+
+  it('reprend le plan maintenu quand seul le plan après arbitrage est fourni', async () => {
+    const planAfter = 'Garder le quai nord';
+    serve(source({ ...episode, changes: [], arbitrations: [{ ...choice, choice: 'maintain', planBefore: undefined, planAfter }] }));
+    const { user } = renderApp(link);
+    const article = await screen.findByRole('article');
+    expect(article.textContent).toContain('Plan maintenu');
+    expect(article.textContent).toContain(planAfter);
+    await user.click(screen.getByText('Aperçu du bilan'));
+    expect(screen.getByRole('region', { name: 'Aperçu du bilan' }).textContent).toContain(planAfter);
+  });
+
+  it('signale l’ordre incertain des changements simultanés sans perdre leur vérification', async () => {
+    const data = source({ ...episode, changes: [change, { ...change, id: 'autre', reference: 'port-4' }] });
+    data.traces.push({ ...data.traces[0]!, id: 'port-4' });
+    serve(data);
+    renderApp(link);
+    const article = await screen.findByRole('article');
+    expect(article.querySelector('header')?.textContent).toContain('Changement vérifié');
+    expect(article.textContent).toContain('Ordre des faits incertain');
+    expect(article.textContent).not.toContain('Délai d’adaptation');
+    expect(article.querySelector('details')?.textContent?.match(/Changement vérifié/g)).toHaveLength(2);
+  });
+
   it('aperçus et copies identiques, y compris les observations repliées, sans divulgation dans la version anonyme', async () => {
     const ref = 'https://exemple.test/pièce';
     const declared = { ...episode, id: 'déclaré', changes: [{ ...change, basis: 'declared', reference: ref }] };
@@ -155,6 +207,11 @@ describe('le bilan hebdomadaire du Projet', () => {
     const anonymous = screen.getByRole('region', { name: 'Aperçu de la version anonyme' }).textContent!;
     await user.click(screen.getByRole('button', { name: 'Copier la version anonyme' }));
     expect(write).toHaveBeenLastCalledWith(anonymous);
+    expect(screen.queryByRole('button', { name: 'Bilan copié' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Copier le bilan' }));
+    expect(write).toHaveBeenLastCalledWith(full);
+    expect(screen.getByRole('button', { name: 'Bilan copié' })).toBeTruthy();
+    expect(screen.queryByText('Version anonyme copiée')).toBeNull();
     for (const secret of [epic.id, epic.title, 'port-3', proof.reference, proof.observation, 'météo', '/privé/essai', 'Le quai est vide.', ref, choice.reason, episode.followUp.question]) {
       expect(full).toContain(secret);
       expect(anonymous).not.toContain(secret);
@@ -163,6 +220,27 @@ describe('le bilan hebdomadaire du Projet', () => {
     await user.click(screen.getByRole('button', { name: 'Semaine précédente' }));
     await user.click(screen.getByRole('button', { name: 'Copier le bilan' }));
     expect(write.mock.calls.at(-1)?.[0]).not.toContain(choice.reason);
+  });
+
+  it('suspend les deux copies tant que le presse-papiers n’a pas terminé l’écriture', async () => {
+    serve();
+    const { user } = renderApp(link);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(pending);
+    const copy = await screen.findByRole('button', { name: 'Copier le bilan' });
+    const anonymous = screen.getByRole('button', { name: 'Copier la version anonyme' });
+    await user.click(anonymous);
+    await user.click(copy);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(copy.getAttribute('aria-disabled')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Semaine précédente' }));
+    const previous = screen.getByRole('button', { name: 'Copier le bilan' });
+    await user.click(previous);
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    expect(previous.getAttribute('aria-disabled')).toBe('false');
+    expect(screen.queryByText('Version anonyme copiée')).toBeNull();
   });
 
   it('ouvre un lundi invalide sur la semaine locale courante et permet de corriger l’adresse', async () => {
