@@ -5,7 +5,7 @@ import { cx } from '../lib/cx';
 import { SignalsLink } from '../pages/DecisionQueue';
 import { episodePath } from '../weekly/WeeklyLink';
 import { projectText } from './NoteForm';
-import { type Note, type NoteProject, sourceOf } from './notes';
+import { keyedQuestions, type Note, type NoteProject, sourceOf } from './notes';
 
 export const action = 'inline-flex min-h-11 min-w-11 max-w-full items-center justify-center gap-2 rounded-lg px-2.5 py-1.5 text-ui font-semibold text-accent hover:bg-accent-soft';
 
@@ -119,19 +119,12 @@ export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
   const entry = useId();
   const context = note.context;
   const episode = context?.episode;
-  // Si un autre onglet réordonne les lignes, le bouton qui a le focus doit suivre sa question.
-  const occurrences = new Map<string, number>();
-  const questionKey = (text: string) => {
-    const rank = (occurrences.get(text) ?? 0) + 1;
-    occurrences.set(text, rank);
-    return rank + '/' + text;
-  };
   return (
     <>
       <div>
         <h3 tabIndex={-1} className="w-fit text-lg font-bold"><time dateTime={note.day}>{formatDay(note.day, { weekday: true, year: true })}</time></h3>
         {context && <p className="text-ink-2">{projectText(context, projects, language)}</p>}
-        {context && episode && (sourceOf(context, projects) ? (
+        {context && episode && (sourceOf(context, projects)?.canLink ? (
           <SignalsLink className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-2"
             to={episodePath(context.project, episode.epic, episode.id, new URLSearchParams())}>
             {t.metrics.weekly.see(episode.id, episode.epic)}
@@ -148,8 +141,8 @@ export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
         <section>
           <h4 className="font-bold">{evening.allQuestions}</h4>
           <ul className="mt-1 divide-y divide-line">
-            {note.questions.map(({ text, resolved }, index) => (
-              <li key={questionKey(text)} className="flex flex-wrap items-center gap-x-3 py-1">
+            {keyedQuestions(note).map(({ text, resolved, key }, index) => (
+              <li key={key} className="flex flex-wrap items-center gap-x-3 py-1">
                 <span id={entry + index} className="min-w-0 flex-1 basis-36 text-ink-2">
                   {resolved && <span className="mr-2 inline-block rounded bg-accent-soft px-1.5 text-xs font-semibold text-accent">{evening.resolved}</span>}
                   {text}

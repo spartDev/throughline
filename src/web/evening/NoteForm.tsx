@@ -39,7 +39,7 @@ function ContextPicker({ draft, change, projects, episodes }: Omit<FormProps, 't
     options.set(keyOf(context), context);
   }
   for (const { context, epic } of episodes) {
-    if (!sourceOf(context, projects)) continue;
+    if (!sourceOf(context, projects)?.canLink) continue;
     options.set(keyOf(context), context);
     const title = epicName(epic);
     titles.set(keyOf(context), title === epic.id ? title : [title, epic.id].join(' · '));

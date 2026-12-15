@@ -1,9 +1,9 @@
 import { ArrowUpRight, MessageCircleQuestion, Moon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../../domain/calendar';
 import type { Project, SignalsResponse } from '../data/types';
 import { useFormat, useT } from '../i18n';
-import { focusElement, focusIsAdrift } from '../lib/focus';
+import { focusContainer, focusElement, focusIsAdrift } from '../lib/focus';
 import { browserTimeZone } from '../lib/instant';
 import { EVENING_KEY, readBook } from './book';
 import { type EpisodeChoice, projectOrigin, toResume } from './notes';
@@ -34,21 +34,30 @@ function useToday() {
 }
 
 interface Opening {
-  from: HTMLElement;
+  from?: () => boolean;
   episodes: EpisodeChoice[];
   id?: string;
 }
 
 /** Le dialogue appartient à l'accueil, au-dessus de ses états de chargement, de réussite, d'erreur et d'absence de Projet. */
-export function useEvening(known?: Project[]) {
+export function useEvening(known?: Project[], response?: SignalsResponse) {
   const { evening: words, shell } = useT();
   const day = useToday();
   const [book, setBook] = useState(readBook);
   const [opening, setOpening] = useState<Opening>();
-  const projects = useMemo(() => (known ?? []).map((project) => ({
-    id: project.id, name: project.name, unnamed: project.unnamed, origin: projectOrigin(project),
-  })), [known]);
-  const refresh = () => setBook(readBook());
+  // « Actualiser » relit les Signaux seuls. Un identifiant réattribué ne suffit plus à relier les deux lectures.
+  const projects = useMemo(() => {
+    const measured = new Map(response?.projects.map((item) => [item.id, item]));
+    return (known ?? []).map((project) => ({
+      id: project.id, name: project.name, unnamed: project.unnamed, origin: projectOrigin(project),
+      canLink: !response || (!project.unnamed && measured.get(project.id)?.name === project.name),
+    }));
+  }, [known, response]);
+  const refresh = () => {
+    const latest = readBook();
+    setBook(latest);
+    return latest;
+  };
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith(EVENING_KEY)) refresh();
@@ -69,30 +78,28 @@ export function useEvening(known?: Project[]) {
     return () => { restore.current = document.activeElement === button; };
   }, []);
 
-  const open = (from: HTMLElement, response?: SignalsResponse, id?: string) => {
+  const open = (id?: string, from?: () => boolean) => {
     refresh();
     // Figer l'origine des rappels à l'ouverture, même si la liste des Projets change pendant la saisie.
     const brief = response?.brief;
     const episodes: EpisodeChoice[] = [];
     for (const { project, epic, episodeId } of brief ? [...brief.apply, ...brief.effects] : []) {
       const source = projects.find((candidate) => candidate.id === project);
-      if (source) episodes.push({ context: { project, origin: source.origin, episode: { epic: epic.id, id: episodeId } }, epic });
+      if (source?.canLink) episodes.push({ context: { project, origin: source.origin, episode: { epic: epic.id, id: episodeId } }, epic });
     }
     setOpening({ from, id, episodes });
   };
   const pending = toResume(book.notes, day);
   return {
-    trigger: (response?: SignalsResponse) => (
-      <button ref={triggerRef} type="button" data-evening="" aria-haspopup="dialog" onClick={(event) => open(event.currentTarget, response)}
+    trigger: () => (
+      <button ref={triggerRef} type="button" data-evening="" aria-haspopup="dialog" onClick={() => open()}
         className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-full border border-side-line bg-side px-3 py-1.5 wrap-anywhere text-ui font-semibold text-side-ink shadow-panel hover:underline focus-visible:ring-2 focus-visible:ring-panel">
         <Moon size={16} aria-hidden="true" className="shrink-0 fill-mark text-mark" />
         {words.title}
       </button>
     ),
     pending: pending.length > 0,
-    reminder: (response?: SignalsResponse) => pending.length > 0 && (
-      <Reminder items={pending} show={(from, id) => open(from, response, id)} />
-    ),
+    reminder: () => pending.length > 0 && <Reminder items={pending} show={open} />,
     dialog: opening && (
       <Suspense fallback={<p role="status">{shell.common.loading}</p>}>
         <EveningDialog
@@ -104,13 +111,35 @@ export function useEvening(known?: Project[]) {
   };
 }
 
-function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (from: HTMLElement, id: string) => void }) {
+function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (id: string, from: () => boolean) => void }) {
   const heading = useId();
   const { evening } = useT();
   const { formatCount, formatDay } = useFormat();
   const [first, ...rest] = items;
-  const row = ({ note, index }: (typeof items)[number]) => (
-    <button type="button" aria-haspopup="dialog" onClick={(event) => show(event.currentTarget, note.id)}
+  // Passer de la première ligne à la liste dépliable remonte le bouton. Le dialogue peut rester ouvert entre-temps.
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const leaving = useRef<string | undefined>(undefined);
+  function restore(key: string) {
+    const button = buttons.current.get(key);
+    if (!button) return false;
+    const list = button.closest('details');
+    if (list) list.open = true;
+    return focusElement(button);
+  }
+  useLayoutEffect(() => {
+    if (leaving.current && focusIsAdrift() && !restore(leaving.current)) focusContainer(document.getElementById(heading));
+    leaving.current = undefined;
+  });
+  const row = ({ note, index, key }: (typeof items)[number]) => (
+    <button key={key} type="button" aria-haspopup="dialog" onClick={() => show(note.id, () => restore(key))}
+      ref={(button) => {
+        if (!button) return;
+        buttons.current.set(key, button);
+        return () => {
+          if (document.activeElement === button) leaving.current = key;
+          buttons.current.delete(key);
+        };
+      }}
       className="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left wrap-anywhere hover:bg-hover">
       <span className="sr-only">{evening.source}</span>
       <span className="line-clamp-2 min-w-0 flex-1 font-medium text-ink group-hover:underline">{note.questions[index]!.text}</span>
@@ -130,7 +159,7 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
         <details className="border-t border-line">
           <summary className="min-h-11 cursor-pointer px-3 py-3 font-medium text-accent hover:underline">{evening.more}</summary>
           <ol className="divide-y divide-line">
-            {rest.map((item) => <li key={item.note.id + '/' + item.index}>{row(item)}</li>)}
+            {rest.map((item) => <li key={item.key}>{row(item)}</li>)}
           </ol>
         </details>
       )}

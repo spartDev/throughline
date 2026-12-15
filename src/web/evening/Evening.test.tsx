@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../data/hooks';
 import type { Project } from '../data/types';
 import { withAsyncTimeout } from '../test/asyncTimeout';
 import { setBrowserLanguages } from '../test/languages';
@@ -149,6 +150,34 @@ describe('Les saisies et l’historique', () => {
     expect(dialog.getByText(project.id)).toBeTruthy();
     expect(dialog.queryByText(project.name)).toBeNull();
     expect(dialog.queryByRole('link')).toBeNull();
+  });
+
+  it.each(['Signaux', 'Projets'])('écarte l’épisode et le lien si seuls les %s ont vu le changement de dossier', async (source) => {
+    const projects = [project];
+    serve(projects);
+    const { user, queryClient } = renderApp('/');
+    await screen.findByText(episode.planAfter);
+    await start(user);
+    const choices = picker('Projet (facultatif)');
+    await user.selectOptions(choices, within(choices).getByRole('option', { name: /Les retours/ }));
+    change(learned(), 'Premier atelier');
+    await save(user);
+    await user.click(button('Fermer'));
+
+    projects[0] = { ...project, name: 'LES VELOS', path: '/autre/atelier' };
+    if (source === 'Signaux') {
+      await user.click(button('Actualiser'));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    } else {
+      await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.projects }));
+      await screen.findAllByText(projects[0].name);
+    }
+    const dialog = within(await start(user));
+    expect(within(picker('Projet (facultatif)')).queryByRole('option', { name: /essai/ })).toBeNull();
+    await user.click(button('Historique'));
+    await user.click(button(/Premier atelier/));
+    expect(dialog.queryByRole('link')).toBeNull();
+    expect(dialog.getByText('lv-1 · essai')).toBeTruthy();
   });
 
   it('ne rattache jamais une note à un autre Projet au même identifiant et au même préfixe', async () => {
@@ -315,6 +344,60 @@ describe('Les saisies et l’historique', () => {
 });
 
 describe('Échecs locaux et accès depuis un autre onglet', () => {
+  it('suit la question au clavier et au retour du dialogue quand elle change de place dans les rappels', async () => {
+    const note = {
+      version: 1 as const, id: 'livraison', day: '2026-12-14', created: 1, learned: 'Pièces en retard', decisions: '',
+      context: null, questions: [{ text: 'Qui prévient ?', resolved: false }],
+    };
+    const other = { ...note, id: 'atelier', created: 2, learned: 'Atelier fermé' };
+    await writeNote(null, note);
+    serve([]);
+    const { user } = renderApp('/');
+    await screen.findByText('Aucun Projet trouvé');
+    const changed = () => fireEvent(window, new StorageEvent('storage', { key: EVENING_KEY + other.id }));
+    button(/Qui prévient/).focus();
+    await writeNote(null, other);
+    changed();
+    expect(resume()?.querySelector('details')?.open).toBe(true);
+    await user.keyboard('{Enter}');
+    expect((await screen.findByRole('dialog')).textContent).toContain(note.learned);
+    await writeNote(other, null);
+    changed();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(button(/Qui prévient/)));
+
+    await writeNote(null, other);
+    await writeNote(note, null);
+    changed();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([2, 3])('confirme la note après %i refus de vérification si le carnet retrouve exactement la version écrite', async (refusals) => {
+    serve([]);
+    const { user } = renderApp('/');
+    await screen.findByText('Aucun Projet trouvé');
+    await start(user);
+    change(questions(), 'Quand ouvrir ?');
+    const get = localStorage.getItem.bind(localStorage);
+    let remaining = refusals;
+    vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+      const value = get(key);
+      if (key.startsWith(EVENING_KEY) && value && remaining-- > 0) throw new DOMException('Accès');
+      return value;
+    });
+    await user.click(button('Enregistrer'));
+    expect(screen.queryByText(/Modification non enregistrée/)).toBeNull();
+    if (refusals === 3) {
+      expect(screen.getByText(/Vérification impossible/)).toBeTruthy();
+      fireEvent(window, new Event('pageshow'));
+    }
+    expect(await screen.findByText('Note enregistrée.')).toBeTruthy();
+    await user.click(button('Fermer'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(readBook().notes).toHaveLength(1);
+  });
+
   it('ne résout pas la question qui remplace celle qui avait le focus dans un autre onglet', async () => {
     serve([]);
     const { user } = renderApp('/');
@@ -365,7 +448,11 @@ describe('Échecs locaux et accès depuis un autre onglet', () => {
     }
   });
 
-  it.each([true, false])('garde le même identifiant après un refus de vérification persistant (saisie poursuivie %s)', async (edit) => {
+  it.each([
+    { edit: false, refresh: false },
+    { edit: true, refresh: false },
+    { edit: true, refresh: true },
+  ])('garde la clé après un refus de vérification persistant (suite de la saisie $edit, relecture $refresh)', async ({ edit, refresh }) => {
     serve([]);
     const { user } = renderApp('/');
     await screen.findByText('Aucun Projet trouvé');
@@ -378,11 +465,19 @@ describe('Échecs locaux et accès depuis un autre onglet', () => {
       return value;
     });
     await user.click(button('Enregistrer'));
-    await screen.findByText(/Modification non enregistrée/);
+    expect(screen.getByText(/Vérification impossible/)).toBeTruthy();
+    await user.click(button('Fermer'));
+    expect(screen.getByRole('alertdialog').textContent).not.toContain('Vous perdrez');
+    await user.click(button('Continuer à écrire'));
     expect(questions().value).toBe('Quand ?');
     blocked.mockRestore();
     const id = readBook().notes[0]!.id;
     if (edit) change(questions(), 'Quand ?\nOù ?');
+    if (refresh) {
+      fireEvent(window, new Event('pageshow'));
+      expect(questions().value).toBe('Quand ?\nOù ?');
+      expect(screen.queryByText(/Vérification impossible/)).toBeNull();
+    }
     await save(user);
     const notes = readBook().notes;
     expect(notes).toMatchObject([{ id }]);

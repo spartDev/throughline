@@ -16,14 +16,14 @@ interface Props {
   day: string;
   projects: NoteProject[];
   episodes: EpisodeChoice[];
-  from: HTMLElement;
+  from?: () => boolean;
   initialId?: string;
-  refresh: () => void;
+  refresh: () => Book;
   close: () => void;
 }
 
 type Panel =
-  | { kind: 'write'; base?: Note; initial: Draft; draft: Draft; pending?: Note }
+  | { kind: 'write'; base?: Note; initial: Draft; draft: Draft; pending?: Note; submitted?: Draft }
   | { kind: 'read'; id: string }
   | { kind: 'history' };
 
@@ -37,7 +37,7 @@ const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-
 
 type Exit = 'close' | 'history' | 'cancel';
 
-function Confirm({ remove, accept, cancel }: { remove: boolean; accept: () => void; cancel: () => void }) {
+function Confirm({ remove, uncertain, accept, cancel }: { remove: boolean; uncertain: boolean; accept: () => void; cancel: () => void }) {
   const { evening } = useT();
   const [from] = useState(() => document.activeElement);
   return (
@@ -46,12 +46,12 @@ function Confirm({ remove, accept, cancel }: { remove: boolean; accept: () => vo
         <Dialog.Overlay className={dialogOverlay} />
         <Dialog.Content className={cx(surface, 'max-w-[25rem] p-4 sm:p-6')} role="alertdialog"
           onCloseAutoFocus={(event) => { event.preventDefault(); focusElement(from); }}>
-          <Dialog.Title className="text-lg font-bold">{remove ? evening.removeTitle : evening.discardTitle}</Dialog.Title>
-          <Dialog.Description className="mt-1 text-ink-2">{remove ? evening.removeHint : evening.discardHint}</Dialog.Description>
+          <Dialog.Title className="text-lg font-bold">{remove ? evening.removeTitle : uncertain ? evening.leaveTitle : evening.discardTitle}</Dialog.Title>
+          <Dialog.Description className="mt-1 text-ink-2">{remove ? evening.removeHint : uncertain ? evening.unverified : evening.discardHint}</Dialog.Description>
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button type="button" className={action} onClick={cancel}>{remove ? evening.cancel : evening.stay}</button>
             <button type="button" className="min-h-11 rounded-lg border border-danger px-3 py-1.5 font-bold text-danger hover:bg-danger-soft" onClick={accept}>
-              {remove ? evening.confirmRemove : evening.discard}
+              {remove ? evening.confirmRemove : uncertain ? evening.leave : evening.discard}
             </button>
           </div>
         </Dialog.Content>
@@ -65,7 +65,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   const [panel, setPanel] = useState<Panel>(() => initialId ? { kind: 'read', id: initialId } : writing(day));
   const [confirm, setConfirm] = useState<Exit | Note>();
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<'conflict' | 'failed' | 'saved' | 'removed'>();
+  const [feedback, setFeedback] = useState<'conflict' | 'failed' | 'unverified' | 'saved' | 'removed'>();
   const content = useRef<HTMLDivElement>(null);
   const note = panel.kind === 'read' ? book.notes.find(({ id }) => id === panel.id) : undefined;
   const draft = panel.kind === 'write' ? panel : undefined;
@@ -74,7 +74,19 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   const stored = source && book.notes.find(({ id }) => id === source.id);
   const conflict = source && book.problem !== 'blocked' && JSON.stringify(stored) !== JSON.stringify(draft?.base)
     && JSON.stringify(stored) !== JSON.stringify(source);
-  const error = conflict ? 'conflict' : feedback === 'failed' || feedback === 'conflict' ? feedback : undefined;
+  const error = conflict ? 'conflict' : feedback === 'saved' || feedback === 'removed' ? undefined : feedback;
+  // Une lecture ultérieure peut confirmer la version tentée. Ne jamais refermer le formulaire sur une saisie plus récente.
+  useLayoutEffect(() => {
+    if (busy || feedback !== 'unverified' || !draft?.pending || !stored || JSON.stringify(stored) !== JSON.stringify(draft.pending)) return;
+    if (draft.draft !== draft.submitted) {
+      setPanel({ kind: 'write', initial: draftOf(day, stored), draft: draft.draft, base: stored });
+      setFeedback(undefined);
+    } else {
+      setConfirm(undefined);
+      setPanel({ kind: 'read', id: stored.id });
+      setFeedback('saved');
+    }
+  }, [busy, feedback, draft, stored, day]);
   const blocker = useBlocker(dirty);
   // Si Retour intervient pendant l'écriture, attendre son issue avant de proposer l'abandon.
   useEffect(() => {
@@ -115,12 +127,20 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   async function persist(before: Note | null, after: Note | null, pending?: Note) {
     if (busy) return;
     setBusy(true);
-    const result = await writeNote(before, after, pending);
-    refresh();
+    let result = await writeNote(before, after, pending);
+    const latest = refresh();
     setBusy(false);
+    if (result === 'failed' && feedback === 'unverified' && latest.problem === 'blocked') return;
+    if (result === 'unverified') {
+      const saved = latest.notes.find(({ id }) => id === (after ?? before)?.id);
+      if (after ? JSON.stringify(saved) === JSON.stringify(after) : !latest.problem && !saved) result = 'ok';
+      else if (!latest.problem || saved) result = 'failed';
+    }
     if (result === 'unverified' || result === 'failed') {
-      if (draft && after && (!pending || result === 'unverified')) setPanel({ ...draft, base: before ?? undefined, pending: after });
-      return setFeedback('failed');
+      if (draft && after && (!pending || result === 'unverified')) {
+        setPanel({ ...draft, base: before ?? undefined, pending: after, submitted: draft.draft });
+      }
+      return setFeedback(result);
     }
     if (result !== 'ok') return setFeedback(result);
     if (!after) {
@@ -156,7 +176,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
           onOpenAutoFocus={(event) => { event.preventDefault(); focusStart(); }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (!focusElement(from)) focusElement(document.querySelector('[data-evening]'));
+            if (!from?.()) focusElement(document.querySelector('[data-evening]'));
           }}
           onKeyDown={(event) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -228,6 +248,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
           {(confirm || blocking) && (
             <Confirm
               remove={!blocking && typeof confirm === 'object'}
+              uncertain={error === 'unverified'}
               cancel={() => { setConfirm(undefined); if (blocking) blocker.reset(); }}
               accept={() => {
                 setConfirm(undefined);

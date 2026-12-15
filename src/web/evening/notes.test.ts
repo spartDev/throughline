@@ -30,7 +30,7 @@ describe('Le Brief du soir', () => {
   it('ne rappelle que les questions des jours passés encore ouvertes', () => {
     const notes = [sample, { ...sample, id: 'autre', day: '2026-12-16' }];
     expect(toResume(notes, '2026-12-15')).toHaveLength(0);
-    expect(toResume(notes, '2026-12-16')).toEqual([{ note: sample, index: 2 }]);
+    expect(toResume(notes, '2026-12-16')).toEqual([{ note: sample, index: 2, key: 'abcd/2/Pourquoi ?' }]);
     expect(toResume(notes, '2026-12-17')).toHaveLength(2);
   });
 });

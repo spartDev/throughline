@@ -33,7 +33,8 @@ export function GlobalSignalsPage() {
   const t = useT();
   const projects = useProjects();
   useDocumentTitle(t.shell.sections.signals);
-  const evening = useEvening(projects.data?.projects);
+  const query = useSignals(undefined, projects.data?.projects.length !== 0);
+  const evening = useEvening(projects.data?.projects, query.data);
   return (
     <>
       {projects.data?.projects.length === 0 ? (
@@ -44,7 +45,7 @@ export function GlobalSignalsPage() {
           <NoProjects />
         </Page>
       ) : (
-        <SignalsView description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} evening={evening} />
+        <SignalsView query={query} description={t.shell.signalsPage.globalDescription} lead={<SinceLastVisit />} evening={evening} />
       )}
       {evening.dialog}
     </>
@@ -57,10 +58,11 @@ export function GlobalSignalsPage() {
  */
 export function ProjectSignalsPage() {
   const project = useProject();
+  const query = useSignals(project.id);
   const { language, t } = useLanguage();
   const text = t.shell.signalsPage;
   useDocumentTitle(t.shell.sections.signals, project.name);
-  return <SignalsView project={project} description={text.projectDescription(projectInSentence(project, language))} />;
+  return <SignalsView query={query} project={project} description={text.projectDescription(projectInSentence(project, language))} />;
 }
 
 /**
@@ -69,8 +71,15 @@ export function ProjectSignalsPage() {
  * plus en excès d'abord) : la même réponse porte la file, les Barrières et les Signaux. Un Signal vit tant que sa condition est vraie : il n'y a rien à écarter, la
  * page se relit avec les données ; l'accueil n'est pas relu en direct (`queryKeys.signals`), d'où l'instant du calcul et « Actualiser » dans le Brief ou l'en-tête de la file du Projet.
  */
-function SignalsView({ project, description, lead, evening }: { project?: Project; description: string; lead?: ReactNode; evening?: ReturnType<typeof useEvening> }) {
-  const query = useSignals(project?.id);
+interface SignalsViewProps {
+  query: ReturnType<typeof useSignals>;
+  project?: Project;
+  description: string;
+  lead?: ReactNode;
+  evening?: ReturnType<typeof useEvening>;
+}
+
+function SignalsView({ query, project, description, lead, evening }: SignalsViewProps) {
   const retry = useRetryFocus(query);
   const named = useProjectNamer();
   const t = useT();
@@ -81,14 +90,14 @@ function SignalsView({ project, description, lead, evening }: { project?: Projec
   const banner = !project && response?.decisionQueue
     ? {
         summaryId,
-        content: <Brief evening={evening?.trigger(response)} queue={response.decisionQueue} generatedAt={response.generatedAt} missingHistory={response.unreadable.length > 0} refresh={query} summaryId={summaryId} />,
+        content: <Brief evening={evening?.trigger()} queue={response.decisionQueue} generatedAt={response.generatedAt} missingHistory={response.unreadable.length > 0} refresh={query} summaryId={summaryId} />,
       }
     : undefined;
 
   return (
     <Page title={t.shell.sections.signals} description={description} banner={banner}>
-      {!banner && evening?.trigger(response)}
-      {evening?.reminder(response)}
+      {!banner && evening?.trigger()}
+      {evening?.reminder()}
       {!project ? (
         <BriefActions actions={response?.brief} projects={projects} loading={query.isPending || query.isFetching} failed={query.isLoadingError} />
       ) : null}

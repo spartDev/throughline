@@ -12,7 +12,7 @@ export function projectOrigin({ path, prefix }: Pick<Project, 'path' | 'prefix'>
   return hash.toString(16).padStart(16, '0');
 }
 
-export type NoteProject = Pick<Project, 'id' | 'name' | 'unnamed'> & { origin: string };
+export type NoteProject = Pick<Project, 'id' | 'name' | 'unnamed'> & { origin: string; canLink: boolean };
 
 export interface NoteContext {
   project: string;
@@ -76,8 +76,18 @@ export function answers(draft: Draft, note?: Note) {
   return { ...draft, learned: visible(draft.learned) ? draft.learned : '', decisions: visible(draft.decisions) ? draft.decisions : '', questions };
 }
 
+/** Le focus suit la question dans sa note, même quand un autre onglet réordonne ou résout les lignes. */
+export function keyedQuestions(note: Note) {
+  const occurrences = new Map<string, number>();
+  return note.questions.map((question) => {
+    const rank = (occurrences.get(question.text) ?? 0) + 1;
+    occurrences.set(question.text, rank);
+    return { ...question, key: note.id + '/' + rank + '/' + question.text };
+  });
+}
+
 export function toResume(notes: Note[], today: CivilDay) {
   return notes.flatMap((note) => note.day < today
-    ? note.questions.flatMap((question, index) => question.resolved ? [] : [{ note, index }])
+    ? keyedQuestions(note).flatMap(({ key, resolved }, index) => resolved ? [] : [{ note, index, key }])
     : []);
 }
