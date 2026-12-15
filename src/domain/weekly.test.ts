@@ -151,6 +151,22 @@ describe('un récit par Épisode, à la borne d’analyse', () => {
       expect(review('2026-11-02', { ...early, traces: data.traces }).facts[0]?.category).toBe('uncertain');
     }
   });
+  it('une clôture non vérifiée ne contredit pas les premiers changements simultanés si elle est strictement postérieure', () => {
+    const second = { ...change, id: 'aussi', reference: 'port-4' };
+    const later = { ...change, id: 'suite', reference: 'port-5', effectiveAt: '2026-11-04T11:00:00Z' };
+    const data = source({ ...episode, changes: [later, change, second] });
+    const first = data.traces[0]!;
+    data.traces.push({ ...first, id: second.reference });
+    const withClosure = (at: number) => review('2026-11-02', { ...data, traces: [...data.traces, { id: later.reference, at }] });
+    const report = withClosure(Date.parse(later.effectiveAt));
+    expect(report.facts[0]).toMatchObject({
+      category: 'verified', steps: [{ state: 'uncertain', changes: [{ status: 'unverified' }, { status: 'verified' }, { status: 'verified' }] }],
+    });
+    expect(report.facts[0]?.steps[0]).not.toHaveProperty('adaptationMs');
+    expect(report.quality).toMatchObject({ uncertain: 1, unverified: 1 });
+    for (const at of [first.at, first.at - 1]) expect(withClosure(at).facts[0]?.category).toBe('uncertain');
+    expect(review('2026-11-02', data).facts[0]?.category).toBe('uncertain');
+  });
   it('ne transforme ni un ordre inversé, ni une preuve sans date en succès', () => {
     const data = source(
       { ...episode, arbitrations: [{ ...decision, decidedAt: change.effectiveAt }] },

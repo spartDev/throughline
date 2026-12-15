@@ -1,5 +1,5 @@
 import { addDays, calendarElapsed, dayOf, MIN_CUSTOM_DAY, startOfDay, weeksUntil } from './calendar';
-import { analyzeLearning, type LearningEpisode, type LearningStep, type TicketTrace } from './learning';
+import { analyzeLearning, type LearningEpisode, type LearningStep, type ProjectedEpisode, type TicketTrace } from './learning';
 import type { Change, Episode, LearningInput } from './learning-input';
 
 /** Au Dernier commit. Le serveur ne transmet que les clés décodées et les clôtures des tickets cités (ADR 0013). */
@@ -82,9 +82,11 @@ export interface WeeklyLearning {
  * apparaîtrait incohérente, sans âge. Une date inconnue reste inconnue. Si une preuve manque à un arbitrage
  * déjà daté, garder un témoin illisible pour qu'il ne puisse pas devenir un changement vérifié.
  */
-function atCutoff(episode: Episode, week: ReviewWeek): Episode {
+function atCutoff(episode: Episode, week: ReviewWeek): ProjectedEpisode {
   const { experiment, followUp } = episode;
   const arbitrations = episode.arbitrations.filter((item) => !later(item.decidedAt, week));
+  const pendingEvidenceIds = new Set(episode.arbitrations
+    .filter((item) => later(item.decidedAt, week)).map((item) => item.decisiveEvidenceId));
   const cited = new Set(arbitrations.flatMap((item) => item.evidenceIds));
   const evidence = episode.evidence.flatMap((item) => {
     if (!later(item.availableAt, week)) return [item];
@@ -97,7 +99,7 @@ function atCutoff(episode: Episode, week: ReviewWeek): Episode {
   // Un relevé qui précède une application de l'épisode ne devient pas recevable simplement parce qu'on l'a masquée.
   const tooEarly = arbitrations.length < episode.arbitrations.length || changes.length < episode.changes.length;
   return {
-    ...episode, evidence, arbitrations, changes,
+    ...episode, evidence, arbitrations, changes, pendingEvidenceIds,
     experiment: experiment && {
       ...experiment,
       startedAt: later(experiment.startedAt, week) ? null : experiment.startedAt,

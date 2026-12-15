@@ -89,8 +89,9 @@ function timing(
   if (applied < decided) return { state: 'inconsistent' };
   if (applied === decided) return { state: 'uncertain' };
 
-  const first = changes[applications.indexOf(applied)]!;
-  let uncertain = applications.filter((at) => at === applied).length > 1;
+  const earliest = changes.filter((_, index) => applications[index] === applied);
+  const first = earliest[0]!;
+  let disputed = earliest.length > 1 && earliest.some((change) => change.status === 'unverified');
   let checkAfter = Math.max(...applications);
   for (const change of changes) {
     if (change.status !== 'unverified') continue;
@@ -100,13 +101,11 @@ function timing(
       if (trace.at <= decided) return { state: 'unverified' };
       checkAfter = Math.max(checkAfter, trace.at);
     }
-    if (change !== first && (!trace || trace.at <= applied)) uncertain = true;
+    if (change !== first && (!trace || trace.at <= applied)) disputed = true;
   }
-  // Ici seulement, l’ordre preuve → arbitrage → applications est établi. Distinguer l’ex æquo d’un doute sur une clôture.
-  if (uncertain) {
-    if (changes.every((change) => change.status !== 'unverified')) return { state: 'uncertain', simultaneous: true, checkAfter };
-    return { state: 'uncertain', checkAfter };
-  }
+  // Un doute sur la cause d’une clôture strictement ultérieure ne remet pas en jeu les premiers ex æquo.
+  if (disputed) return { state: 'uncertain', checkAfter };
+  if (earliest.length > 1) return { state: 'uncertain', simultaneous: true, checkAfter };
   if (first.status !== 'verified' && first.status !== 'declared') return { state: first.status, checkAfter };
   return { state: first.status, changeId: first.id, decisionMs, applicationMs: applied - decided, adaptationMs: applied - available, checkAfter };
 }
@@ -123,16 +122,24 @@ function checkEffect(check: Episode['followUp'], limits: (number | undefined)[],
   return { state: 'observed', question, observedAt, observation, reference, verdict };
 }
 
-/** Calcul commun à l'Epic et aux futures vues de période. Aucun accès à l'horloge, aucune date de repli. */
-export function analyzeLearning(input: LearningInput, now: number, traces: readonly TicketTrace[] = []): Learning {
+/** Un appui peut aussi déterminer un choix encore masqué à la borne du bilan. */
+export type ProjectedEpisode = Episode & { pendingEvidenceIds?: ReadonlySet<string> };
+
+interface AnalysisInput extends LearningInput {
+  episodes: ProjectedEpisode[];
+}
+
+/** Calcul commun à l'Epic et au bilan. Aucun accès à l'horloge, aucune date de repli. */
+export function analyzeLearning(input: AnalysisInput, now: number, traces: readonly TicketTrace[] = []): Learning {
   const history = new Map(traces.map((trace) => [trace.id, trace]));
-  const episodes = input.episodes.map(({ evidence, arbitrations, changes, followUp, ...details }): LearningEpisode => {
+  const episodes = input.episodes.map(({ evidence, arbitrations, changes, followUp, pendingEvidenceIds, ...details }): LearningEpisode => {
     const cited = new Set(arbitrations.flatMap((decision) => decision.evidenceIds));
     const steps: LearningStep[] = [];
     const limits: (number | undefined)[] = [];
     for (const proof of evidence) {
       const arbitration = arbitrations.find((item) => item.decisiveEvidenceId === proof.id);
-      if (!arbitration && cited.has(proof.id)) continue;
+      const pending = proof.availableAt && pendingEvidenceIds?.has(proof.id);
+      if (!arbitration && !pending && cited.has(proof.id)) continue;
       const context = evidence.filter((item) => item !== proof && arbitration?.evidenceIds.includes(item.id));
       const linked = changes.filter((change) => change.arbitrationId === arbitration?.id).map((change) => checkChange(change, history, now));
       const { checkAfter, ...duration } = timing(proof, context, arbitration, linked, now, details.experiment, history);

@@ -167,6 +167,26 @@ describe('le bilan hebdomadaire du Projet', () => {
     }
   });
 
+  it('un ancien appui peut attendre son propre arbitrage avec un nouveau relevé', async () => {
+    const latest = { ...extra.evidence[0]!, id: 'marée', reference: 'fiche 21' };
+    const previous = { ...choice, choice: 'maintain', planAfter: choice.planBefore, decidedAt: '2026-11-01T21:00:00Z' };
+    const next = {
+      ...choice, id: 'suite', evidenceIds: ['appui', latest.id], decisiveEvidenceId: 'appui',
+      reason: 'La marée est trop basse.', decidedAt: '2026-11-08T23:00:00Z',
+    };
+    serve(source({ id: episode.id, evidence: [...episode.evidence, latest], arbitrations: [previous, next] }));
+    const { user } = renderApp(link);
+    const facts = await screen.findByRole('region', { name: 'Faits de la semaine' });
+    expect(facts.textContent).toContain(latest.observation);
+    await user.click(screen.getByText('Aperçu du bilan'));
+    const copy = screen.getByRole('region', { name: 'Aperçu du bilan' }).textContent!;
+    expect(copy.match(/En attente depuis/g)).toHaveLength(1);
+    for (const value of [previous.reason, proof.reference, 'Trois tempêtes.', latest.observation, latest.reference]) {
+      expect(copy.split(value)).toHaveLength(2);
+    }
+    expect(copy).not.toContain(next.reason);
+  });
+
   it('reprend le plan maintenu quand seul le plan après arbitrage est fourni', async () => {
     const planAfter = 'Garder le quai nord';
     serve(source({ ...episode, changes: [], arbitrations: [{ ...choice, choice: 'maintain', planBefore: undefined, planAfter }] }));
@@ -188,6 +208,20 @@ describe('le bilan hebdomadaire du Projet', () => {
     expect(article.textContent).toContain('Ordre des faits incertain');
     expect(article.textContent).not.toContain('Délai d’adaptation');
     expect(article.querySelector('details')?.textContent?.match(/Changement vérifié/g)).toHaveLength(2);
+  });
+
+  it('distingue les deux clôtures vérifiées de la suivante dont l’heure est inexacte', async () => {
+    const later = { ...change, id: 'suite', reference: 'port-5', effectiveAt: '2026-11-04T10:00:00Z' };
+    const data = source({ ...episode, changes: [change, { ...change, id: 'autre', reference: 'port-4' }, later] });
+    const first = data.traces[0]!;
+    data.traces.push({ ...first, id: 'port-4' }, { ...first, id: later.reference, at: Date.parse('2026-11-04T11:00:00Z') });
+    serve(data);
+    renderApp(link);
+    const article = await screen.findByRole('article');
+    const details = article.querySelector('details')?.textContent;
+    expect(details?.match(/Changement vérifié/g)).toHaveLength(2);
+    expect(details?.match(/Changement non vérifié/g)).toHaveLength(1);
+    expect(article.textContent).not.toContain('Délai d’adaptation');
   });
 
   it('aperçus et copies identiques, y compris les observations repliées, sans divulgation dans la version anonyme', async () => {
