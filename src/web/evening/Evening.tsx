@@ -1,10 +1,11 @@
 import { ArrowUpRight, MessageCircleQuestion, Moon } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../../domain/calendar';
 import type { Project, SignalsResponse } from '../data/types';
 import { useFormat, useT } from '../i18n';
 import { focusContainer, focusElement, focusIsAdrift } from '../lib/focus';
 import { browserTimeZone } from '../lib/instant';
+import { useButtonFocus } from './ActionButton';
 import { EVENING_KEY, readBook } from './book';
 import { type EpisodeChoice, projectOrigin, toResume } from './notes';
 
@@ -71,12 +72,7 @@ export function useEvening(known?: Project[], response?: SignalsResponse) {
   }, []);
 
   // Le paysage remplace le bouton de chargement. Seul le bouton qui détenait le focus le transmet.
-  const restore = useRef(false);
-  const triggerRef = useCallback((button: HTMLButtonElement | null) => {
-    if (!button) return;
-    if (restore.current && focusIsAdrift()) focusElement(button);
-    return () => { restore.current = document.activeElement === button; };
-  }, []);
+  const triggerRef = useButtonFocus();
 
   const open = (id?: string, from?: () => boolean) => {
     refresh();
@@ -99,7 +95,7 @@ export function useEvening(known?: Project[], response?: SignalsResponse) {
       </button>
     ),
     pending: pending.length > 0,
-    reminder: () => pending.length > 0 && <Reminder items={pending} show={open} />,
+    reminder: () => <Reminder items={pending} show={open} />,
     dialog: opening && (
       <Suspense fallback={<p role="status">{shell.common.loading}</p>}>
         <EveningDialog
@@ -118,7 +114,8 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
   const [first, ...rest] = items;
   // Passer de la première ligne à la liste dépliable remonte le bouton. Le dialogue peut rester ouvert entre-temps.
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const leaving = useRef<string | undefined>(undefined);
+  // Le résumé n'a pas de clé de question. Garder le composant monté même quand le dernier rappel disparaît.
+  const leaving = useRef<string | null | undefined>(undefined);
   function restore(key: string) {
     const button = buttons.current.get(key);
     if (!button) return false;
@@ -127,9 +124,12 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
     return focusElement(button);
   }
   useLayoutEffect(() => {
-    if (leaving.current && focusIsAdrift() && !restore(leaving.current)) focusContainer(document.getElementById(heading));
+    const key = leaving.current;
     leaving.current = undefined;
+    if (key === undefined || !focusIsAdrift() || (key && restore(key))) return;
+    if (!focusContainer(document.getElementById(heading))) focusElement(document.querySelector('[data-evening]'));
   });
+  if (!first) return null;
   const row = ({ note, index, key }: (typeof items)[number]) => (
     <button key={key} type="button" aria-haspopup="dialog" onClick={() => show(note.id, () => restore(key))}
       ref={(button) => {
@@ -154,10 +154,13 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
         <h2 id={heading} className="font-bold text-ink">{evening.resume}</h2>
         <span className="tnum text-xs text-ink-2">{evening.count(formatCount(items.length), items.length)}</span>
       </div>
-      {row(first!)}
+      {row(first)}
       {rest.length > 0 && (
         <details className="border-t border-line">
-          <summary className="min-h-11 cursor-pointer px-3 py-3 font-medium text-accent hover:underline">{evening.more}</summary>
+          <summary ref={(summary) => {
+            if (!summary) return;
+            return () => { if (document.activeElement === summary) leaving.current = null; };
+          }} className="min-h-11 cursor-pointer px-3 py-3 font-medium text-accent hover:underline">{evening.more}</summary>
           <ol className="divide-y divide-line">
             {rest.map((item) => <li key={item.key}>{row(item)}</li>)}
           </ol>

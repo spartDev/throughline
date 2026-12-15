@@ -344,11 +344,117 @@ describe('Les saisies et l’historique', () => {
 });
 
 describe('Échecs locaux et accès depuis un autre onglet', () => {
+  const note = {
+    version: 1 as const, id: 'livraison', day: '2026-12-14', created: 1, learned: 'Pièces en retard', decisions: '',
+    context: null, questions: [{ text: 'Qui prévient ?', resolved: false }],
+  };
+  const changed = () => fireEvent(window, new StorageEvent('storage', { key: EVENING_KEY + note.id }));
+
+  it.each(['dernière question', 'résumé', 'autre bouton'])('replace le focus seulement si son repère disparaît (%s)', async (target) => {
+    serve();
+    await writeNote(null, note);
+    if (target === 'résumé') await writeNote(null, { ...note, id: 'autre', questions: [{ text: 'Quel jour ?', resolved: false }] });
+    const { user } = renderApp('/');
+    await screen.findByText(episode.planAfter);
+    const trigger = button('Brief du soir');
+    const focused = target === 'résumé' ? screen.getByText('Voir les autres questions')
+      : target === 'dernière question' ? button(/Qui prévient/) : button('Actualiser');
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    await writeNote(note, null);
+    changed();
+    if (target === 'résumé') {
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'À reprendre' }));
+      await user.keyboard('{Enter}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } else {
+      expect(resume()).toBeNull();
+      expect(document.activeElement).toBe(target === 'autre bouton' ? focused : trigger);
+    }
+  });
+
+  it.each(['clavier', 'souris'])('ne rouvre la question qu’après un nouvel appui si la résolution arrive pendant le geste (%s)', async (gesture) => {
+    serve([]);
+    await writeNote(null, note);
+    const { user } = renderApp('/');
+    await screen.findByText('Aucun Projet trouvé');
+    await user.click(button(/Qui prévient/));
+    const resolve = await screen.findByRole('button', { name: 'Résoudre' });
+    resolve.focus();
+    if (gesture === 'clavier') await user.keyboard('[Space>]');
+    else await user.pointer({ keys: '[MouseLeft>]', target: resolve });
+    await writeNote(note, { ...note, questions: [{ text: 'Qui prévient ?', resolved: true }] });
+    changed();
+    const reopen = button('Rouvrir');
+    expect(document.activeElement).toBe(reopen);
+    if (gesture === 'clavier') await user.keyboard('[/Space]');
+    else await user.pointer({ keys: '[/MouseLeft]', target: reopen });
+    expect(readBook().notes[0]!.questions[0]!.resolved).toBe(true);
+    if (gesture === 'clavier') await user.keyboard('[Space]');
+    else await user.click(reopen);
+    expect(readBook().notes[0]!.questions[0]!.resolved).toBe(false);
+    expect(document.activeElement).toBe(button('Résoudre'));
+  });
+
+  it.each(['clavier', 'souris'])('exige un nouvel appui pour enregistrer à part quand un conflit survient pendant le geste (%s)', async (gesture) => {
+    serve([]);
+    await writeNote(null, note);
+    const { user } = renderApp('/');
+    await screen.findByText('Aucun Projet trouvé');
+    await user.click(button(/Qui prévient/));
+    await user.click(await screen.findByRole('button', { name: 'Modifier' }));
+    change(learned(), 'Livraison demain');
+    const save = button('Enregistrer');
+    save.focus();
+    if (gesture === 'clavier') await user.keyboard('[Space>]');
+    else await user.pointer({ keys: '[MouseLeft>]', target: save });
+    await writeNote(note, { ...note, learned: 'Livraison vendredi' });
+    changed();
+    const separate = button('Enregistrer à part');
+    expect(document.activeElement).toBe(separate);
+    if (gesture === 'clavier') await user.keyboard('[/Space]');
+    else await user.pointer({ keys: '[/MouseLeft]', target: separate });
+    expect(readBook().notes.map(({ learned }) => learned)).toEqual(['Livraison vendredi']);
+    expect(learned().value).toBe('Livraison demain');
+    if (gesture === 'clavier') await user.keyboard('[Space]');
+    else await user.click(separate);
+    expect(readBook().notes.map(({ learned }) => learned)).toEqual(['Livraison demain', 'Livraison vendredi']);
+  });
+
+  it('protège le texte initial ressaisi après une écriture non vérifiée, même si la relecture confirme ensuite cette écriture', async () => {
+    serve([]);
+    await writeNote(null, note);
+    const { user, router } = renderApp(['/overview', '/']);
+    await screen.findByText('Aucun Projet trouvé');
+    await user.click(button(/Qui prévient/));
+    await user.click(await screen.findByRole('button', { name: 'Modifier' }));
+    change(learned(), 'Pièces reçues');
+    const get = localStorage.getItem.bind(localStorage);
+    const blocked = vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+      const value = get(key);
+      if (key === EVENING_KEY + note.id && value?.includes('Pièces reçues')) throw new DOMException('Accès');
+      return value;
+    });
+    await user.click(button('Enregistrer'));
+    expect(screen.getByText(/Vérification impossible/)).toBeTruthy();
+    blocked.mockRestore();
+    change(learned(), note.learned);
+    const reload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(reload);
+    expect(reload.defaultPrevented).toBe(true);
+    await user.keyboard('{Escape}');
+    await user.click(button('Continuer à écrire'));
+    await act(() => router.navigate(-1));
+    await user.click(button('Continuer à écrire'));
+    expect(readBook().notes[0]!.learned).toBe('Pièces reçues');
+    changed();
+    expect(learned().value).toBe(note.learned);
+    expect(screen.queryByText(/Vérification impossible/)).toBeNull();
+    await save(user);
+    expect(readBook().notes[0]!.learned).toBe(note.learned);
+  });
+
   it('suit la question au clavier et au retour du dialogue quand elle change de place dans les rappels', async () => {
-    const note = {
-      version: 1 as const, id: 'livraison', day: '2026-12-14', created: 1, learned: 'Pièces en retard', decisions: '',
-      context: null, questions: [{ text: 'Qui prévient ?', resolved: false }],
-    };
     const other = { ...note, id: 'atelier', created: 2, learned: 'Atelier fermé' };
     await writeNote(null, note);
     serve([]);

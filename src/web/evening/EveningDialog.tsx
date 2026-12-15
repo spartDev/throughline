@@ -6,6 +6,7 @@ import { useT } from '../i18n';
 import { cx } from '../lib/cx';
 import { focusElement } from '../lib/focus';
 import { dialogOverlay } from '../ui/dialog';
+import { ActionButton } from './ActionButton';
 import { type Book, nextCreated, writeNote } from './book';
 import { NoteForm } from './NoteForm';
 import { answers, type Draft, draftOf, type EpisodeChoice, hasAnswer, type Note, type NoteProject } from './notes';
@@ -69,7 +70,8 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   const content = useRef<HTMLDivElement>(null);
   const note = panel.kind === 'read' ? book.notes.find(({ id }) => id === panel.id) : undefined;
   const draft = panel.kind === 'write' ? panel : undefined;
-  const dirty = !!draft && JSON.stringify(draft.draft) !== JSON.stringify(draft.initial);
+  // Tant que l'écriture reste incertaine, même le texte initial ressaisi peut différer de la note enregistrée.
+  const dirty = !!draft && (feedback === 'unverified' || JSON.stringify(draft.draft) !== JSON.stringify(draft.initial));
   const source = draft?.pending ?? draft?.base;
   const stored = source && book.notes.find(({ id }) => id === source.id);
   const conflict = source && book.problem !== 'blocked' && JSON.stringify(stored) !== JSON.stringify(draft?.base)
@@ -223,9 +225,9 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
                 <div className="flex flex-wrap items-start justify-end gap-2">
                   {(error || book.problem === 'blocked') && hasAnswer(draft.draft) && <CopyNote note={answers(draft.draft, draft.base ?? draft.pending)} projects={projects} />}
                   {draft.base && <button type="button" className={action} onClick={() => leave('cancel')}>{evening.cancel}</button>}
-                  <button type="button" className={primary} disabled={!hasAnswer(draft.draft) || busy} onClick={save}>
+                  <ActionButton intent={error === 'conflict' ? 'separate' : 'save'} className={primary} disabled={!hasAnswer(draft.draft) || busy} onClick={save}>
                     {busy ? evening.saving : error === 'conflict' ? evening.separate : evening.save}
-                  </button>
+                  </ActionButton>
                 </div>
               </>
             ) : (

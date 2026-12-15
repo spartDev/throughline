@@ -4,6 +4,7 @@ import { type Messages, useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
 import { SignalsLink } from '../pages/DecisionQueue';
 import { episodePath } from '../weekly/WeeklyLink';
+import { ActionButton } from './ActionButton';
 import { projectText } from './NoteForm';
 import { keyedQuestions, type Note, type NoteProject, sourceOf } from './notes';
 
@@ -147,10 +148,10 @@ export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
                   {resolved && <span className="mr-2 inline-block rounded bg-accent-soft px-1.5 text-xs font-semibold text-accent">{evening.resolved}</span>}
                   {text}
                 </span>
-                <button type="button" className={action} aria-describedby={entry + index} onClick={() => toggle(index)}>
+                <ActionButton intent={resolved ? 'reopen' : 'resolve'} className={action} aria-describedby={entry + index} onClick={() => toggle(index)}>
                   {resolved ? <Undo2 size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
                   {resolved ? evening.reopen : evening.resolve}
-                </button>
+                </ActionButton>
               </li>
             ))}
           </ul>
