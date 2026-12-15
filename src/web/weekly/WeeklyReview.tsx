@@ -15,7 +15,7 @@ import { paths } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
 import { anonymousText, fullText, readReview, type Account, type Line } from './reading';
 import { ReviewCopies } from './ReviewCopies';
-import { episodePath } from './WeeklyLink';
+import { episodePath, VelocityLink } from './WeeklyLink';
 
 const button = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border border-line bg-panel px-2 text-ui font-semibold hover:bg-hover aria-disabled:cursor-default aria-disabled:bg-well aria-disabled:text-ink-2';
 
@@ -184,7 +184,7 @@ function Review({ project, week, query }: { project: Project; week: ReviewWeek; 
 
 export default function WeeklyReview({ project }: { project: Project }) {
   const [params] = useSearchParams();
-  const words = useT().metrics.weekly;
+  const { weekly: words, velocity } = useT().metrics;
   const selected = params.getAll('week');
   const day = selected.length === 1 ? selected[0] : '';
   const query = useProjectLearning(project.id);
@@ -215,6 +215,10 @@ export default function WeeklyReview({ project }: { project: Project }) {
     >
       <div className="-mt-4 flex min-w-0 flex-col gap-3">
         <WeekPicker week={week} />
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui text-ink-2">
+          <VelocityLink projectId={project.id} />
+          {velocity.fromWeek}
+        </div>
         <Review project={project} week={week} query={query} />
       </div>
     </Page>

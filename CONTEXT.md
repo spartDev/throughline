@@ -444,6 +444,11 @@ _Avoid_: Décision (sortie du statut À valider)
 Durée écoulée entre la disponibilité de l’observation déterminante et le premier changement effectif du plan. Elle additionne le temps pour décider et le temps pour appliquer. Un changement déclaré se distingue d’un changement vérifié dans l’historique. Un plan maintenu n’a pas de Délai d’adaptation.
 _English_: Time to adapt
 
+**Learning Velocity**:
+Pour un Projet, le temps entre une observation exploitable et le premier changement de plan. La période regroupe les observations selon leur date de disponibilité. Chaque cas reste suivi jusqu’au moment du calcul, y compris après la période. Les attentes, les maintiens, les délais vérifiés ou déclarés et les cas incertains se lisent séparément. Après sept jours de recul, on peut compter les plans changés en sept jours parmi les choix de changer, même ceux qui attendent encore leur application (ADR 0014).
+_English_: Learning Velocity
+_Avoid_: Débit, vélocité de livraison
+
 ## Relationships
 
 - Un **Projet** contient zéro ou plusieurs tickets

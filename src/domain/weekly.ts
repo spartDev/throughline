@@ -42,7 +42,9 @@ export function reviewWeek(requested: string | undefined, now: number, timeZone:
 }
 
 type DateField = string | undefined | null;
-const later = (date: DateField, week: ReviewWeek) => !!date && (Date.parse(date) >= week.end || Date.parse(date) > week.asOf);
+/** Seul le Bilan a une fin de semaine exclue. Sans elle, Learning Velocity suit les cas jusqu'à la lecture incluse. */
+type Cutoff = { asOf: number; end?: number };
+const later = (date: DateField, week: Cutoff) => !!date && (Date.parse(date) > week.asOf || (week.end !== undefined && Date.parse(date) >= week.end));
 export const inWeek = (date: DateField, week: ReviewWeek) => !!date && !later(date, week) && Date.parse(date) >= week.start;
 
 /** Un épisode ne figure que sous une rubrique. Un arbitrage peut s'appuyer sur plusieurs observations. */
@@ -82,7 +84,7 @@ export interface WeeklyLearning {
  * apparaîtrait incohérente, sans âge. Une date inconnue reste inconnue. Si une preuve manque à un arbitrage
  * déjà daté, garder un témoin illisible pour qu'il ne puisse pas devenir un changement vérifié.
  */
-function atCutoff(episode: Episode, week: ReviewWeek): ProjectedEpisode {
+function atCutoff(episode: Episode, week: Cutoff): ProjectedEpisode {
   const { experiment, followUp } = episode;
   const arbitrations = episode.arbitrations.filter((item) => !later(item.decidedAt, week));
   const pendingEvidenceIds = new Set(episode.arbitrations
@@ -103,7 +105,9 @@ function atCutoff(episode: Episode, week: ReviewWeek): ProjectedEpisode {
     experiment: experiment && {
       ...experiment,
       startedAt: later(experiment.startedAt, week) ? null : experiment.startedAt,
-      observationAnchorAt: later(experiment.observationAnchorAt, week) ? undefined : experiment.observationAnchorAt,
+      // Une ancre postérieure à la semaine est masquée. À la lecture, une ancre encore future contredit l'observation (ADR 0012).
+      observationAnchorAt: later(experiment.observationAnchorAt, week)
+        ? (week.end === undefined ? null : undefined) : experiment.observationAnchorAt,
     },
     followUp: !followUp ? undefined : checkLater ? {
       question: followUp.question, observedAt: undefined, observation: undefined, reference: undefined, verdict: undefined,
@@ -112,7 +116,7 @@ function atCutoff(episode: Episode, week: ReviewWeek): ProjectedEpisode {
 }
 
 /** Conserver les contraintes du Dernier commit sans remettre un choix ou une application à venir dans le récit. */
-function reviewEpisode(episode: LearningEpisode, original: Episode, week: ReviewWeek, closures: ReadonlyMap<string, number>): ReviewEpisode {
+function reviewEpisode(episode: LearningEpisode, original: Episode, week: Cutoff, closures: ReadonlyMap<string, number>): ReviewEpisode {
   // Avant le choix, ne réunir les appuis qu’à partir du moment où la preuve déterminante est disponible.
   const available = new Set(episode.evidence.filter((item) => item.availableAt).map((item) => item.id));
   const groups = original.arbitrations.filter((item) => available.has(item.decisiveEvidenceId));
@@ -123,10 +127,11 @@ function reviewEpisode(episode: LearningEpisode, original: Episode, week: Review
     const group = arbitration ?? groups.find((item) => item.decisiveEvidenceId === evidenceId);
     if (!group && available.has(evidenceId) && cited.has(evidenceId)) continue;
     const evidenceIds = arbitration?.evidenceIds ?? group?.evidenceIds.filter((id) => available.has(id)) ?? [evidenceId];
-    if ('changeId' in step) {
-      const first = changes.find((change) => change.id === step.changeId)!;
-      const at = Date.parse(first.effectiveAt!);
-      const disputed = original.changes.some((change) => change.arbitrationId === first.arbitrationId
+    const first = 'changeId' in step ? changes.find((change) => change.id === step.changeId) : undefined;
+    // À la lecture, une clôture déjà connue contredit aussi l'attente, mais pas un premier changement strictement antérieur.
+    if (first || (week.end === undefined && step.state === 'to_apply')) {
+      const at = first ? Date.parse(first.effectiveAt!) : week.asOf;
+      const disputed = original.changes.some((change) => change.arbitrationId === arbitration?.id
         && later(change.effectiveAt, week) && change.basis === 'history' && change.kind !== 'control_applied'
         && change.reference && (closures.get(change.reference) ?? Infinity) <= at);
       if (disputed) {
@@ -186,33 +191,35 @@ function classify(episode: ReviewEpisode, input: Episode, due: Story['due'], wee
   return { recent, category, premature };
 }
 
+/** Une seule vérification de toutes les références. La borne est celle du Bilan ou l'instant de lecture pour Learning Velocity. */
+export function projectedEpisodes(source: ProjectLearning, cutoff: Cutoff) {
+  const entries = source.epics.flatMap(({ id, title, input }) => input.episodes.map((original) => ({
+    epic: { id, title }, original, input: atCutoff(original, cutoff),
+  })));
+  const { episodes } = analyzeLearning({ episodes: entries.map((entry) => entry.input), invalid: false }, cutoff.asOf, source.traces);
+  const closures = new Map(source.traces.map((trace) => [trace.id, trace.at]));
+  return entries.map((entry, index) => ({
+    ...entry, episode: reviewEpisode(episodes[index]!, entry.original, cutoff, closures),
+  }));
+}
+
 /** L'horloge est celle de la semaine demandée. Le calcul ne lit ni l'heure de la machine, ni un journal parallèle. */
 export function weeklyLearning(source: ProjectLearning, week: ReviewWeek): WeeklyLearning {
   const facts: Story[] = [];
   const open: Story[] = [];
   const quality = {
-    epicCount: source.epicCount, readable: 0, invalid: 0, uncertain: 0, unverified: 0,
+    epicCount: source.epicCount, readable: source.epics.filter(({ input }) => input.episodes.length).length,
+    invalid: source.epics.filter(({ input }) => input.invalid).length, uncertain: 0, unverified: 0,
     historyUnavailable: !!source.historyUnavailable,
   };
-  const entries = source.epics.flatMap(({ id, title, input }) => {
-    if (input.invalid) quality.invalid++;
-    if (input.episodes.length) quality.readable++;
-    return input.episodes.map((episode) => ({
-      epic: { id, title }, original: episode, input: atCutoff(episode, week),
-      invalidDate: episode.experiment?.startedAt === null || episode.experiment?.observationAnchorAt === null,
-    }));
-  });
-  const { episodes } = analyzeLearning({ episodes: entries.map((entry) => entry.input), invalid: false }, week.asOf, source.traces);
-  const closures = new Map(source.traces.map((trace) => [trace.id, trace.at]));
-  episodes.forEach((analyzed, index) => {
-    const { input, original, epic, invalidDate } = entries[index]!;
-    const episode = reviewEpisode(analyzed, original, week, closures);
+  for (const { input, original, epic, episode } of projectedEpisodes(source, week)) {
+    const invalidDate = original.experiment?.startedAt === null || original.experiment?.observationAnchorAt === null;
     const due = overdue(episode, week);
     const { category, recent, premature } = classify(episode, input, due, week);
     if (invalidDate || premature.length || episode.steps.some(uncertainStep) || episode.followUp?.state === 'invalid') quality.uncertain++;
     if (episode.steps.some((step) => step.changes.some((change) => change.status === 'unverified'))) quality.unverified++;
     if (category) (recent ? facts : open).push({ ...episode, epic, category, due, premature });
-  });
+  }
   const byCategory = (a: Story, b: Story) => categories.indexOf(a.category) - categories.indexOf(b.category);
   return { week, facts: facts.sort(byCategory), open: open.sort(byCategory), quality };
 }

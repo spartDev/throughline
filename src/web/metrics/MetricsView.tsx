@@ -11,7 +11,7 @@ import { useRetryFocus } from '../lib/useRetryFocus';
 import { keepFocusInZone } from '../lib/zoneFocus';
 import { paths } from '../paths';
 import { ErrorNotice, Notice } from '../ui/states';
-import { WeeklyLink } from '../weekly/WeeklyLink';
+import { VelocityLink, WeeklyLink } from '../weekly/WeeklyLink';
 import { useMetrics, useZoneAnswer } from './api';
 import { ActivityPanel } from './ActivityMap';
 import { AgePanel } from './AgeChart';
@@ -147,7 +147,12 @@ export function MetricsView({ scope }: { scope: MetricsScope }) {
         report={<CopyRetrospectiveButton build={report} disabled={!data || query.isPlaceholderData || data.projects.length === 0} />}
       />
 
-      {scope.kind === 'project' ? <WeeklyLink projectId={scope.project.id} /> : null}
+      {scope.kind === 'project' ? (
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <WeeklyLink projectId={scope.project.id} />
+          <VelocityLink projectId={scope.project.id} />
+        </div>
+      ) : null}
       {data && data.projects.length > 0 && !query.isPlaceholderData ? <RetrospectivePreview build={report} /> : null}
 
       {/* Un recalcul qui garde les chiffres à l'écran n'a pas d'autre signal pour un lecteur d'écran. */}
