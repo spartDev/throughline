@@ -19,11 +19,19 @@ function episode(id: string, reference: string, kind = 'delivered_ticket', date 
   return { id, evidence: [proof], arbitrations: [decision], changes: [change], champInconnu: 'secret' };
 }
 const followUp = { question: 'Moins de coquilles ?', observedAt: day(5), observation: 'Aucune erreur.', reference: 'fiche 20', verdict: 'achieved' };
+// Application annoncée le 1er au soir, relevé le lendemain matin avant la clôture de 10 h.
+function earlyCheck(reference: string, kind = 'delivered_ticket') {
+  return {
+    ...episode('avant-' + reference, reference, kind, '2026-10-01T18:00:00Z'),
+    followUp: { ...followUp, observedAt: '2026-10-02T09:00:00Z' },
+  };
+}
 const delivery = { id: 'saisie', arbitrationId: 'd', kind: 'delivered_ticket', basis: 'history', reference: 'f-1', effectiveAt };
 const learning = {
   version: 1,
   episodes: [
     episode('livré', 'f-1'), episode('renoncé', 'f-2', 'declined_ticket'), episode('tardif', 'f-3', 'declined_ticket'),
+    earlyCheck('f-3', 'declined_ticket'),
     episode('doublon', 'f-4'), episode('remplacé', 'f-5'), episode('rouvert', 'f-6'), episode('supprimé', 'f-7'),
     episode('barrière', 'f-8'), episode('introuvable', 'x-1'), episode('autreDate', 'f-1', 'delivered_ticket', '2026-10-02T10:00:00.001Z'),
     episode('néFermé', 'f-9'), episode('autreCause', 'f-1', 'declined_ticket'),
@@ -124,7 +132,7 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
 
   it('ne confirme que les vraies Transitions sur le bon ticket, à la bonne date et avec le label dès la clôture', () => {
     expect(direct.record?.episodes.map((row) => row.steps[0]?.state)).toEqual([
-      'verified', 'verified', ...Array(10).fill('unverified'), 'unverified', 'uncertain', 'uncertain',
+      'verified', 'verified', ...Array(11).fill('unverified'), 'unverified', 'uncertain', 'uncertain',
     ]);
     expect(direct.record?.episodes[1]?.steps[0]).toMatchObject({ adaptationMs: 25 * 3_600_000 });
     expect(direct.record?.episodes[0]?.evidence[0]?.observation).toBe(proof.observation);
@@ -140,6 +148,12 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     expect(step?.changes.map((change) => change.status)).toEqual(['verified', 'unverified']);
     expect(step).not.toHaveProperty('adaptationMs');
     expect(byId.get('ensemble')?.followUp).toMatchObject({ state: 'observed', verdict: 'achieved' });
+  });
+
+  it('le label posé le 3 ne rend pas valable un bilan antérieur à la clôture du 2', () => {
+    const entry = direct.record?.episodes.find((item) => item.id === 'avant-f-3');
+    expect(entry?.steps[0]).not.toHaveProperty('adaptationMs');
+    expect(entry?.followUp).toEqual({ state: 'invalid', question: followUp.question });
   });
 
   it('distingue une chaîne JSON et une version inconnue d’une absence', () => {
@@ -168,7 +182,10 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
       insert into dependencies values ('b','c','duplicates');`);
     base.commit(2, 'Renoncement, Abandon et Livraison');
     await yieldToEventLoop();
-    const episodes = [episode('a', 'a'), episode('b', 'b'), episode('c', 'c'), episode('d', 'd', 'delivered_ticket', day(3))];
+    const episodes = [
+      { ...episode('a', 'a'), followUp }, episode('b', 'b'), episode('c', 'c'), episode('d', 'd', 'delivered_ticket', day(3)),
+      earlyCheck('a'), earlyCheck('b'), earlyCheck('c'),
+    ];
     base.sql(`
       alter table issues add column metadata json;
       alter table labels modify column label varchar(255);
@@ -179,13 +196,18 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
       update issues set metadata = ${metadata({ version: 1, episodes })} where id = 'e';`);
     base.commit(3, 'anciennes causes illisibles');
     const known = await read();
-    expect(known?.episodes.map((item) => item.steps[0]?.state)).toEqual(['unverified', 'unverified', 'verified', 'verified']);
+    expect(known?.episodes.slice(0, 4).map((item) => item.steps[0]?.state)).toEqual(['unverified', 'unverified', 'verified', 'verified']);
     base.sql(`
       alter table labels modify column issue_id varchar(256);
       alter table dependencies modify column issue_id varchar(256);`);
     base.commit(4, 'anciens identifiants illisibles');
     const unknown = await read();
-    expect(unknown?.episodes.map((item) => item.steps[0]?.state)).toEqual(['unverified', 'unverified', 'unverified', 'verified']);
+    expect(unknown?.episodes.slice(0, 4).map((item) => item.steps[0]?.state)).toEqual(['unverified', 'unverified', 'unverified', 'verified']);
+    // Ni la migration du label et du type de lien, ni celle des identifiants n’effacent la date de clôture.
+    for (const result of [known, unknown]) {
+      expect(result?.episodes[0]?.followUp).toMatchObject({ state: 'observed', verdict: 'achieved' });
+      expect(result?.episodes.slice(4).map((item) => item.followUp?.state)).toEqual(['invalid', 'invalid', 'invalid']);
+    }
     expect(unknown?.firstRecordedAt).toBe('2026-10-03T10:00:00.000Z');
   });
 

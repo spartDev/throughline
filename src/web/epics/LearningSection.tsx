@@ -6,7 +6,7 @@ import { useLearning } from '../data/hooks';
 import { useFormat, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
-import { keepFocusInContent } from '../lib/zoneFocus';
+import { keepFocusInContent, locationOf } from '../lib/zoneFocus';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
 import { paths } from '../paths';
@@ -178,9 +178,16 @@ function Sources({ episode, recorded }: { episode: LearningEpisode; recorded?: s
 }
 
 /** Si la trace disparaît, rester dans la section. Si la section entière disparaît, continuer à l'Avancement. */
-const keepLearningFocus = keepFocusInContent((area, gone) =>
-  focusContainer(gone ? area.querySelector('h2') : document.getElementById('epic-progress')),
-);
+const keepLearningFocus = keepFocusInContent((area, gone) => {
+  if (gone) return focusContainer(area.querySelector('h2'));
+  // StrictMode rejoue le nettoyage de la ref au montage. Attendre le retrait réel, sur la même page.
+  const page = locationOf(area);
+  const progress = document.getElementById('epic-progress');
+  queueMicrotask(() => {
+    if (!area.isConnected && focusIsAdrift() && progress && locationOf(progress) === page) focusContainer(progress);
+  });
+  return false;
+});
 
 /** Comme au retour vers la File de décisions, le Panneau a rendu le focus au contenu principal. Un autre focus reste intact. */
 function useReturnToChange(loading: boolean) {

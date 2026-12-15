@@ -28,7 +28,7 @@ const episode = {
 const now = Date.parse('2026-10-08T10:00:00Z');
 const url = '/api/projects/bdesk/issues/bdesk-10/learning';
 
-function open(data: unknown[] = [episode], enabled = true) {
+function open(data: unknown[] = [episode], { enabled = true, strict = false } = {}) {
   const child = issue({ id: 'bdesk-11', title: 'Relire les fiches', parentId: epic.id });
   const issues = [enabled ? epic : { ...epic, hasLearning: undefined }, child];
   const fetch = stubApi({ projects: projectsResponse, issues: { bdesk: issues } });
@@ -38,7 +38,7 @@ function open(data: unknown[] = [episode], enabled = true) {
     const learning = analyzeLearning(parseLearning({ version: 1, episodes: data }), now, [{ id: 'bdesk-11', kind: 'declined_ticket', at: Date.parse(change.effectiveAt) }]);
     return new Response(JSON.stringify({ learning }));
   });
-  const app = renderApp('/p/bdesk/epics?epic=bdesk-10', { languageSwitch: true });
+  const app = renderApp('/p/bdesk/epics?epic=bdesk-10', { languageSwitch: true, strict });
   const update = async (next: unknown[] | undefined) => {
     issues[0] = next ? epic : { ...epic, hasLearning: undefined };
     data = next ?? [];
@@ -75,8 +75,10 @@ describe('la page Epic, entre Outcome visé et Avancement', () => {
     await waitFor(() => expect(calls()).toBe(2));
   });
 
-  it.each(['Échap', 'Retour'])('%s rend le focus à la trace et la remet à l’écran, sans détourner le retour depuis la liste des Enfants', async (close) => {
-    const { user, router } = open();
+  it.each([
+    ['Échap', false], ['Retour', false], ['Échap', true], ['Retour', true],
+  ] as const)('%s rend le focus à la trace et la remet à l’écran, sans détourner le retour depuis les Enfants (StrictMode %s)', async (close, strict) => {
+    const { user, router } = open([episode], { strict });
     const scrolled: Element[] = [];
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
     try {
@@ -100,7 +102,7 @@ describe('la page Epic, entre Outcome visé et Avancement', () => {
   });
 
   it('laisse la page et les lectures intactes sans clé', async () => {
-    const { calls } = open([], false);
+    const { calls } = open([], { enabled: false });
     await screen.findByRole('heading', { name: 'Avancement' });
     expect(screen.queryByRole('region', { name: 'Apprentissage' })).toBeNull();
     expect(calls()).toBe(0);

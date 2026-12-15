@@ -3,7 +3,8 @@ import type { Arbitration, Change, Episode, Evidence, LearningInput } from './le
 /** Ce que l'historique du Projet a établi sans lire la déclaration de changement. */
 export interface TicketTrace {
   id: string;
-  kind: 'declined_ticket' | 'delivered_ticket';
+  /** Sans cause attestée, la clôture borne le bilan sans jamais vérifier un changement. */
+  kind?: 'declined_ticket' | 'delivered_ticket';
   at: number;
 }
 

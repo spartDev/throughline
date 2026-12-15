@@ -50,19 +50,21 @@ interface Snapshot {
 
 /**
  * Plus exigeant que la règle au Dernier commit (ADR 0008) : la même cause doit être attestée depuis la clôture.
- * Un label arrivé après coup suffit au tableau, mais ne date pas un Renoncement. Au moindre trou, on ne peut rien attester.
+ * Un label arrivé après coup suffit au tableau, mais ne date pas un Renoncement. Une cause incertaine laisse la date de
+ * clôture comme borne pour le bilan. Un trou dans les statuts ou une horloge corrigée ne permettent même pas de la dater.
  */
 function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[], unknownIds: ReadonlySet<number>): TicketTrace | undefined {
   const head = rows[0];
   if (!head || head.status !== 'closed') return;
+  let kind: TicketTrace['kind'] = head.declined ? 'declined_ticket' : 'delivered_ticket';
   for (const [index, row] of rows.entries()) {
     if (!row || !row.status) return;
     if (row.status !== 'closed') {
       const at = dates[index - 1];
-      if (at) return { id, kind: head.declined ? 'declined_ticket' : 'delivered_ticket', at: at.getTime() };
+      if (at) return { id, kind, at: at.getTime() };
       return;
     }
-    if (unknownIds.has(index) || row.unknownCause || !row.type || !isMeasured(row) || row.dropped || row.declined !== head.declined) return;
+    if (unknownIds.has(index) || row.unknownCause || !row.type || !isMeasured(row) || row.dropped || row.declined !== head.declined) kind = undefined;
   }
 }
 
