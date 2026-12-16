@@ -287,11 +287,41 @@ describe('decisionQueueOf et la Validation qui attend : l’attente qui part d�
     ]);
 
     const [request] = queueAt([rivage], now);
-    expect(request).toMatchObject({ ticket: { id: 'rivage-17' }, since: posed, duration: now - posed, waitingValidation: true, gate: { id: 'rivage-18', validationSince: entry } });
+    const gate = { id: 'rivage-18', askedAt: posed, validationSince: entry };
+    expect(request).toMatchObject({ ticket: { id: 'rivage-17' }, since: posed, duration: now - posed, waitingValidation: true, gate });
     expect(request!.duration / DAY).toBeCloseTo(8.4, 1);
-    expect(waitingSignals([rivage], now)).toEqual([
-      expect.objectContaining({ ticket: expect.objectContaining({ id: 'rivage-17' }), since: posed, duration: now - posed, gate: { id: 'rivage-18', validationSince: entry } }),
-    ]);
+    expect(waitingSignals([rivage], now)).toEqual([expect.objectContaining({ ticket: expect.objectContaining({ id: 'rivage-17' }), since: posed, duration: now - posed, gate })]);
+  });
+
+  it('un passage À valider daté après l’instant du calcul ne remonte à aucune Barrière : attente nulle, ligne en dernier, sans marque, et le Signal se tait aussi', () => {
+    // Le relais tombe pendant le calcul : p-lifted et p-open passent À valider 5 min après `now`, sous une Barrière humaine posée il y a trois jours, levée
+    // une seconde après le passage pour l'un, encore ouverte pour l'autre (relecture 1, constat A).
+    const entry = NOW + 5 * MINUTE;
+    const future = (id: string, gate: string): MetricsTicket =>
+      held(id, [blocks(gate, ago(3 * DAY))], [['open', ago(5 * DAY)], ['in_progress', ago(4 * DAY), true], ['awaiting_human', entry]]);
+    const projects = [
+      project('p', [awaitingSince('p-old', ago(2 * HOUR)), barrier('g-1', ago(3 * DAY), entry + SECOND), future('p-lifted', 'g-1'), barrier('g-2', ago(3 * DAY)), future('p-open', 'g-2')]),
+    ];
+
+    const queue = queueAt(projects);
+    expect(queue.map((request) => request.ticket.id)).toEqual(['p-old', 'p-lifted', 'p-open']);
+    for (const id of ['p-lifted', 'p-open']) {
+      expect(requestOf(projects, id), id).toMatchObject({ since: entry, duration: 0, waitingValidation: false });
+      expect(requestOf(projects, id), id).not.toHaveProperty('gate');
+    }
+    expect(waitingSignals(projects)).toEqual([]);
+  });
+
+  it('une Barrière posée une seconde, ou 60 s pile, avant l’entrée et encore ouverte : l’attente part de l’entrée, sans Barrière nommée ; deux minutes avant, de la Barrière', () => {
+    // Moins que la tolérance de remontée n'est que du bruit : « Question posée le 15 déc. · À valider depuis le 15 déc. » pour une seconde (relecture 1, constat D).
+    const posedBefore = (id: string, before: number) => [barrier(`g-${id}`, ENTRY - before), held(id, [blocks(`g-${id}`, ENTRY - before)])];
+    const projects = [project('p', [...posedBefore('p-1s', SECOND), ...posedBefore('p-60s', 60 * SECOND), ...posedBefore('p-2min', 2 * MINUTE)])];
+
+    for (const id of ['p-1s', 'p-60s']) {
+      expect(requestOf(projects, id), id).toMatchObject({ since: ENTRY, duration: 12 * HOUR, blocked: true });
+      expect(requestOf(projects, id), id).not.toHaveProperty('gate');
+    }
+    expect(requestOf(projects, 'p-2min')).toMatchObject({ since: ENTRY - 2 * MINUTE, gate: { id: 'g-p-2min', askedAt: ENTRY - 2 * MINUTE, validationSince: ENTRY } });
   });
 
   it('une Barrière encore ouverte pendant À valider : l’attente part de sa pose, et le ticket reste en Blocage', () => {
@@ -319,7 +349,7 @@ describe('decisionQueueOf et la Validation qui attend : l’attente qui part d�
       project('p', [barrier('g-1', ago(3 * DAY), ago(2 * DAY)), barrier('g-2', ago(2 * DAY) + 30 * SECOND), held('p-1', [blocks('g-1', ago(3 * DAY)), blocks('g-2', ago(2 * DAY) + 30 * SECOND)])]),
     ];
 
-    expect(queueAt(projects)).toMatchObject([{ since: ago(3 * DAY), gate: { id: 'g-1', validationSince: ENTRY } }]);
+    expect(queueAt(projects)).toMatchObject([{ since: ago(3 * DAY), gate: { id: 'g-1', askedAt: ago(3 * DAY), validationSince: ENTRY } }]);
   });
 
   it('une Barrière d’un autre type ne compte jamais, ni une Barrière humaine qui retient le ticket à travers une autre', () => {
@@ -342,7 +372,8 @@ describe('decisionQueueOf et la Validation qui attend : l’attente qui part d�
     expect(queueAt(projects)[0]).not.toHaveProperty('gate');
   });
 
-  it('ne remonte pas avant la dernière sortie d’À valider, qui reste une Décision', () => {
+  // Bornée, l'attente garde le jour de la question : `askedAt`, le début du maintien de la Barrière, que « Question posée le … » affiche (relecture 1, constat B).
+  it('ne remonte pas avant la dernière sortie d’À valider, qui reste une Décision ; la Barrière garde le jour de la question', () => {
     const relaunched = held(
       'p-1',
       [blocks('g-1', ago(4 * DAY))],
@@ -356,12 +387,12 @@ describe('decisionQueueOf et la Validation qui attend : l’attente qui part d�
     );
     const analysed = project('p', [barrier('g-1', ago(4 * DAY)), relaunched]);
 
-    expect(queueAt([analysed])).toMatchObject([{ since: ago(2 * DAY), duration: 2 * DAY, gate: { id: 'g-1', validationSince: ENTRY } }]);
+    expect(queueAt([analysed])).toMatchObject([{ since: ago(2 * DAY), duration: 2 * DAY, gate: { id: 'g-1', askedAt: ago(4 * DAY), validationSince: ENTRY } }]);
     const tracked = analysed.analysis.tickets.find((candidate) => candidate.id === 'p-1');
     expect(decisionsOf(tracked!.timeline.steps, tracked!, NO_DECLARED_STATUSES)).toEqual([{ at: ago(2 * DAY), sense: 'rerun' }]);
   });
 
-  it('ne remonte pas avant la dernière Réouverture, même quand la Barrière retenait le ticket 30 s avant elle', () => {
+  it('ne remonte pas avant la dernière Réouverture, même quand la Barrière retenait le ticket 30 s avant elle ; la Barrière garde le jour de la question', () => {
     const reopened = held(
       'p-1',
       [blocks('g-1', ago(4 * DAY))],
@@ -374,7 +405,9 @@ describe('decisionQueueOf et la Validation qui attend : l’attente qui part d�
       ],
     );
 
-    expect(queueAt([project('p', [barrier('g-1', ago(4 * DAY)), reopened])])).toMatchObject([{ since: ago(3 * DAY) + 30 * SECOND, gate: { id: 'g-1', validationSince: ENTRY } }]);
+    expect(queueAt([project('p', [barrier('g-1', ago(4 * DAY)), reopened])])).toMatchObject([
+      { since: ago(3 * DAY) + 30 * SECOND, gate: { id: 'g-1', askedAt: ago(4 * DAY), validationSince: ENTRY } },
+    ]);
   });
 
   it('l’ordre de la File et des Signaux suit le nouveau départ : la demande entrée il y a une heure, sous une question de trois jours, passe devant celle de deux jours', () => {

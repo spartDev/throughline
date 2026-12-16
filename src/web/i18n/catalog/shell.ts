@@ -414,7 +414,10 @@ const fr = {
      */
     waitingSinceQuestion: (duration: string) => `Vous attend depuis ${duration}`,
     overdueSinceQuestion: 'Vous attend depuis plus de 24 h',
-    /** Sous une telle attente : le jour de la question et celui du passage À valider, écrits (`formatDay`). */
+    /**
+     * Sous une telle attente : le jour de la question (`DecisionQueueGate.askedAt`, celui de la Barrière, même quand l'attente est bornée plus tard) et celui du
+     * passage À valider, écrits (`formatDay`).
+     */
     asked: (day: string) => `Question posée le ${day}`,
     validationSince: (day: string) => `À valider depuis le ${day}`,
     /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */

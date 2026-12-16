@@ -452,9 +452,11 @@ function toApiSignal(signal: Signal): ApiSignal {
   }
 }
 
-/** La Barrière d'où part une attente (`ValidationWait.gate`) telle que l'API l'envoie, son instant en ISO ; rien quand l'attente part de l'entrée À valider. */
+/** La Barrière d'où part une attente (`ValidationWait.gate`) telle que l'API l'envoie, ses instants en ISO ; rien quand l'attente part de l'entrée À valider. */
 const toApiGate = (gate: ValidationWait['gate']): { gate?: DecisionQueueGate } =>
-  gate === undefined ? {} : { gate: { id: gate.id, validationSince: new Date(gate.validationSince).toISOString() } };
+  gate === undefined
+    ? {}
+    : { gate: { id: gate.id, askedAt: new Date(gate.askedAt).toISOString(), validationSince: new Date(gate.validationSince).toISOString() } };
 
 /** Une demande de la File de décisions telle que l'API l'envoie : ses instants en ISO. */
 const toApiRequest = ({ gate, ...request }: DecisionRequest): DecisionQueueItem => ({ ...request, since: new Date(request.since).toISOString(), ...toApiGate(gate) });

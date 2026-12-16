@@ -360,7 +360,7 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : l’attente d’une validation
 
   it('fait partir l’attente de t-1 de la pose de sa Barrière humaine, et celle de t-2 de son entrée À valider', () => {
     const byId = new Map(signals.decisionQueue?.items.map((item) => [item.ticket.id, item]));
-    expect(byId.get('t-1')).toMatchObject({ since: '2026-10-01T10:00:00.000Z', gate: { id: 'g-1', validationSince: '2026-10-03T10:00:00.000Z' } });
+    expect(byId.get('t-1')).toMatchObject({ since: '2026-10-01T10:00:00.000Z', gate: { id: 'g-1', askedAt: '2026-10-01T10:00:00.000Z', validationSince: '2026-10-03T10:00:00.000Z' } });
     expect(byId.get('t-2')).toMatchObject({ since: '2026-10-03T10:00:00.000Z' });
     expect(byId.get('t-2')).not.toHaveProperty('gate');
   });

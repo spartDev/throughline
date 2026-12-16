@@ -112,7 +112,8 @@ export interface TrackedTicket {
   timeline: TicketTimeline;
   /**
    * Ses maintiens par une Barrière humaine (`humanGateHoldsOf`) : les périodes où il dépendait (`blocks`) d'une Barrière dont le type d'attente au Dernier commit
-   * est `human`, tant qu'elle n'était pas fermée et que lui ne l'était pas. Vide s'il n'en a jamais eu. D'où part l'attente d'une demande (`validationWaitOf`).
+   * est `human`, tant qu'elle n'était pas fermée, même pendant qu'il l'était lui-même. Vide s'il n'en a jamais eu. D'où part l'attente d'une demande
+   * (`validationWaitOf`).
    */
   humanGateHolds: HumanGateHold[];
 }
@@ -222,7 +223,7 @@ export function analyzeProject(tickets: MetricsTicket[], declared: DeclaredStatu
         blockedTime: deliveredAt === null ? null : flow.blockedTime,
         dependencyWait: deliveredAt === null ? null : flow.dependencyWait,
         timeline: buildTimeline(ticket, steps, stepsById, declared),
-        humanGateHolds: humanGateHoldsOf(ticket, steps, stepsById, humanGates),
+        humanGateHolds: humanGateHoldsOf(ticket, stepsById, humanGates),
       },
     ];
   });

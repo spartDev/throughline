@@ -44,7 +44,7 @@ describe('signalSentence : les Signaux de relais', () => {
       project: 'p',
       ticket,
       since: '2026-10-15T10:00:00.000Z',
-      gate: { id: 'g', validationSince: '2026-10-20T10:00:00.000Z' },
+      gate: { id: 'g', askedAt: '2026-10-15T10:00:00.000Z', validationSince: '2026-10-20T10:00:00.000Z' },
       duration: 7 * 86_400_000,
     } as const;
 

@@ -497,7 +497,7 @@ describe('File de décisions : l’attente qui part d’une Barrière humaine (b
     const asked = await home(human.metrics);
     const other = await home(timer.metrics);
 
-    const gate = { id: 'g-1', validationSince: ago(HOUR).toISOString() };
+    const gate = { id: 'g-1', askedAt: ago(3 * DAY).toISOString(), validationSince: ago(HOUR).toISOString() };
     expect(queueOf(asked).items).toEqual([
       expect.objectContaining({ ticket: expect.objectContaining({ id: 'at-1' }), since: ago(3 * DAY).toISOString(), duration: 3 * DAY, waitingValidation: true, blocked: true, gate }),
     ]);
@@ -509,5 +509,17 @@ describe('File de décisions : l’attente qui part d’une Barrière humaine (b
     // Les mêmes lectures dans les deux cas, une de chaque : le type d'attente est joint aux lignes de l'historique depuis les tickets que l'analyse lit déjà.
     expect(human.calls).toEqual({ head: ['atelier'], issues: ['atelier'], histories: ['atelier'] });
     expect(timer.calls).toEqual(human.calls);
+  });
+
+  it('un relais daté juste après l’instant du calcul : la demande, sans Barrière, attend 0 s et n’est pas marquée, et aucun Signal ne la dit', async () => {
+    // at-1 passe À valider 5 min après `generatedAt`, sous la Barrière humaine g-1 posée il y a trois jours et levée une seconde plus tard (relecture 1, constat A).
+    const entry = new Date(NOW.getTime() + 5 * MINUTE);
+    const lifted = ticketOf('g-1', [['open', ago(3 * DAY)], ['closed', new Date(entry.getTime() + 1_000)]], { type: 'gate', gate: { awaits: 'human' } });
+    const { metrics } = serviceOf({ atelier: { tickets: [lifted, waiting('at-1', entry, { blockedBy: ['g-1'] })] } });
+
+    const response = await home(metrics);
+    expect(queueOf(response).items).toEqual([expect.objectContaining({ since: entry.toISOString(), duration: 0, waitingValidation: false })]);
+    expect(queueOf(response).items[0]).not.toHaveProperty('gate');
+    expect(waitingSignals(response)).toEqual([]);
   });
 });

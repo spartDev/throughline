@@ -609,24 +609,26 @@ describe('les textes difficiles (A18)', () => {
 
 describe('une attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => {
   /**
-   * rivage-17 : la question (la Barrière rivage-18) posée il y a 200 h, le 6 décembre, À valider depuis le 12 ; at-12 : la question posée il y a 100 h, le
-   * 10 décembre, À valider depuis le 13 ; at-13, sans Barrière, À valider depuis 2 h.
+   * rivage-17 : la question (la Barrière rivage-18) posée le 2 décembre ; l'attente, bornée à une sortie d'À valider, part d'il y a 200 h, le 6 ; À valider depuis
+   * le 12. at-12 : la question posée il y a 100 h, le 10 décembre, d'où part l'attente ; À valider depuis le 13. at-13, sans Barrière, À valider depuis 2 h.
    */
   const ITEMS = [
-    request('rivage', 'rivage-17', 200, { gate: { id: 'rivage-18', validationSince: '2026-12-12T12:00:00.000Z' } }),
-    request('atelier', 'at-12', 100, { gate: { id: 'at-20', validationSince: '2026-12-13T12:00:00.000Z' } }),
+    request('rivage', 'rivage-17', 200, { gate: { id: 'rivage-18', askedAt: '2026-12-02T09:00:00.000Z', validationSince: '2026-12-12T12:00:00.000Z' } }),
+    request('atelier', 'at-12', 100, { gate: { id: 'at-20', askedAt: '2026-12-10T08:00:00.000Z', validationSince: '2026-12-13T12:00:00.000Z' } }),
     request('atelier', 'at-13', 2),
   ];
   const UNDER: DecisionLoad = { observed: 3, capacity: 5, state: 'under', counted: 3, unreadable: 0 };
 
-  it('la carte du Brief et les lignes disent « Vous attend » depuis la question, le jour de la question et celui du passage À valider, et mènent à la Barrière', async () => {
+  it('la carte du Brief et les lignes disent « Vous attend » depuis le début de l’attente, le jour de la question et celui du passage À valider, et mènent à la Barrière', async () => {
     serve({ items: ITEMS, global: UNDER });
     renderApp('/');
 
     const [card, row, plain] = rows(await queueRegion());
     expect(text(card!)).toContain('Vous attend depuis 8,3 j, soit plus de 24 h');
     expect(card!.querySelector('time')?.title).toMatch(/^Vous attend depuis plus de 24 h · /);
-    expect(text(card!)).toContain('Question posée le 6 déc. · À valider depuis le 12 déc. · Barrière rivage-18');
+    // Bornée, l'attente part du 6 ; la question, elle, date du jour de la Barrière, comme sous « Questions bloquantes » (relecture 1, constat B).
+    expect(text(card!)).toContain('Question posée le 2 déc. · À valider depuis le 12 déc. · Barrière rivage-18');
+    expect(text(card!)).not.toContain('Question posée le 6 déc.');
     expect(text(card!)).not.toContain('À valider depuis 8,3 j');
     expect(within(card!).getByRole('link', { name: 'Barrière rivage-18' }).getAttribute('href')).toBe('/p/rivage/t/rivage-18');
     expect(text(row!)).toContain('Vous attend depuis 4,2 j, soit plus de 24 h');
@@ -647,10 +649,48 @@ describe('une attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => 
 
     const [card, , plain] = rows(await screen.findByRole('region', { name: 'Yours to decide' }));
     expect(text(card!)).toContain('Awaiting you for 8.3 d, over 24 hours');
-    expect(text(card!)).toContain('Question asked on Dec 6 · awaiting validation since Dec 12 · Barrier rivage-18');
+    expect(text(card!)).toContain('Question asked on Dec 2 · awaiting validation since Dec 12 · Barrier rivage-18');
     expect(within(card!).getByRole('link', { name: 'Barrier rivage-18' }).getAttribute('href')).toBe('/p/rivage/t/rivage-18');
     expect(text(plain!)).toContain('Awaiting validation for 2');
     expect(text(plain!)).not.toMatch(/Question asked|Awaiting you/);
+  });
+
+  // Le lien de la Barrière précède celui du ticket, dans la carte comme dans la ligne : le retour vise le lien du ticket quitté (relecture 1, constat C).
+  const GATED = [
+    request('atelier', 'at-12', 30, { gate: { id: 'at-20', askedAt: '2026-12-13T06:00:00.000Z', validationSince: '2026-12-14T06:00:00.000Z' } }),
+    request('atelier', 'at-13', 26, { gate: { id: 'at-21', askedAt: '2026-12-13T10:00:00.000Z', validationSince: '2026-12-14T08:00:00.000Z' } }),
+  ];
+  const TWO: DecisionLoad = { observed: 2, capacity: 5, state: 'under', counted: 3, unreadable: 0 };
+  const focusedRow = () => document.activeElement?.closest('[data-queue-row]')?.getAttribute('data-queue-row');
+
+  it('« Précédent » ou la fermeture du Panneau rendent le focus au lien du ticket quitté, pas à celui de la Barrière : le titre de la ligne, « Ouvrir le ticket » de la carte', async () => {
+    serve({ items: GATED, global: TWO });
+    const { user, router } = renderApp('/');
+
+    await user.click(within(rows(await queueRegion())[1]!).getByRole('link', { name: 'Titre de at-13' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(focusedRow()).toBe('atelier/at-13'));
+    expect(document.activeElement?.textContent).toBe('Titre de at-13');
+
+    await user.click(within(rows(await queueRegion())[0]!).getByRole('link', { name: 'Ouvrir le ticket' }));
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: 'Fermer le panneau' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    await waitFor(() => expect(focusedRow()).toBe('atelier/at-12'));
+    expect(document.activeElement?.textContent).toBe('Ouvrir le ticket');
+  });
+
+  it('une ligne qui devient la carte pendant que son titre a le focus le garde sur son lien du ticket, « Ouvrir le ticket », pas sur la Barrière', async () => {
+    let items = GATED;
+    stubApi({ projects: THREE, issues: { atelier: [], rivage: [], colline: [] }, decisionQueue: (asked) => queueOf(items, TWO)(asked) });
+    const { queryClient } = renderApp('/');
+    within(rows(await queueRegion())[1]!).getByRole('link', { name: 'Titre de at-13' }).focus();
+
+    items = GATED.slice(1); // at-12 a reçu sa Décision : at-13 monte en carte
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => expect(focusedRow()).toBe('atelier/at-13'));
+    expect(document.activeElement?.textContent).toBe('Ouvrir le ticket');
   });
 });
 

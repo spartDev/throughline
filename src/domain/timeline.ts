@@ -123,7 +123,10 @@ function heldBy(dependency: DependencyHistory, stepsById: Map<TicketId, Step[]>)
   return intersect([active], periodsOf(target, (status) => status !== 'closed'));
 }
 
-/** Un maintien (bdesk-3e9.12) : `[from, to)`, une période où la Barrière humaine `gate` retenait le ticket ; `to` infini s'il dure encore. */
+/**
+ * Un maintien (bdesk-3e9.12) : `[from, to)`, une période où la Barrière humaine `gate` retenait le ticket ; `to` infini s'il dure encore. `from` est le jour où
+ * elle a posé la question au ticket (« Question posée le … », `ValidationWait.gate.askedAt`).
+ */
 export interface HumanGateHold {
   gate: TicketId;
   from: number;
@@ -131,14 +134,16 @@ export interface HumanGateHold {
 }
 
 /**
- * Les maintiens d'un ticket par les Barrières humaines du Projet (`humanGates`, leurs identifiants) : son Blocage par dépendance (`dependencyBlockage`), restreint
- * aux dépendances vers elles et, comme lui, arrêté à la clôture du ticket. Un par période, avec sa Barrière. Seules les dépendances directes comptent : une
- * Barrière humaine qui retient une Barrière d'un délai, qui retient le ticket, n'en donne pas. Ce que la File de décisions lit pour savoir depuis quand la question
- * attend l'utilisateur (`validationWaitOf`).
+ * Les maintiens d'un ticket par les Barrières humaines du Projet (`humanGates`, leurs identifiants) : son Blocage par dépendance (`heldBy`), restreint aux
+ * dépendances vers elles. Un par période, avec sa Barrière. Seules les dépendances directes comptent : une Barrière humaine qui retient une Barrière d'un délai,
+ * qui retient le ticket, n'en donne pas. Ce que la File de décisions lit pour savoir depuis quand la question attend l'utilisateur (`validationWaitOf`).
+ *
+ * Contrairement aux Blocages de la Chronologie, un maintien ne s'arrête pas à la clôture du ticket : il dit quand la question a été posée, et une clôture puis une
+ * Réouverture ne la reposent pas. L'attente, elle, ne remonte jamais avant la dernière Réouverture (`validationWaitOf`) : les périodes où le ticket était fermé
+ * n'y entrent pas.
  */
-export function humanGateHoldsOf(ticket: TicketHistory, steps: Step[], stepsById: Map<TicketId, Step[]>, humanGates: ReadonlySet<TicketId>): HumanGateHold[] {
-  const open = periodsOf(steps, (status) => status !== 'closed');
+export function humanGateHoldsOf(ticket: TicketHistory, stepsById: Map<TicketId, Step[]>, humanGates: ReadonlySet<TicketId>): HumanGateHold[] {
   return ticket.dependencies
     .filter((d) => d.type === 'blocks' && humanGates.has(d.target))
-    .flatMap((d) => intersect(heldBy(d, stepsById), open).map(([from, to]) => ({ gate: d.target, from, to })));
+    .flatMap((d) => heldBy(d, stepsById).map(([from, to]) => ({ gate: d.target, from, to })));
 }

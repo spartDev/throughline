@@ -105,14 +105,17 @@ const opensHere = (event: MouseEvent<HTMLAnchorElement>) => event.button === 0 &
 
 const rowKey = ({ project, ticket }: Pick<DecisionQueueItem, 'project' | 'ticket'>) => `${project}/${ticket.id}`;
 
-/** Le lien de la carte ou de la ligne rend le focus à la demande entière, même quand elle a changé de place. */
+/**
+ * Le lien du ticket de la carte (« Ouvrir le ticket ») ou de la ligne (son titre) rend le focus à la demande entière, même quand elle a changé de place. Ce lien,
+ * marqué `data-request-ticket`, et pas le premier de la demande : celui de la Barrière d'où part l'attente le précède.
+ */
 function focusRequest(slot: HTMLElement | null, row: string) {
   const request = slot?.querySelector(`[data-queue-row="${CSS.escape(row)}"]`);
   if (!request) return false;
   // Un retour vers les demandes suivantes doit rouvrir la liste avant d'y déplacer le focus.
   const list = request.closest('details');
   if (list) list.open = true;
-  if (!focusElement(request.querySelector('a'))) return false;
+  if (!focusElement(request.querySelector('a[data-request-ticket]'))) return false;
   revealOnReturn(request, 'nearest');
   return true;
 }
@@ -409,7 +412,8 @@ function Request({ item, projects, featured }: RequestProps) {
   const format = useFormat();
   const { decisionQueue: text, brief } = t.shell;
   const { ticket, sendBacks } = item;
-  const link = { to: paths.issue(item.project, ticket.id), row: { leftFromQueueRow: rowKey(item) } };
+  // Le lien du ticket, celui de la carte comme celui de la ligne : le retour sur la demande le retrouve par sa marque (`focusRequest`).
+  const link = { to: paths.issue(item.project, ticket.id), row: { leftFromQueueRow: rowKey(item) }, 'data-request-ticket': '' };
   const titleId = useId();
   const origins = (['review', 'integration', 'validation'] as const).filter((origin) => sendBacks[origin] > 0);
   const evidence = [
@@ -449,13 +453,13 @@ function Request({ item, projects, featured }: RequestProps) {
       </span>
     </time>
   );
-  // Le jour de la question, celui du passage À valider, et la Barrière, qui ouvre son panneau comme sous « Questions bloquantes ». Dans une ligne, au-dessus du
-  // lien étendu, comme l'âge : ses dates gardent leur infobulle.
+  // Le jour de la question (`askedAt`, celui de la Barrière, même quand l'attente est bornée plus tard), celui du passage À valider, et la Barrière, qui ouvre
+  // son panneau comme sous « Questions bloquantes ». Dans une ligne, au-dessus du lien étendu, comme l'âge : ses dates gardent leur infobulle.
   const day = (iso: string) => format.formatDay(dayInZone(iso, browserTimeZone()));
   const question = gate ? (
     <span className="relative z-1 wrap-anywhere">
-      <time dateTime={item.since} title={instant}>
-        {text.asked(day(item.since))}
+      <time dateTime={gate.askedAt} title={format.formatDateTime(gate.askedAt)}>
+        {text.asked(day(gate.askedAt))}
       </time>
       {' · '}
       <time dateTime={gate.validationSince} title={format.formatDateTime(gate.validationSince)}>

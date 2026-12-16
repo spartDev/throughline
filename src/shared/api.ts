@@ -422,8 +422,9 @@ export interface DecisionQueueItem {
   project: string;
   ticket: SignalTicket;
   /**
-   * Le début de son attente : son entrée dans le séjour courant À valider ; ou, quand une Barrière humaine retenait déjà le ticket à cette entrée (ou avait été
-   * levée moins d'une minute avant), le début de ce maintien (`gate`, ADR 0011).
+   * Le début de son attente, celui de sa durée et de l'ordre : son entrée dans le séjour courant À valider ; ou, quand une Barrière humaine retenait déjà le
+   * ticket à cette entrée (ou avait été levée une minute au plus avant), le début de ce maintien, borné à la dernière sortie d'À valider et à la dernière
+   * Réouverture (`gate`, ADR 0011).
    */
   since: string;
   /** La Barrière humaine dont part l'attente ; absente quand l'attente part de l'entrée À valider. */
@@ -445,9 +446,15 @@ export interface DecisionQueueItem {
   signals: Array<Exclude<ApiSignal['kind'], 'waitingValidation' | 'unusualWip' | 'stalledFlow' | 'risingStock'>>;
 }
 
-/** La Barrière humaine d'où part l'attente d'une demande (bdesk-3e9.12) : son identifiant, et l'entrée du ticket dans le séjour courant À valider (ISO). */
+/** La Barrière humaine d'où part l'attente d'une demande (bdesk-3e9.12). Instants en ISO. */
 export interface DecisionQueueGate {
   id: string;
+  /**
+   * Le jour où elle a posé la question au ticket, le début de son maintien, jamais borné : « Question posée le … ». Plus ancien que `since` quand l'attente est
+   * bornée à une sortie d'À valider ou à une Réouverture.
+   */
+  askedAt: string;
+  /** L'entrée du ticket dans le séjour courant À valider. */
   validationSince: string;
 }
 
