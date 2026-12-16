@@ -1,13 +1,13 @@
 import { CircleHelp, Lightbulb, Signpost } from 'lucide-react';
 import { useId } from 'react';
-import { addDays } from '../../domain/calendar';
+import { addDays, mondayOf } from '../../domain/calendar';
 import { projectList } from '../data/projectNames';
 import { useFormat, useLanguage, type Language } from '../i18n';
 import { epicName } from '../kanban/epics';
 import { cx } from '../lib/cx';
-import { type Draft, type EpisodeChoice, type NoteContext, type NoteProject, sourceOf } from './notes';
-
-const control = 'block w-full min-w-0 rounded-lg border border-ink-3 bg-panel px-2.5 py-2 text-[1rem] leading-6 text-ink placeholder:text-ink-3 focus:outline-2 focus:outline-offset-2 focus:outline-accent sm:text-ui';
+import { type ContributionDraft, destinations, targetFor } from './contributions';
+import { type Draft, type EpisodeChoice, isSourceKind, type Note, type NoteContext, type NoteProject, sourceKeys, sourceOf } from './notes';
+import { control } from './styles';
 
 interface FormProps {
   draft: Draft;
@@ -105,6 +105,82 @@ export function NoteForm({ draft, change, today, initialDay, projects, episodes 
             onChange={(event) => change({ ...draft, [key]: event.target.value })} />
         </div>
       ))}
+    </>
+  );
+}
+
+interface ContributionProps {
+  note: Note;
+  draft: ContributionDraft;
+  projects: NoteProject[];
+  change: (value: ContributionDraft) => void;
+}
+
+export function ContributionForm({ note, draft, projects, change }: ContributionProps) {
+  const { t: { evening, epics, metrics }, language } = useLanguage();
+  const words = evening.sharing;
+  const { formatDay, formatDayRange } = useFormat();
+  const hint = useId();
+  const monday = mondayOf(draft.day);
+  const available = destinations(note, projects);
+  const selected = draft.context && sourceOf(draft.context, available);
+  const original = draft.context ?? note.contribution?.context ?? note.context;
+  const episode = selected && draft.context?.episode;
+  return (
+    <>
+      <div>
+        <h3 tabIndex={-1} className="w-fit text-lg font-bold">{note.contribution ? words.edit : words.prepare}</h3>
+        <p className="text-ui text-ink-2">{words.local(metrics.weekly.share)}</p>
+      </div>
+      <div className="min-w-0 rounded-xl bg-well p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <time className="font-bold" dateTime={draft.day}>{formatDay(draft.day, { weekday: true, year: true })}</time>
+          <span className="text-ui text-ink-2">{formatDayRange(monday, addDays(monday, 6))}</span>
+        </div>
+        <label className="mt-2 block min-w-0">
+          <span className="mb-1 block text-xs font-semibold text-ink-2">{words.project}</span>
+          <select className={cx(control, 'min-h-11')} required value={selected?.id ?? ''}
+            onChange={(event) => {
+              const next = available.find(({ id }) => id === event.target.value);
+              change({ ...draft, context: next ? targetFor(note, next) : null });
+            }}>
+            <option value="">{words.chooseProject}</option>
+            {available.map((project) => (
+              <option key={project.id} value={project.id}>{projectText(targetFor(note, project), projects, language)}</option>
+            ))}
+          </select>
+        </label>
+        {episode && <p className="mt-1 text-ui font-semibold text-ink-2">{evening.episode(episode.epic, episode.id)}</p>}
+        {!available.length || (original && !sourceOf(original, available)) ? (
+          <p role="alert" className="mt-1 text-ui text-ink-2">{original ? words.lost : words.unavailable}</p>
+        ) : null}
+      </div>
+      <label className="min-w-0">
+        <span className="mb-1 block font-bold">{words.observation}</span>
+        <textarea className={cx(control, 'field-sizing-content min-h-[calc(2lh+1rem+2px)] max-h-[calc(6lh+1rem+2px)] resize-y overflow-y-auto')}
+          required rows={2} value={draft.observation} onChange={(event) => change({ ...draft, observation: event.target.value })} />
+      </label>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-[2fr_3fr]">
+        <label className="min-w-0">
+          <span className="mb-1 block font-bold">{words.source}</span>
+          <select className={cx(control, 'min-h-11')} required value={draft.sourceKind} onChange={(event) => {
+            const kind = event.target.value;
+            change({ ...draft, sourceKind: isSourceKind(kind) ? kind : '' });
+          }}>
+            <option value="">{words.chooseSource}</option>
+            {Object.keys(sourceKeys).map((kind) => isSourceKind(kind) && (
+              <option value={kind} key={kind}>{epics.learning[sourceKeys[kind]]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="min-w-0">
+          <span className="mb-1 block font-bold">{words.reference}</span>
+          <textarea className={cx(control, 'field-sizing-content min-h-11 max-h-[calc(5lh+1rem+2px)] resize-y overflow-y-auto')}
+            required aria-describedby={hint} rows={1} placeholder={words.example} value={draft.reference}
+            onChange={(event) => change({ ...draft, reference: event.target.value })} />
+        </label>
+        <p id={hint} className="text-xs text-ink-2 sm:col-span-full">{words.help}</p>
+      </div>
     </>
   );
 }

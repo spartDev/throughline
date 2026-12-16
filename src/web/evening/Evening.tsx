@@ -51,7 +51,7 @@ export function useEvening(known?: Project[], response?: SignalsResponse) {
     const measured = new Map(response?.projects.map((item) => [item.id, item]));
     return (known ?? []).map((project) => ({
       id: project.id, name: project.name, unnamed: project.unnamed, origin: projectOrigin(project),
-      canLink: !response || (!project.unnamed && measured.get(project.id)?.name === project.name),
+      canLink: project.status === 'ok' && (!response || (!project.unnamed && measured.get(project.id)?.name === project.name)),
     }));
   }, [known, response]);
   const refresh = () => {

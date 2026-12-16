@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectOrigin } from '../../shared/project-origin';
 import { ReadAborted } from '../abort';
 import type { DoltClient, QueryOptions, Row } from '../dolt/client';
 import { assertReadOnly } from '../dolt/read-only';
@@ -72,6 +73,46 @@ function fakeDolt(rows: (sql: string) => Row[] = () => []): DoltClient & { queri
 
 const serviceFor = (dolt: DoltClient, rescanIntervalMs?: number) =>
   createProjectService({ roots: [root], projects: [], hiddenProjects: [] }, { dolt, rescanIntervalMs });
+
+function manifest() {
+  const noms = join(root, 'port', '.beads', 'embeddeddolt', 'port', '.dolt', 'noms');
+  mkdirSync(noms, { recursive: true });
+  return join(noms, 'manifest');
+}
+
+it('joint aux faits l’origine de la base ouverte, sans requête supplémentaire ni chemin', async () => {
+  project('port');
+  writeFileSync(manifest(), 'base initiale');
+  const dolt = fakeDolt();
+  const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, projects: serviceFor(dolt) });
+  try {
+    const response = await app.inject({ url: '/api/projects/port/learning' });
+    expect(response.json()).toEqual({
+      epics: [], traces: [], epicCount: 0, projectOrigin: projectOrigin({ path: join(root, 'port'), prefix: 'x' }),
+    });
+    expect(dolt.queries).toBe(2); // Un préfixe au scan initial, une lecture des Epics.
+  } finally {
+    await app.close();
+  }
+});
+
+it.each(['absente', 'modifiée pendant la lecture'])('garde les faits sans identifier une base dont l’empreinte est %s', async (state) => {
+  project('port');
+  if (state !== 'absente') writeFileSync(manifest(), 'ancienne base');
+  const dolt = fakeDolt(() => {
+    writeFileSync(manifest(), 'nouvelle base');
+    return [{ id: 'n-1', issue_type: 'epic', title: 'Nouveau quai', learning_kind: 'OBJECT', learning: { version: 1, episodes: [] } }];
+  });
+  const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, projects: serviceFor(dolt) });
+  try {
+    const response = await app.inject({ url: '/api/projects/port/learning' });
+    expect(response.json()).toMatchObject({ epicCount: 1, epics: [{ id: 'n-1', title: 'Nouveau quai' }] });
+    expect(response.json()).not.toHaveProperty('projectOrigin');
+    expect(dolt.queries).toBe(2);
+  } finally {
+    await app.close();
+  }
+});
 
 describe('rescans provoqués par un Projet inconnu ou illisible', () => {
   beforeEach(() => {

@@ -1,14 +1,17 @@
-import { Check, ChevronRight, Copy, Pencil, Trash2, Undo2 } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, Check, ChevronRight, Copy, Pencil, Trash2, Undo2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { addDays, mondayOf } from '../../domain/calendar';
 import { type Messages, useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
 import { SignalsLink } from '../pages/DecisionQueue';
+import { paths } from '../paths';
 import { episodePath } from '../weekly/WeeklyLink';
 import { ActionButton } from './ActionButton';
+import { ContributionDetails } from './ContributionDetails';
+import { availableWeek, destinations, viewOf } from './contributions';
 import { projectText } from './NoteForm';
 import { keyedQuestions, type Note, type NoteProject, sourceOf } from './notes';
-
-export const action = 'inline-flex min-h-11 min-w-11 max-w-full items-center justify-center gap-2 rounded-lg px-2.5 py-1.5 text-ui font-semibold text-accent hover:bg-accent-soft';
+import { action } from './styles';
 
 type Content = Pick<Note, 'day' | 'context' | 'learned' | 'decisions' | 'questions'>;
 
@@ -111,9 +114,62 @@ interface NoteProps {
   edit: () => void;
   remove: () => void;
   toggle: (index: number) => void;
+  prepare: () => void;
+  withdraw: () => void;
+  today: string;
+  prepared: boolean;
 }
 
-export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
+function ForReview({ note, projects, prepare, withdraw, today, prepared }: Omit<NoteProps, 'edit' | 'remove' | 'toggle'>) {
+  const { t: { evening, metrics }, language } = useLanguage();
+  const words = evening.sharing;
+  const { formatDayRange } = useFormat();
+  const item = note.contribution;
+  const context = item?.context ?? note.context;
+  const available = destinations(note, projects);
+  const known = context && sourceOf(context, available);
+  const monday = mondayOf(item?.day ?? note.day);
+  const wrongWeek = !availableWeek(item?.day ?? note.day, today);
+  const problem = wrongWeek ? words.wrongWeek
+    : context && !known ? words.lost : !available.length ? words.unavailable : undefined;
+  return (
+    <section data-prepared={prepared ? '' : undefined} className="min-w-0 rounded-xl border border-line bg-well px-3 py-2">
+      {item ? (
+        <>
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+            <h4 className="font-bold">{words.prepared} · {projectText(item.context, projects, language)}</h4>
+            <span className="text-ui text-ink-2">{formatDayRange(monday, addDays(monday, 6))}</span>
+          </div>
+          <ContributionDetails item={viewOf(item)} />
+          {prepared && (
+            <p role="status" aria-label={words.prepared} className="mt-2 flex items-center gap-2 text-accent">
+              <Check size={16} aria-hidden="true" />{words.saved}
+            </p>
+          )}
+          <p className="mt-2 text-ui text-ink-2">{words.local(metrics.weekly.share)}</p>
+        </>
+      ) : !problem && <p className="text-ui text-ink-2">{words.hint}</p>}
+      {problem && <p className="mt-1 text-ui font-medium text-ink-2">{problem}</p>}
+      <div className="mt-1 flex flex-wrap items-center gap-x-1">
+        {item && known && !problem && (
+          <SignalsLink to={{ pathname: paths.metrics(known.id), search: new URLSearchParams({ week: monday }).toString() }}
+            className={cx(action, 'border border-line-strong bg-panel')}>
+            {words.see}<ArrowUpRight size={16} aria-hidden="true" />
+          </SignalsLink>
+        )}
+        {available.length > 0 && !wrongWeek && (
+          <button type="button" className={cx(action, !item && 'border border-line-strong bg-panel')} onClick={prepare}>
+            {item ? <Pencil size={15} aria-hidden="true" /> : <CalendarDays size={16} aria-hidden="true" />}
+            {item ? words.edit : words.prepare}
+          </button>
+        )}
+        {item && <button type="button" className="min-h-11 rounded-lg px-2.5 text-ui font-semibold text-danger hover:bg-danger-soft" onClick={withdraw}>{words.withdraw}</button>}
+      </div>
+    </section>
+  );
+}
+
+export function ReadNote({ note, projects, edit, remove, toggle, prepare, withdraw, today, prepared }: NoteProps) {
   const { language, t } = useLanguage();
   const { evening } = t;
   const { formatDay } = useFormat();
@@ -164,6 +220,7 @@ export function ReadNote({ note, projects, edit, remove, toggle }: NoteProps) {
           <Trash2 size={15} aria-hidden="true" />{evening.remove}
         </button>
       </div>
+      <ForReview note={note} projects={projects} prepare={prepare} withdraw={withdraw} today={today} prepared={prepared} />
     </>
   );
 }

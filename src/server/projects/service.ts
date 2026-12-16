@@ -1,7 +1,8 @@
 import type { BriefLearning } from '../../domain/brief';
 import type { Learning } from '../../domain/learning';
-import type { Issue, IssueDetail, IssuesResponse, Project, ProjectsResponse } from '../../shared/api';
+import type { Issue, IssueDetail, IssuesResponse, Project, ProjectLearningResponse, ProjectsResponse } from '../../shared/api';
 import type { ApiErrorDetail, ProjectReasonDetail } from '../../shared/errors';
+import { projectOrigin } from '../../shared/project-origin';
 import { projectReason } from '../../shared/project-reasons';
 import { ReadAborted } from '../abort';
 import type { Config } from '../config';
@@ -11,6 +12,7 @@ import { readLearning, readProjectLearning } from '../dolt/learning';
 import { readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
 import { type Discovery, type DiscoveredProject, discoverProjects, reasonOf } from './discovery';
+import { databaseFingerprint } from './fingerprint';
 import { buildIssueDetail, buildIssues } from './issues';
 
 export class ProjectNotFoundError extends Error {
@@ -81,7 +83,7 @@ export interface ProjectService {
   issues(projectId: string, options?: ReadOptions): Promise<Issue[]>;
   issue(projectId: string, issueId: string, options?: ReadOptions): Promise<IssueDetail>;
   /** Apprentissage du Projet pour le Bilan et le Brief, sur la voie des analyses (ADR 0013 et 0015). */
-  projectLearning(projectId: string, options?: ReadOptions): Promise<BriefLearning>;
+  projectLearning(projectId: string, options?: ReadOptions & { withOrigin?: boolean }): Promise<BriefLearning & ProjectLearningResponse>;
   /** Apprentissage d'une Epic, vérifications comprises (ADR 0012). */
   learning(projectId: string, issueId: string, options?: ReadOptions): Promise<Learning | null>;
   /** Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`). */
@@ -201,11 +203,11 @@ export function createProjectService(
    * Un Projet inconnu, ou illisible au dernier scan, attend le scan : c'est lui qui dit s'il a été ajouté ou réparé depuis. Il en lance
    * un s'il n'y en a pas, au plus une fois par `rescanIntervalMs` : le scan qui vient d'avoir lieu fait foi.
    */
-  async function open(projectId: string, lookupMaxAgeMs = LOOKUP_MAX_AGE_MS): Promise<DoltDatabase> {
+  async function open(projectId: string, lookupMaxAgeMs = LOOKUP_MAX_AGE_MS) {
     const stale = known?.projects.find((p) => p.id === projectId);
     if (stale?.status === 'ok' && stale.databasePath) {
       void discover(lookupMaxAgeMs).catch(() => undefined);
-      return dolt.open(stale.databasePath);
+      return { db: dolt.open(stale.databasePath), project: stale };
     }
     const find = async (maxAgeMs: number) => (await discover(maxAgeMs)).projects.find((p) => p.id === projectId);
     let project = await find(lookupMaxAgeMs);
@@ -215,7 +217,7 @@ export function createProjectService(
       const { reason, reasonDetail } = project.reason === undefined ? projectReason({ code: 'database-missing', params: {} }) : { ...project, reason: project.reason };
       throw new ProjectUnreadableError(projectId, reason, reasonDetail);
     }
-    return dolt.open(project.databasePath);
+    return { db: dolt.open(project.databasePath), project };
   }
 
   /**
@@ -224,14 +226,14 @@ export function createProjectService(
    */
   async function read<T>(
     projectId: string,
-    task: (db: DoltDatabase) => Promise<T>,
+    task: (db: DoltDatabase, project: DiscoveredProject) => Promise<T>,
     { signal, lookupMaxAgeMs }: ReadOptions & { lookupMaxAgeMs?: number } = {},
   ): Promise<T> {
     if (signal?.aborted) throw new ReadAborted();
-    const db = await open(projectId, lookupMaxAgeMs);
+    const { db, project } = await open(projectId, lookupMaxAgeMs);
     if (signal?.aborted) throw new ReadAborted(); // parti pendant la recherche du Projet (un scan, qui ne s'interrompt pas)
     try {
-      return await task(signal ? withOptions(db, { signal }) : db);
+      return await task(signal ? withOptions(db, { signal }) : db, project);
     } catch (err) {
       if (err instanceof DoltNotFoundError || err instanceof DoltQueryError) {
         const { reason, reasonDetail } = reasonOf(err);
@@ -274,7 +276,19 @@ export function createProjectService(
         { signal },
       ),
 
-    projectLearning: (projectId, options) => read(projectId, readProjectLearning, options),
+    // Seul le Bilan associe des contributions aux faits. La base au chemin choisi par open peut avoir été remplacée
+    // depuis le scan, ou même pendant la lecture. Une incertitude retire l'origine, jamais les faits (ADR 0017).
+    projectLearning: (projectId, options) => read(projectId, async (db, project) => {
+      const { prefixRead } = project;
+      if (!options?.withOrigin || !prefixRead?.prefix) return readProjectLearning(db);
+      const before = await databaseFingerprint(db.dir);
+      if (!before) return readProjectLearning(db);
+      const changed = before !== prefixRead.fingerprint;
+      const { prefixAtHead, ...facts } = await readProjectLearning(db, Date.now(), changed);
+      if (changed && prefixAtHead !== prefixRead.prefix) return facts;
+      if (await databaseFingerprint(db.dir) !== before) return facts;
+      return { ...facts, projectOrigin: projectOrigin(project) };
+    }, options),
 
     learning: (projectId, issueId, options) =>
       read(projectId, async (db) => {

@@ -292,7 +292,7 @@ _English_: Retrospective report
 _Avoid_: export, bilan
 
 **Bilan hebdomadaire**:
-Pour un Projet, les faits datés de la semaine dans ses Épisodes d’apprentissage, du lundi au dimanche dans le Fuseau de l’utilisateur. Un même épisode réunit les observations, les Arbitrages, leurs applications et le bilan humain sur l’Outcome visé. Les attentes déjà ouvertes restent distinctes. La lecture du Dernier commit tient compte des corrections actuelles (ADR 0013).
+Pour un Projet, les faits datés de la semaine dans ses Épisodes d’apprentissage, du lundi au dimanche dans le Fuseau de l’utilisateur. Un même épisode réunit les observations, les Arbitrages, leurs applications et le bilan humain sur l’Outcome visé. Les attentes déjà ouvertes restent distinctes. La lecture du Dernier commit tient compte des corrections actuelles (ADR 0013). On peut joindre à la copie complète des contributions préparées dans le Brief du soir (ADR 0017).
 _English_: Weekly review
 
 **Tour de relecture**:
@@ -425,6 +425,10 @@ _English_: Morning brief
 Un carnet personnel accessible depuis « À regarder » à toute heure. Une note datée peut réunir ce qu’on a appris, les décisions prises et les questions ouvertes, avec un Projet ou un Épisode d’apprentissage en contexte. Elle reste dans le navigateur. Dès le lendemain dans le Fuseau de l’utilisateur, « À reprendre » rappelle les questions encore ouvertes. On peut les résoudre et les rouvrir une à une (ADR 0016).
 _English_: Evening brief
 
+**Contribution au bilan**:
+Une observation personnelle préparée depuis une note du Brief du soir, avec le type de source et la référence de sa preuve. Elle garde le Projet choisi, la date de la note à la préparation et, le cas échéant, son Épisode d’apprentissage. On choisit dans le Bilan hebdomadaire de cette semaine les contributions à joindre à la copie complète. La version anonyme les exclut (ADR 0017).
+_English_: Review contribution
+
 **Renoncement**:
 Un ticket fermé que l'utilisateur a décidé de ne pas faire, marqué à sa clôture par le label `declined`. Ce n'est ni une Livraison ni un Abandon. Rien n'est rétroactif : un « won't fix » sans ce label reste une Livraison, et la cause ne se devine jamais au texte de la raison de clôture. Un ticket qui porte aussi un lien « doublon de » ou « remplacé par » est un Abandon, pas un Renoncement. Un Bug d'origine le reste s'il devient un Renoncement : il constate un défaut qu'on décide de ne pas corriger, alors qu'un bug en Abandon décrit le même défaut qu'un autre bug.
 _English_: Decline
@@ -481,7 +485,7 @@ _Avoid_: Débit, vélocité de livraison
 - Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint ; l'onglet Décisions compte, au **Dernier commit** et quelle que soit la période, la part des **Epics** démarrées (un **Enfant** au moins l'a été) qui en portent un
 - La **Porte humaine saturée** compare les tickets À valider de tous les **Projets** à la **Capacité de décision**
 - Le **Brief du matin** présente la **File de décisions** de tous les **Projets** et distingue les **Barrières** humaines des tickets À valider
-- Les notes du **Brief du soir** laissent inchangés les **Épisodes d’apprentissage**, le **Bilan hebdomadaire**, **Learning Velocity** et la **File de décisions**. Les questions ouvertes sont distinctes des Questions bloquantes. Les décisions consignées ne constituent pas des **Décisions** au sens du flux
+- Les notes du **Brief du soir** laissent inchangés les **Épisodes d’apprentissage**, les faits du **Bilan hebdomadaire**, **Learning Velocity** et la **File de décisions**. Les questions ouvertes sont distinctes des Questions bloquantes. Les décisions consignées ne constituent pas des **Décisions** au sens du flux
 - Les rappels des **Épisodes d’apprentissage** dans le **Brief du matin** ne comptent ni dans la **File de décisions** ni dans la **Capacité de décision**
 - La **File de décisions** range les tickets À valider ; son compte, celui de tous les **Projets**, se mesure à la **Capacité de décision** ; une **Validation qui attend** s'y marque sur sa ligne
 - Les **Statuts de relais** sont des **Statuts de travail** : leur temps compte dans le **Cycle Time**, et un ticket n'est que dans un statut à la fois
