@@ -37,7 +37,7 @@ const rows = [
 ];
 
 function serve(report: ProjectOutcomesResponse = { rows }, handoff = false) {
-  const issues = [epic, pending];
+  const issues = [epic, pending, { ...epic, id: 'lot-3', title: 'Arrivages', status: 'open' }];
   const fetch = stubMetricsApi({ projects: projectsResponse, issues: { bdesk: issues } }, () => handoff ? agentChainFixture() : metricsFixture());
   const base = fetch.getMockImplementation()!;
   fetch.mockImplementation(async (url) => {
@@ -192,7 +192,8 @@ describe('suivi à la demande des objectifs des Epics', () => {
     expect(document.activeElement).toBe(link(proof));
   });
 
-  it('relit la liste antérieure au premier bilan et garde les réponses plus récentes que le suivi', async () => {
+  it('relit la liste contredite par le premier bilan, même à la même milliseconde, puis garde les réponses concordantes', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     const { calls, issues } = serve();
     issues[0] = { ...epic, hasLearning: undefined };
     const { user } = renderApp(path);
@@ -208,6 +209,68 @@ describe('suivi à la demande des objectifs des Epics', () => {
     await user.click(link(/lot-1 Expédition/));
     expect((await screen.findByRole('region', { name: 'Outcome visé' })).textContent).toContain(followUp.observation);
     expect([calls(list), calls(detail), calls(api)]).toEqual([2, 1, 1]);
+  });
+
+  it('retrouve le premier bilan par Précédent, sans devoir suivre le lien de la preuve', async () => {
+    const { calls, issues } = serve();
+    issues[0] = { ...epic, hasLearning: undefined };
+    const { user, router } = renderApp(tracking + '&epic=lot-1');
+    await screen.findByText('Bilan en attente');
+    issues[0] = epic;
+    await user.click(link('Suivi des objectifs'));
+    await ready();
+    expect(calls(list)).toBe(1);
+    await act(() => router.navigate(-1));
+    await screen.findByRole('article', { name: 'Épisode tri' });
+    expect(main().getByRole('region', { name: 'Outcome visé' }).textContent).toContain(followUp.observation);
+    expect([calls(list), calls(detail), calls(api)]).toEqual([2, 1, 1]);
+  });
+
+  it.each(['suivi', 'fiche'])('relit au retour la réponse dont la source a été corrigée, en partant de la vue %s', async (start) => {
+    const { calls, fetch } = serve();
+    const fromReport = start === 'suivi';
+    const { user, router } = renderApp(fromReport ? tracking : tracking + '&epic=lot-1&episode=tri');
+    const article = () => screen.findByRole('article', { name: 'Épisode tri' });
+    await (fromReport ? ready() : article());
+    const reference = 'Registre corrigé';
+    const corrected = { ...episode, followUp: { ...followUp, reference } };
+    const data = analyzeLearning(parseLearning({ version: 1, episodes: [corrected] }), Date.parse('2026-11-08T12:00:00Z'));
+    const revised = assessTargetOutcome(target, 'closed', data, Date.parse('2026-11-02T12:00:00Z'))!;
+    const base = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url) => {
+      if (url === api) return Response.json({ rows: [{ ...rows[0], ...revised }, ...rows.slice(1)] });
+      if (url === detail) return Response.json({ learning: { ...data, outcome: revised } });
+      return base(url);
+    });
+    await user.click(link(fromReport ? proof : 'Retour au suivi des objectifs'));
+    await (fromReport ? article() : ready());
+    expect([calls(list), calls(detail), calls(api)]).toEqual([1, 1, 1]);
+    if (fromReport) await user.click(link('Retour au suivi des objectifs'));
+    else await act(() => router.navigate(-1));
+    await (fromReport ? ready() : article());
+    const result = fromReport ? link(proof).closest('li')! : main().getByRole('region', { name: 'Outcome visé' });
+    expect(result.textContent).toContain(reference);
+    expect([calls(list), calls(detail), calls(api)]).toEqual(fromReport ? [1, 1, 2] : [1, 2, 1]);
+  });
+
+  it.each([false, true])('rejoint la preuve revenue après un réessai sans épisode, sauf si le focus a changé (%s)', async (moved) => {
+    const { fetch } = serve();
+    const base = fetch.getMockImplementation()!;
+    const recover = failRequests(fetch, (url) => url === detail);
+    const { user, queryClient } = renderApp(tracking);
+    await ready();
+    await user.click(link(proof));
+    const retry = await screen.findByRole('button', { name: 'Réessayer' });
+    recover();
+    fetch.mockImplementation(async (url) => url === detail ? Response.json({ learning: null }) : base(url));
+    await user.click(retry);
+    await screen.findByText(/Impossible de vérifier le bilan/);
+    const back = link('Suivi des objectifs');
+    if (moved) back.focus();
+    fetch.mockImplementation(base);
+    await act(() => refreshProject(queryClient, 'bdesk'));
+    const article = await screen.findByRole('article', { name: 'Épisode tri' });
+    expect(document.activeElement).toBe(moved ? back : article);
   });
 
   it('écarte un ancien apprentissage en ouvrant l’Epic, sans reprendre le focus à l’arrivée du bilan', async () => {

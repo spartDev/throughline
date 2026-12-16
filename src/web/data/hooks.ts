@@ -1,4 +1,5 @@
-import { QueryClient, queryOptions, useQuery } from '@tanstack/react-query';
+import { type Query, QueryClient, queryOptions, replaceEqualDeep, useQuery } from '@tanstack/react-query';
+import { outcomeClosure, type Outcome, type OutcomeRow } from '../../domain/outcomes';
 import { NO_DECLARED_STATUSES } from '../../domain/statuses';
 import { ApiError, apiGet } from './client';
 import { useLanguage, type Language } from '../i18n';
@@ -7,6 +8,7 @@ import { namedProjects } from './projectNames';
 import type {
   ApiSignal,
   DeclaredStatuses,
+  Issue,
   IssueChronologyResponse,
   IssueResponse,
   IssuesResponse,
@@ -61,11 +63,77 @@ export function projectsQuery() {
   });
 }
 
+/** Sans clé, seule une attente sans bilan sur une autre cible est possible. */
+function needsLearning(row: Outcome) {
+  return row.assessment.state !== 'pending' || row.unmatched.different > 0 || row.unmatched.unspecified > 0;
+}
+
+function agreesWithIssue(issue: Issue | undefined, learning: LearningResponse['learning']) {
+  if (issue?.type !== 'epic' || !!issue.hasLearning !== !!learning) return false;
+  const outcome = learning?.outcome;
+  return !outcome || (outcome.targetOutcome === issue.targetOutcome && outcome.closed === outcomeClosure(issue.status));
+}
+
+function agreesWithRow(row: OutcomeRow | undefined, learning: LearningResponse['learning']) {
+  if (!learning) return !row || !needsLearning(row);
+  // Une clé illisible ne fournit ni cible ni statut dans la réponse de la fiche.
+  if (learning.invalid && !learning.episodes.length) return !row || row.assessment.state === 'partial';
+  if (!row || !learning.outcome) return !row && !learning.outcome;
+  const { targetOutcome, closed, unmatched, assessment } = row;
+  return replaceEqualDeep(learning.outcome, { targetOutcome, closed, unmatched, assessment }) === learning.outcome;
+}
+
+/** Au retour, relire toute réponse contredite, sans corriger ses lignes à partir d’une autre lecture.
+ * Une page ouverte conserve ses données et sa lecture en cours. Aucune requête ne part ici. */
+function checkOutcomeCache(client: QueryClient, projectId: string, fresh: IssuesResponse | ProjectOutcomesResponse | (LearningResponse & { id: string })) {
+  const cache = client.getQueryCache();
+  function expire<T>(query: Query<T>) {
+    if (query.getObserversCount() || query.state.fetchStatus !== 'idle') query.invalidate();
+    else cache.remove(query);
+  }
+  const list = cache.find<IssuesResponse>({ queryKey: queryKeys.issues(projectId) });
+  const report = cache.find<ProjectOutcomesResponse>({ queryKey: queryKeys.outcomes(projectId) });
+  if ('learning' in fresh) {
+    if (list?.state.data && !agreesWithIssue(list.state.data.issues.find((issue) => issue.id === fresh.id), fresh.learning)) expire(list);
+    if (report?.state.data && !agreesWithRow(report.state.data.rows.find((row) => row.id === fresh.id), fresh.learning)) expire(report);
+    return;
+  }
+
+  const details = cache.findAll({ queryKey: queryKeys.issues(projectId), predicate: (q) => q.queryKey[4] === 'learning' });
+  const grouped = 'rows' in fresh;
+  const rows = grouped ? fresh.rows : report?.state.data?.rows;
+  if (!rows && !details.length) return;
+  const issues = grouped ? list?.state.data?.issues : fresh.issues;
+  const byId = new Map(rows?.map((row) => [row.id, row]));
+  const epics = issues?.filter((issue) => issue.type === 'epic');
+  if (epics && rows) {
+    const targets = epics.filter((issue) => issue.targetOutcome);
+    const conflict = targets.length !== rows.length || targets.some((issue) => {
+      const row = byId.get(issue.id);
+      return !row || row.title !== issue.title || row.targetOutcome !== issue.targetOutcome
+        || row.closed !== outcomeClosure(issue.status) || (!issue.hasLearning && needsLearning(row));
+    });
+    if (conflict) {
+      if (grouped && list) expire(list);
+      if (!grouped && report) expire(report);
+    }
+  }
+  for (const query of details) {
+    const id = query.queryKey[3];
+    const data = query.state.data as LearningResponse | undefined;
+    if (!data || typeof id !== 'string') continue;
+    if (grouped ? !agreesWithRow(byId.get(id), data.learning) : !agreesWithIssue(epics?.find((issue) => issue.id === id), data.learning)) expire(query);
+  }
+}
+
 export function issuesQuery(projectId: string) {
   return queryOptions({
     queryKey: queryKeys.issues(projectId),
-    queryFn: ({ signal }) =>
-      apiGet<IssuesResponse>(`/api/projects/${encodeURIComponent(projectId)}/issues`, signal),
+    queryFn: async ({ client, signal }) => {
+      const response = await apiGet<IssuesResponse>(`/api/projects/${encodeURIComponent(projectId)}/issues`, signal);
+      if (!signal.aborted) checkOutcomeCache(client, projectId, response);
+      return response;
+    },
     staleTime: 15_000,
   });
 }
@@ -96,7 +164,11 @@ export function useProjectLearning(projectId: string) {
 export function useOutcomes(projectId: string) {
   return useQuery({
     queryKey: queryKeys.outcomes(projectId),
-    queryFn: ({ signal }) => apiGet<ProjectOutcomesResponse>(`/api/projects/${encodeURIComponent(projectId)}/outcomes`, signal),
+    queryFn: async ({ client, signal }) => {
+      const response = await apiGet<ProjectOutcomesResponse>(`/api/projects/${encodeURIComponent(projectId)}/outcomes`, signal);
+      if (!signal.aborted) checkOutcomeCache(client, projectId, response);
+      return response;
+    },
     staleTime: 15_000,
   });
 }
@@ -106,10 +178,11 @@ export function useLearning(projectId: string, issueId: string, enabled: boolean
   return useQuery({
     enabled,
     queryKey: queryKeys.learning(projectId, issueId),
-    queryFn: ({ signal }) => apiGet<LearningResponse>(
-      `/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/learning`,
-      signal,
-    ),
+    queryFn: async ({ client, signal }) => {
+      const response = await apiGet<LearningResponse>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/learning`, signal);
+      if (!signal.aborted) checkOutcomeCache(client, projectId, { id: issueId, ...response });
+      return response;
+    },
     staleTime: 15_000,
     select: (data) => data.learning,
   });

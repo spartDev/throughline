@@ -219,7 +219,7 @@ export function LearningSection({ projectId, epicId, query }: { projectId: strin
   const back = useT().shell.brief.actions.back;
   const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
-  // Depuis le suivi, un réessai peut rendre le focus au titre de la fiche ou de la section.
+  // Après un réessai sans épisode, la disparition de la section peut aussi mener à l’Avancement.
   // Si la preuve arrive ensuite, quitter ce repère sans reprendre le focus à un autre contrôle.
   const fromOutcome = !!tracking && !!requested;
   useEffect(() => {
@@ -227,7 +227,7 @@ export function LearningSection({ projectId, epicId, query }: { projectId: strin
     const title = document.getElementById('epic-learning');
     const active = document.activeElement;
     const target = document.getElementById('epic-target-outcome');
-    const onHeading = fromOutcome && (active === document.querySelector('main h1') || active === target || active === title);
+    const onHeading = fromOutcome && active?.matches('main h1, #epic-target-outcome, #epic-learning, #epic-progress');
     if (!focusIsAdrift() && active !== document.querySelector('main') && !onHeading) return;
     const anchor = selected ? document.getElementById(`episode-${selected}`) : title ?? target;
     if (anchor && focusContainer(anchor)) revealOnReturn(anchor, 'start');

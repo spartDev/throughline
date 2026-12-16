@@ -1,10 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronRight, Target } from 'lucide-react';
-import { type MouseEvent, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { summarizeOutcomes, type OutcomeRow } from '../../domain/outcomes';
 import { ticketTitle } from '../data/helpers';
-import { queryKeys, useOutcomes } from '../data/hooks';
+import { useOutcomes } from '../data/hooks';
 import type { Project, ProjectOutcomesResponse } from '../data/types';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
@@ -52,27 +51,13 @@ function Row({ row, projectId }: { row: OutcomeRow; projectId: string }) {
   const [params] = useSearchParams();
   const { t, language } = useLanguage();
   const { assessment, id } = row;
-  const client = useQueryClient();
-  // La liste peut encore ignorer le premier bilan, ou l’apprentissage contenir l’ancien.
-  // À l’ouverture dans cet onglet, écarter seulement ces réponses si elles précèdent le suivi.
-  function openEpic(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const report = client.getQueryState(queryKeys.outcomes(projectId));
-    if (!report) return;
-    for (const queryKey of [queryKeys.issues(projectId), queryKeys.learning(projectId, id)]) {
-      client.removeQueries({
-        queryKey, exact: true,
-        predicate: (query) => query.getObserversCount() === 0 && query.state.dataUpdatedAt < report.dataUpdatedAt,
-      });
-    }
-  }
   function link(episode?: string) {
     const search = new URLSearchParams(params);
     search.set('epic', id);
     if (episode) search.set('episode', episode);
     else search.delete('episode');
     const returnTarget = outcomeLink(id, episode);
-    return { to: { pathname: paths.epics(projectId), search: search.toString() }, state: { returnTarget }, onClick: openEpic, 'data-outcome-link': returnTarget };
+    return { to: { pathname: paths.epics(projectId), search: search.toString() }, state: { returnTarget }, 'data-outcome-link': returnTarget };
   }
   return (
     <li className="grid min-w-0 grid-cols-1 items-start gap-3 px-4 py-4 sm:px-5 md:grid-cols-2 md:gap-6">
@@ -131,7 +116,7 @@ function Results({ projectId, report }: { projectId: string; report: ProjectOutc
   const summary = summarizeOutcomes(report.rows);
   return (
     <div ref={keepFocus} className="flex min-w-0 flex-col gap-5 wrap-anywhere">
-      {report.historyUnavailable ? <p role="status" className="text-ui text-warn">{words.history}</p> : null}
+      {report.historyUnavailable ? <p role="status" aria-label={words.historyStatus} className="text-ui text-warn">{words.history}</p> : null}
       {report.rows.length ? <>
         <Coverage summary={summary} />
         {(['waiting', 'assessed', 'open', 'unknown'] as const).map((group) => summary[group].length ? (
@@ -182,7 +167,7 @@ export function OutcomesView({ project }: { project: Project }) {
       }
     >
       {query.data ? <>
-        {query.isRefetchError ? <p role="status" className="text-ui text-warn">{weekly.stale}</p> : null}
+        {query.isRefetchError ? <p role="status" aria-label={words.refreshStatus} className="text-ui text-warn">{weekly.stale}</p> : null}
         <Results projectId={project.id} report={query.data} />
       </> : query.isError ? <ErrorNotice error={query.error} title={words.error} onRetry={retry} /> : (
         <div role="status" aria-busy="true" aria-label={words.loading}><Skeleton className="h-44 w-full" /></div>
