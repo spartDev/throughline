@@ -97,7 +97,7 @@ export function useEvening(known?: Project[], response?: SignalsResponse) {
     pending: pending.length > 0,
     reminder: () => <Reminder items={pending} show={open} />,
     dialog: opening && (
-      <Suspense fallback={<p role="status">{shell.common.loading}</p>}>
+      <Suspense fallback={<p role="status" aria-label={words.title}>{shell.common.loading}</p>}>
         <EveningDialog
           day={day} book={book} refresh={refresh} projects={projects}
           episodes={opening.episodes} from={opening.from} initialId={opening.id} close={() => setOpening(undefined)}

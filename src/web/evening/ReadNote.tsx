@@ -50,7 +50,7 @@ export function CopyNote({ note, projects }: { note: Content; projects: NoteProj
       <button type="button" className={cx(action, 'border border-line-strong')} onClick={copy}>
         <Copy size={16} aria-hidden="true" className="shrink-0" />{evening.copy}
       </button>
-      {result?.ok && <span role="status" className="ml-2 text-ink-2">{evening.copied}</span>}
+      {result?.ok && <span role="status" aria-label={evening.copy} className="ml-2 text-ink-2">{evening.copied}</span>}
       {result && !result.ok && (
         <>
           <p role="alert" className="mt-2 text-ink">{evening.copyFailed}</p>

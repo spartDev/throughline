@@ -215,7 +215,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
             </div>
             {book.problem && <p role="alert" className="rounded-lg bg-well p-2 text-ink">{evening[book.problem]}</p>}
             {((feedback === 'saved' && note) || feedback === 'removed') && (
-              <p role="status" className="flex items-center gap-2 text-accent"><Check size={16} aria-hidden="true" />{evening[feedback]}</p>
+              <p role="status" aria-label={evening.title} className="flex items-center gap-2 text-accent"><Check size={16} aria-hidden="true" />{evening[feedback]}</p>
             )}
             {draft ? (
               <>
