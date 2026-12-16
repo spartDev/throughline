@@ -5,7 +5,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Confirm } from '../evening/Confirm';
 import { ContributionDetails } from '../evening/ContributionDetails';
 import { changeDecision, type ContributionView, type DecisionAttempt, proofFits, sameContribution } from '../evening/contributions';
-import { choices, type DecisionDraft, decisionDraft, reviewDecision, textLimit } from '../evening/decision';
+import { choices, type DecisionDraft, decisionDraft, localInstants, reviewDecision, textLimit, utcOffset } from '../evening/decision';
 import { action, control, primary, surface } from '../evening/styles';
 import { useDraftGuard } from '../evening/useDraftGuard';
 import { useT } from '../i18n';
@@ -59,14 +59,29 @@ function Fields({ draft, update, zone }: {
       </div>
       {entry('question', metrics.weekly.question)}
       <div className="grid min-w-0 gap-x-3 gap-y-1 sm:grid-cols-2">
-        {(['decidedAt', 'availableAt'] as const).map((key) => (
-          <div className="min-w-0" key={key}>
-            <label htmlFor={group + key} className="font-bold">{key === 'decidedAt' ? words.decided : words.available}</label>
-            {key === 'availableAt' && <span className="ml-2 text-xs text-ink-2">{words.optional}</span>}
-            <input type="datetime-local" className={cx(control, 'mt-1 min-h-11')} id={group + key} aria-describedby={group}
-              required={key === 'decidedAt'} value={draft[key]} onChange={(event) => change({ [key]: event.target.value })} />
-          </div>
-        ))}
+        {(['decidedAt', 'availableAt'] as const).map((key) => {
+          const occurrence = key === 'decidedAt' ? 'decidedOccurrence' : 'availableOccurrence';
+          const instants = localInstants(draft[key]);
+          return (
+            <div className="min-w-0" key={key}>
+              <label htmlFor={group + key} className="font-bold">{key === 'decidedAt' ? words.decided : words.available}</label>
+              {key === 'availableAt' && <span className="ml-2 text-xs text-ink-2">{words.optional}</span>}
+              <input type="datetime-local" className={cx(control, 'mt-1 min-h-11')} id={group + key} aria-describedby={group}
+                required={key === 'decidedAt'} value={draft[key]}
+                onChange={(event) => change({ [key]: event.target.value, [occurrence]: undefined })} />
+              {instants.length > 1 && (
+                <div className="mt-2">
+                  <label htmlFor={group + occurrence} className="font-bold">{words[occurrence]}</label>
+                  <select id={group + occurrence} className={cx(control, 'mt-1 min-h-11')} required value={draft[occurrence] ?? ''}
+                    onChange={(event) => change({ [occurrence]: event.target.value })}>
+                    <option value="">{words.chooseOccurrence}</option>
+                    {instants.map((iso, i) => <option key={iso} value={iso}>{words.occurrence(i === 0, utcOffset(iso))}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+          );
+        })}
         <p id={group} className="text-xs text-ink-2 sm:col-span-full">{words.times(zone)}</p>
       </div>
       <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-well px-3 py-2 font-semibold">
@@ -92,21 +107,25 @@ export function DecisionEditor({ item, scope }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'failed' | 'conflict' | 'unverified'>();
   const attempt = useRef<DecisionAttempt | undefined>(undefined);
+  const reference = useRef(item);
   const pending = attempt.current;
   const dirty = JSON.stringify(initial) !== JSON.stringify(draft) || !!pending;
   const live = review?.scope;
   const sameProject = live?.id === scope.id && live.listedOrigin === scope.origin
     && (live.learningOrigin === undefined || live.learningOrigin === scope.origin);
-  // Une lecture temporairement impossible suspend la saisie. Seule la même version peut la réactiver.
+  // Le bilan peut encore montrer la dernière version relue pendant plusieurs écritures invérifiables.
+  // Au clic, changeDecision exige toujours la note entière de la dernière tentative.
+  const displayed = review?.items.find((entry) => sameContribution(entry, reference.current) || (pending && sameContribution(entry, pending.item)));
   const current = sameProject && live.origin === scope.origin && live.zone === scope.zone && live.monday === scope.monday
-    && !!review?.items.some((entry) => sameContribution(entry, item) || (pending && sameContribution(entry, pending.item)));
+    && !!displayed;
   const blocker = useDraftGuard(dirty);
   const blocking = blocker.state === 'blocked' && !busy;
   const active = useRef(current);
   useLayoutEffect(() => {
     active.current = current;
+    if (current && displayed) reference.current = displayed;
     return () => { active.current = false; };
-  }, [current]);
+  }, [current, displayed]);
 
   const { problem } = reviewDecision(draft, Date.now(), pending?.item.decision ?? item.decision);
   const fits = proofFits(item);
@@ -123,15 +142,21 @@ export function DecisionEditor({ item, scope }: Props) {
   async function save() {
     const { id, origin, monday, zone } = scope;
     if (!origin || problem || busy || conflict || !fits) return;
-    const safe = () => active.current && zone === browserTimeZone() && !!currentLearning(client, scope);
-    if (!safe()) return setError('conflict');
+    // Une interruption sous le verrou suspend la saisie tant que le bilan n'est plus vérifiable.
+    // Seul un conflit constaté sur la note elle-même doit survivre au retour du Projet.
+    let interrupted = false;
+    const safe = () => {
+      interrupted = !active.current || zone !== browserTimeZone() || !currentLearning(client, scope);
+      return !interrupted;
+    };
+    if (!safe()) return;
     setBusy(true);
     const result = await changeDecision({ id, origin }, monday, item, draft, safe, {
       pending, remember: (next) => { attempt.current = next; },
     });
     setBusy(false);
     if (result === 'ok') close();
-    else setError(result);
+    else setError(interrupted ? undefined : result);
   }
 
   const confirmation = (discard || blocking) && (

@@ -74,7 +74,7 @@ export function DecisionDetails({ item, projectId, epics, busy, edit, preview, r
 }
 
 export function AgentPreview({ text, state, copy, close }: {
-  text: string; state?: 'copying' | 'copied' | 'failed'; copy: () => void; close: () => void;
+  text: string; state?: 'copying' | 'copied' | 'failed' | 'previousFailed'; copy: () => void; close: () => void;
 }) {
   const { evening: { decision: words }, metrics, shell } = useT();
   const [from] = useState(() => document.activeElement);
@@ -92,7 +92,7 @@ export function AgentPreview({ text, state, copy, close }: {
           <div role="region" aria-label={words.preview} tabIndex={0} className="mt-3 max-h-[50dvh] overflow-y-auto rounded-lg border border-line bg-well">
             <pre className="wrap-anywhere p-3 font-mono text-xs leading-5 whitespace-pre-wrap">{text}</pre>
           </div>
-          {state === 'failed' && <p role="alert" className="mt-2 text-danger">{metrics.weekly.failed}</p>}
+          {(state === 'failed' || state === 'previousFailed') && <p role="alert" className="mt-2 text-danger">{metrics.weekly[state]}</p>}
           {state === 'copied' && <p role="status" aria-label={words.preview} className="mt-2 text-accent">{words.copied}</p>}
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Dialog.Close className={action}>{shell.common.close}</Dialog.Close>

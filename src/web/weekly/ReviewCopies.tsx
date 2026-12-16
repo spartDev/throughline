@@ -57,6 +57,7 @@ function Copies({ scope, epics, full, anonymous, result, write }: Texts & {
   const words = useT().metrics.weekly;
   const contributions = useContributions(scope, epics);
   const { preview } = contributions;
+  const previousFailed = result?.state === 'failed' && result.target === 'agent' && result.text !== preview?.text;
   const complete = contributions.text ? [full, contributions.text].join('\n\n') : full;
 
   function copy(redacted: boolean) {
@@ -82,10 +83,10 @@ function Copies({ scope, epics, full, anonymous, result, write }: Texts & {
         </div>
       </section>
       {preview && (
-        <AgentPreview text={preview.text} state={state('agent', preview.text)} close={preview.close}
+        <AgentPreview text={preview.text} state={previousFailed ? 'previousFailed' : state('agent', preview.text)} close={preview.close}
           copy={() => { if (preview.verify()) write('agent', preview.text); }} />
       )}
-      {!preview && result?.state === 'failed' && result.target === 'agent' && <p role="alert" className="text-danger">{words.previousFailed}</p>}
+      {!preview && previousFailed && <p role="alert" className="text-danger">{words.previousFailed}</p>}
     </>
   );
 }

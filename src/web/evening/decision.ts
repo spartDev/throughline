@@ -26,37 +26,60 @@ export interface DecisionDraft {
   decidedAt: string;
   availableAt: string;
   confirmed: boolean;
-  proposedAt?: string;
+  decidedOccurrence?: string;
+  availableOccurrence?: string;
 }
 
 export function freshId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** L'éditeur montre la minute locale. La saisie d'une heure inexistante ne doit pas basculer à l'heure suivante. */
+const two = (n: number) => String(n).padStart(2, '0');
+
 function localTime(instant: Date) {
-  const two = (n: number) => String(n).padStart(2, '0');
   return String(instant.getFullYear()).padStart(4, '0') + '-' + two(instant.getMonth() + 1) + '-' + two(instant.getDate())
     + 'T' + two(instant.getHours()) + ':' + two(instant.getMinutes());
 }
 
+/** Date choisit le premier passage. Reculer de 24 h depuis la même heure du lendemain donne le second
+ * s'il existe, même si le décalage n'a changé que d'une demi-heure. Vérifier chaque minute en retour. */
+export function localInstants(local: string): string[] {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local) || local.startsWith('0000')) return [];
+  const first = new Date(local);
+  if (localTime(first) !== local) return [];
+  const tomorrow = new Date(first);
+  tomorrow.setDate(first.getDate() + 1);
+  const second = new Date(tomorrow.getTime() - 86_400_000);
+  const instants = [first.toISOString()];
+  if (second > first && localTime(second) === local) instants.push(second.toISOString());
+  return instants;
+}
+
+export function utcOffset(iso: string) {
+  const offset = -new Date(iso).getTimezoneOffset();
+  return 'UTC' + (offset < 0 ? '-' : '+') + two(Math.floor(Math.abs(offset) / 60)) + ':' + two(Math.abs(offset) % 60);
+}
+
+const minuteStart = (date: Date) => new Date(date.getTime() - date.getSeconds() * 1000 - date.getMilliseconds()).toISOString();
+const occurrence = (date: Date) => localInstants(localTime(date)).length > 1 ? minuteStart(date) : undefined;
+
 export function decisionDraft(previous: PlanDecision | undefined, now: number): DecisionDraft {
+  const decision = new Date(previous?.decidedAt ?? now);
+  const proof = previous?.availableAt ? new Date(previous.availableAt) : undefined;
   return {
     choice: previous?.choice ?? '', reason: previous?.reason ?? '', planBefore: previous?.planBefore ?? '',
     planAfter: previous?.planAfter ?? '', question: previous?.question ?? '', confirmed: false,
-    decidedAt: localTime(new Date(previous?.decidedAt ?? now)),
-    // La même minute locale peut désigner deux instants. Garder celui de l'ouverture, même si la saisie dure.
-    proposedAt: previous ? undefined : new Date(Math.floor(now / 60_000) * 60_000).toISOString(),
-    availableAt: previous?.availableAt ? localTime(new Date(previous.availableAt)) : '',
+    decidedAt: localTime(decision), decidedOccurrence: occurrence(decision),
+    availableAt: proof ? localTime(proof) : '', availableOccurrence: proof && occurrence(proof),
   };
 }
 
-function toInstant(local: string, previous?: string) {
-  // Au retour à l'heure d'hiver, conserver l'instant déjà connu lorsque la personne n'a pas changé l'heure.
-  if (previous && localTime(new Date(previous)) === local) return previous;
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local) || local.startsWith('0000')) return;
-  const date = new Date(local);
-  if (localTime(date) === local) return date.toISOString();
+function toInstant(local: string, selected?: string, previous?: string) {
+  const options = localInstants(local);
+  if (options.length > 1 && (!selected || !options.includes(selected))) return 'ambiguous';
+  const minute = options.length > 1 ? selected : options[0];
+  // Conserver les secondes d'un instant enregistré seulement si le passage est le même.
+  return previous && minuteStart(new Date(previous)) === minute ? previous : minute;
 }
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.length <= textLimit && visible(value);
@@ -85,7 +108,7 @@ export function validDecision(value: unknown, now: number): value is PlanDecisio
 
 type Review = {
   value?: never;
-  problem: 'missing' | 'samePlan' | 'dates' | 'order' | 'confirm';
+  problem: 'missing' | 'samePlan' | 'dates' | 'ambiguous' | 'order' | 'confirm';
 } | {
   value: Omit<PlanDecision, 'id' | 'evidenceId'>;
   problem?: never;
@@ -97,8 +120,9 @@ export function reviewDecision(draft: DecisionDraft, now: number, previous?: Pla
   if (!choice(draft.choice) || !text(reason) || !text(planBefore) || (question !== '' && !text(question))
     || (draft.choice !== 'maintain' && !text(planAfter))) return { problem: 'missing' };
   if (draft.choice !== 'maintain' && plan(planBefore) === plan(planAfter)) return { problem: 'samePlan' };
-  const decidedAt = toInstant(draft.decidedAt, previous?.decidedAt ?? draft.proposedAt);
-  const availableAt = draft.availableAt ? toInstant(draft.availableAt, previous?.availableAt) : undefined;
+  const decidedAt = toInstant(draft.decidedAt, draft.decidedOccurrence, previous?.decidedAt);
+  const availableAt = toInstant(draft.availableAt, draft.availableOccurrence, previous?.availableAt);
+  if (decidedAt === 'ambiguous' || availableAt === 'ambiguous') return { problem: 'ambiguous' };
   if (!validInstant(decidedAt, now) || (draft.availableAt && !validInstant(availableAt, now))) return { problem: 'dates' };
   if (availableAt && availableAt >= decidedAt) return { problem: 'order' };
   if (draft.confirmed !== true) return { problem: 'confirm' };

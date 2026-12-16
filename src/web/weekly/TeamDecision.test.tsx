@@ -145,6 +145,38 @@ describe('Du bilan à la décision d’équipe', () => {
     expect(contribution().decision).toMatchObject({ decidedAt: '2026-03-30T09:35:00.000Z', availableAt: '2026-03-27T11:40:00.000Z' });
   });
 
+  it('ne suppose aucun décalage entre deux heures identiques et conserve les passages choisis à la modification', async () => {
+    vi.setSystemTime(Date.parse('2026-10-25T01:30:28Z'));
+    await prepareNote();
+    serve();
+    const { user } = renderApp(url);
+    await enterDecision(user);
+    const decision = 'Heure de la décision';
+    const proof = 'Heure de la preuve';
+    const first = '2026-10-25T00:30:00.000Z';
+    const second = '2026-10-25T01:30:00.000Z';
+    expect(field(decision).value).toBe(second);
+    expect(screen.queryByLabelText(proof)).toBeNull();
+    fill('Preuve disponible le', '2026-10-25T02:30');
+    expect(field(proof).value).toBe('');
+    expect(button('Enregistrer la décision').disabled).toBe(true);
+    await user.selectOptions(field(proof), 'Second passage (UTC+01:00)');
+    expect(screen.getByRole('alert').textContent).toContain('avant la décision');
+    await user.selectOptions(field(proof), 'Premier passage (UTC+02:00)');
+    await user.click(button('Enregistrer la décision'));
+    expect(contribution().decision).toMatchObject({ availableAt: first, decidedAt: second });
+    await user.click(button('Modifier la décision'));
+    expect(field(decision).value).toBe(second);
+    expect(field(proof).value).toBe(first);
+    fill('Date de la décision', '2026-10-25T02:29');
+    expect(field(decision).value).toBe('');
+    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    expect(button('Enregistrer la décision').disabled).toBe(true);
+    await user.selectOptions(field(decision), 'Second passage (UTC+01:00)');
+    await user.click(button('Enregistrer la décision'));
+    expect(contribution().decision).toMatchObject({ availableAt: first, decidedAt: '2026-10-25T01:29:00.000Z' });
+  });
+
   it('retrouve le fragment relu après la semaine et perd le rapprochement si la preuve ou l’origine change', async () => {
     await prepareNote(true, true);
     const { data, requests } = serve();
@@ -242,6 +274,30 @@ describe('Du bilan à la décision d’équipe', () => {
     await screen.findByText(/Text copied/);
   });
 
+  it('signale dans un autre aperçu l’échec de la copie précédente', async () => {
+    await prepareNote(true, true);
+    const other = { ...note, id: 'seconde', day: '2026-03-27' };
+    const form = { ...contributionDraft(other, [source]), sourceKind: 'metric' as const, observation: 'Second relevé', reference };
+    await writeNote(null, prepare(other, form, [source])!);
+    await changeDecision(source, week, readContributions(source, week)[1]!, { ...draft, reason: 'Second choix' });
+    serve();
+    const { user } = renderApp(url);
+    let reject!: () => void;
+    const pending = new Promise<void>((_, fail) => { reject = () => fail(new DOMException('Refus')); });
+    vi.spyOn(navigator.clipboard, 'writeText').mockReturnValueOnce(pending).mockRejectedValueOnce(new DOMException('Refus'));
+    const [first, second] = await screen.findAllByRole('button', { name: 'Copier pour l’agent de l’Epic' });
+    await user.click(first!);
+    await user.click(button('Copier le texte'));
+    await user.click(button('Fermer'));
+    await user.click(second!);
+    expect(button('Copier le texte').getAttribute('aria-disabled')).toBe('true');
+    await act(async () => reject());
+    const preview = within(screen.getByRole('dialog'));
+    expect(preview.getByRole('alert').textContent).toBe('La copie précédente a échoué.');
+    await user.click(button('Copier le texte'));
+    expect(preview.getByRole('alert').textContent).toContain('Copie impossible');
+  });
+
   it('garde la saisie en cas d’abandon, de quota et de conflit avec une autre fenêtre', async () => {
     await prepareNote();
     serve();
@@ -290,6 +346,11 @@ describe('Du bilan à la décision d’équipe', () => {
       await act(async () => release());
       expect(button('Save the decision').disabled).toBe(true);
       expect(stored().version).toBe(2);
+      act(() => { queryClient.setQueryData(queryKeys.projectLearning(project.id), data); });
+      await waitFor(() => expect(button('Save the decision').disabled).toBe(false));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.click(button('Save the decision'));
+      expect(contribution().decision?.reason).toBe(draft.reason);
     } finally {
       Reflect.deleteProperty(navigator, 'locks');
     }
@@ -303,22 +364,32 @@ describe('Du bilan à la décision d’équipe', () => {
     const key = EVENING_KEY + note.id;
     const read = localStorage.getItem.bind(localStorage);
     const write = vi.spyOn(localStorage, 'setItem');
-    const get = vi.spyOn(localStorage, 'getItem').mockImplementation((id) => {
-      if (id === key && write.mock.calls.some(([written]) => written === id)) throw Error('Indisponible');
-      return read(id);
-    });
-    await user.click(button('Enregistrer la décision'));
-    expect(screen.getByRole('alert').textContent).toContain('Vous pouvez réessayer');
-    get.mockRestore();
+    const unverified = async () => {
+      write.mockClear();
+      const get = vi.spyOn(localStorage, 'getItem').mockImplementation((id) => {
+        if (id === key && write.mock.calls.some(([written]) => written === id)) throw Error('Indisponible');
+        return read(id);
+      });
+      await user.click(button('Enregistrer la décision'));
+      get.mockRestore();
+      expect(screen.getByRole('alert').textContent).toContain('Vous pouvez réessayer');
+      expect(button('Enregistrer la décision').disabled).toBe(false);
+      fireEvent(window, new Event('focus'));
+    };
+    await unverified();
     const first = stored();
     expect(first.contribution?.decision?.reason).toBe(draft.reason);
+    fill('Raison du choix', 'Deuxième essai');
+    await unverified();
+    const second = stored();
+    expect(second.contribution?.decision).toEqual({ ...first.contribution?.decision, reason: 'Deuxième essai' });
     fill('Raison du choix', 'Suite de la saisie');
-    if (concurrent) await writeNote(first, { ...first, learned: 'Autre saisie privée' });
+    if (concurrent) await writeNote(second, { ...second, learned: 'Autre saisie privée' });
     fireEvent(window, new Event('focus'));
     await user.click(button('Enregistrer la décision'));
     if (concurrent) {
       expect(screen.getByRole('alert').textContent).toContain('Cette contribution a changé');
-      expect(stored()).toEqual({ ...first, learned: 'Autre saisie privée' });
+      expect(stored()).toEqual({ ...second, learned: 'Autre saisie privée' });
     } else {
       await screen.findByText('Suite de la saisie');
       expect(stored().contribution?.decision).toEqual({ ...first.contribution?.decision, reason: 'Suite de la saisie' });

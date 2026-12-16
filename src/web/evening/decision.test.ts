@@ -57,6 +57,23 @@ describe('La décision prise ensemble', () => {
     expect(reviewDecision({ ...proposed, decidedAt: '2026-10-25T01:15' }, at).value?.decidedAt).toBe('2026-10-24T23:15:00.000Z');
   });
 
+  describe('recul d’une demi-heure', () => {
+    withTimeZone('Australia/Lord_Howe');
+    it('exige les deux choix et conserve les instants enregistrés à la milliseconde', () => {
+      const local = '2026-04-05T01:45';
+      const at = Date.parse('2026-04-06T00:00Z');
+      const both = { ...draft, decidedAt: local, availableAt: local };
+      expect(reviewDecision(both, at).problem).toBe('ambiguous');
+      const previous = { ...draft, id: 'a', evidenceId: 'e',
+        availableAt: '2026-04-04T14:45:12.300Z', decidedAt: '2026-04-04T15:15:18.900Z' };
+      const edit = { ...decisionDraft(previous, at), confirmed: true };
+      expect(edit).toMatchObject(both);
+      expect(reviewDecision(edit, at, previous).value).toMatchObject({
+        availableAt: previous.availableAt, decidedAt: previous.decidedAt,
+      });
+    });
+  });
+
   it('préserve le carnet si la décision devient future pendant l’attente du verrou', async () => {
     const base = prepare(note, form, [project])!;
     await writeNote(null, base);
