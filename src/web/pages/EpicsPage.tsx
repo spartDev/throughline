@@ -8,11 +8,13 @@ import { typeMeta } from '../design/issue-palette';
 import { BackToEpics } from '../epics/BackToEpics';
 import { EpicList, EpicSummary } from '../epics/EpicList';
 import { EpicView } from '../epics/EpicView';
+import { OutcomesLink } from '../epics/OutcomesLink';
+import { OutcomesView } from '../epics/OutcomesView';
 import { EPIC_PARAM } from '../epics/view';
 import { useLanguage, useT } from '../i18n';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
-import { paths } from '../paths';
+import { paths, requestsOutcomes } from '../paths';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { WeeklyLink } from '../weekly/WeeklyLink';
 import { Page } from './Page';
@@ -28,7 +30,8 @@ export function EpicsPage() {
   const project = useProject();
   const [params] = useSearchParams();
   const epicId = params.get(EPIC_PARAM);
-  return epicId ? <EpicDetail project={project} epicId={epicId} /> : <EpicsOverview project={project} />;
+  if (epicId) return <EpicDetail project={project} epicId={epicId} />;
+  return requestsOutcomes(params) ? <OutcomesView project={project} /> : <EpicsOverview project={project} />;
 }
 
 function EpicsOverview({ project }: { project: Project }) {
@@ -42,7 +45,10 @@ function EpicsOverview({ project }: { project: Project }) {
     <Page title={words.title} description={words.description(projectInSentence(project, language))}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         {issues.data ? <EpicSummary issues={issues.data} /> : null}
-        <WeeklyLink projectId={project.id} />
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <OutcomesLink entry="epics" />
+          <WeeklyLink projectId={project.id} />
+        </div>
       </div>
       {issues.data ? (
         <EpicList projectId={project.id} issues={issues.data} />

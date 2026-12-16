@@ -2,19 +2,22 @@ import { Columns3, PanelRightOpen } from 'lucide-react';
 import { useCallback, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { epicChildren, epicProgress, epicTree, groupByColumn } from '../../domain/epics';
+import { useLearning } from '../data/hooks';
 import type { DeclaredStatuses, Issue, Project } from '../data/types';
 import { statusLabel } from '../design/issue-palette';
 import { useLanguage, useT } from '../i18n';
 import { boardColumns } from '../kanban/columns';
 import { epicName } from '../kanban/epics';
+import { focusContainer, focusIsAdrift } from '../lib/focus';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useNow } from '../lib/useNow';
 import { Page, SectionTitle } from '../pages/Page';
-import { paths } from '../paths';
+import { paths, requestsOutcomes } from '../paths';
 import { PriorityBadge, TypeBadge } from '../ui/IssueBadges';
 import { BackToEpics } from './BackToEpics';
 import { ByColumn } from './ByColumn';
 import { LearningSection } from './LearningSection';
+import { EpicAssessment } from './OutcomeAssessment';
 import { ProgressSection } from './ProgressSection';
 import { TargetOutcomeText } from './TargetOutcome';
 import { TimeSection } from './TimeSection';
@@ -41,6 +44,8 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
   const words = t.epics.epic;
   const { language } = useLanguage();
   const [params, setParams] = useSearchParams();
+  const learning = useLearning(project.id, epic.id, !!epic.hasLearning);
+  const fromOutcome = requestsOutcomes(params) && !params.has('episode');
   const view = parseView(params.get(VIEW_PARAM));
   // Le titre de la page et celui de l'onglet disent le nom de l'Epic (`epicName`) : son identifiant quand elle n'a pas de titre, jamais un titre vide
   // (axe `empty-heading`) ni un onglet qui commence par « · ».
@@ -53,7 +58,10 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
     if (pane) pane.scrollTop = 0;
     // Sur téléphone, la page entière défile.
     (document.scrollingElement ?? document.documentElement).scrollTop = 0;
-  }, [epic.id]);
+    if (fromOutcome && (focusIsAdrift() || document.activeElement === document.querySelector('main'))) {
+      focusContainer(document.querySelector('main h1'));
+    }
+  }, [epic.id, fromOutcome]);
 
   const { children, epics: nestedEpics } = useMemo(() => epicChildren(epic.id, issues), [epic.id, issues]);
   const progress = useMemo(() => epicProgress(children), [children]);
@@ -120,9 +128,14 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
       <section aria-labelledby="epic-target-outcome" className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-accent-soft p-4 sm:px-5">
         <SectionTitle id="epic-target-outcome">{t.epics.targetOutcome.title}</SectionTitle>
         <TargetOutcomeText outcome={epic.targetOutcome} />
+        {epic.targetOutcome ? (
+          <div className="mt-1.5 border-t border-accent/20 pt-3">
+            <EpicAssessment epic={epic} query={learning} />
+          </div>
+        ) : null}
       </section>
 
-      {epic.hasLearning ? <LearningSection projectId={project.id} epicId={epic.id} /> : null}
+      {epic.hasLearning ? <LearningSection projectId={project.id} epicId={epic.id} query={learning} /> : null}
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <ProgressSection progress={progress} groups={groups} />
         <TimeSection epic={epic} kids={children} now={now} />

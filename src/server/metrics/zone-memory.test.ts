@@ -48,6 +48,7 @@ function delivered(): ProjectService {
     },
     learning: async () => null,
     projectLearning: async () => ({ epicCount: 0, epics: [], traces: [] }),
+    outcomes: async () => ({ rows: [] }),
     board: async () => {
       throw new Error('inutile ici');
     },

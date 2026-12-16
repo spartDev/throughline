@@ -443,6 +443,10 @@ _Avoid_: objectif, output, critères d'acceptation
 Sur une Epic, une hypothèse et ce qu’on en apprend. Chaque observation peut étayer un Arbitrage. Le bilan humain sur l’Outcome visé est distinct du verdict sur l’hypothèse. Une question indique ce qui reste à vérifier (ADR 0012).
 _English_: Learning episode
 
+**Suivi des objectifs**:
+Pour chaque Epic du Projet avec un Outcome visé au Dernier commit, le dernier bilan humain sourcé sur cette cible. La Couverture du suivi compte les Epics fermées avec un tel bilan parmi toutes les Epics fermées avec une cible actuelle. Les trois verdicts comptent, y compris le non concluant. Les Epics ouvertes restent visibles à part. Le Délai de suivi est la Durée écoulée depuis la dernière clôture de l’Epic jusqu’au bilan quand celui-ci est strictement postérieur (ADR 0019).
+_English_: Goal tracking, Follow-up coverage, Time to follow up
+
 **Arbitrage**:
 Le choix déclaré du plan à la lumière d’une observation déterminante et, éventuellement, d’autres observations. On peut généraliser, ajuster, arrêter, approfondir ou maintenir le plan. La raison et le lien avec une action sont déclarés, même si l’historique du Projet atteste cette action.
 _English_: Plan decision

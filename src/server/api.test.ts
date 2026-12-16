@@ -913,6 +913,7 @@ describe('API : requêtes abandonnées par le client (bdesk-38k.20)', () => {
     ['la liste des tickets', '/api/projects/beads-desktop/issues', (wait) => ({ issues: wait([issue]) })],
     ['la fiche d’un ticket', '/api/projects/beads-desktop/issues/bdesk-38k.4', (wait) => ({ issue: wait(detail) })],
     ['le bilan du Projet', '/api/projects/beads-desktop/learning', (wait) => ({ projectLearning: wait({ epicCount: 0, epics: [], traces: [] }) })],
+    ['le suivi des Outcomes visés', '/api/projects/beads-desktop/outcomes', (wait) => ({ outcomes: wait({ rows: [] }) })],
     ['l’apprentissage d’une Epic', '/api/projects/beads-desktop/issues/bdesk-38k/learning', (wait) => ({ learning: wait(null) })],
     ['la chronologie d’un ticket', '/api/projects/beads-desktop/issues/bdesk-38k.4/chronology', (wait) => ({ histories: wait([]) })],
   ];

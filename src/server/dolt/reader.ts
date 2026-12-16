@@ -129,9 +129,11 @@ export const CLOSURE_LABELS_SQL = `select issue_id, label from labels ${AT_HEAD}
 
 /** La valeur de la clé `outcome` des métadonnées d'un ticket, où bd écrit l'Outcome visé d'une Epic (`bd update <epic> --set-metadata outcome=…`, ADR 0009). */
 const OUTCOME = "json_extract(metadata, '$.outcome')";
+export const TARGET_OUTCOME = `case when json_type(${OUTCOME}) = 'STRING' then json_unquote(${OUTCOME}) end`;
 export const LEARNING = "json_extract(metadata, '$.throughline_learning')";
 export const LEARNING_KIND = `case when ${LEARNING} is not null then json_type(${LEARNING}) end`;
-export const ISSUES_WITH_METADATA = `issues ${AT_HEAD} natural left join (select null as metadata) as absent`;
+export const issuesWithMetadata = (withStatus = false) =>
+  `issues ${AT_HEAD} natural left join (select null as metadata${withStatus ? ', null as status' : ''}) as absent`;
 
 /**
  * L'Outcome visé de chaque Epic qui en a un (ADR 0009), au dernier commit comme tout le reste : la clé `outcome` de la colonne JSON `metadata` de `issues`, quand c'est un texte JSON.
@@ -148,8 +150,8 @@ export const ISSUES_WITH_METADATA = `issues ${AT_HEAD} natural left join (select
  * NULL) et que la jointure à gauche garde telle que `issues` la porte ; sans elle, il n'y a pas de colonne commune, et `metadata` est le NULL de cette ligne. La même requête lit
  * donc les deux schémas, sans erreur ni lecture de plus : sans la colonne, aucune Epic n'a d'Outcome visé (mesuré avec Dolt 2.5.0, dans les deux modes).
  */
-export const TARGET_OUTCOMES_SQL = `select id, case when json_type(${OUTCOME}) = 'STRING' then json_unquote(${OUTCOME}) end as outcome,
-       ${LEARNING_KIND} as learning_kind from ${ISSUES_WITH_METADATA}
+export const TARGET_OUTCOMES_SQL = `select id, ${TARGET_OUTCOME} as outcome,
+       ${LEARNING_KIND} as learning_kind from ${issuesWithMetadata()}
      where issue_type = 'epic' and (json_type(${OUTCOME}) = 'STRING' or ${LEARNING} is not null)`;
 
 /** Les lignes de `TARGET_OUTCOMES_SQL` : l'Outcome visé de chaque Epic, par identifiant, sans les blancs qui l'entourent ; vide ou fait de blancs, il vaut absence (ADR 0009). */

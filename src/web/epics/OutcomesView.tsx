@@ -1,0 +1,158 @@
+import { ArrowUpRight, ChevronRight, Target } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
+import { summarizeOutcomes, type OutcomeRow } from '../../domain/outcomes';
+import { ticketTitle } from '../data/helpers';
+import { useOutcomes } from '../data/hooks';
+import type { Project, ProjectOutcomesResponse } from '../data/types';
+import { useFormat, useLanguage, useT } from '../i18n';
+import { useVisits } from '../issue/HistoryTrail';
+import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
+import { useDocumentTitle } from '../lib/useDocumentTitle';
+import { useRetryFocus } from '../lib/useRetryFocus';
+import { keepFocusInContent } from '../lib/zoneFocus';
+import { Page, SectionTitle } from '../pages/Page';
+import { outcomeLink, paths } from '../paths';
+import { ErrorNotice, Notice, Skeleton } from '../ui/states';
+import { OutcomeAssessment } from './OutcomeAssessment';
+import { BackFromOutcomes } from './OutcomesLink';
+
+function Coverage({ summary }: { summary: ReturnType<typeof summarizeOutcomes> }) {
+  const { outcomes: words, learning } = useT().epics;
+  const { formatCount } = useFormat();
+  const { closed, waiting, assessed, verdicts } = summary;
+  if (!closed) return <p className="rounded-xl bg-well p-4 font-medium">{words.noClosed}</p>;
+  const counts = [
+    [learning.followUp.pending, waiting.length],
+    [words.verdicts.achieved, verdicts.achieved],
+    [words.verdicts.missed, verdicts.missed],
+    [words.verdicts.inconclusive, verdicts.inconclusive],
+  ] as const;
+  return (
+    <section aria-labelledby="outcome-coverage" className="tnum grid min-w-0 items-center gap-5 rounded-2xl bg-forest p-5 text-faint sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
+      <div>
+        <h2 className="text-ui font-semibold" id="outcome-coverage">{words.coverage}</h2>
+        <p className="mt-1 font-book text-4xl tracking-tight text-seed">{words.ratio(formatCount(assessed.length), formatCount(closed))}</p>
+        <p className="mt-2 max-w-[46ch] text-ui">{words.basis}</p>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-4 border-t border-faint/30 pt-4 sm:grid-cols-4 lg:border-t-0 lg:pt-0">
+        {counts.map(([label, count]) => (
+          <div key={label} className="flex min-w-0 flex-col-reverse justify-end gap-1 border-l border-faint/30 pl-3 text-ui">
+            <dt>{label}</dt>
+            <dd className="text-2xl font-semibold text-white">{formatCount(count)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Row({ row, projectId }: { row: OutcomeRow; projectId: string }) {
+  const [params] = useSearchParams();
+  const { t, language } = useLanguage();
+  const { assessment, id } = row;
+  function link(episode?: string) {
+    const search = new URLSearchParams(params);
+    search.set('epic', id);
+    if (episode) search.set('episode', episode);
+    else search.delete('episode');
+    const returnTarget = outcomeLink(id, episode);
+    return { to: { pathname: paths.epics(projectId), search: search.toString() }, state: { returnTarget }, 'data-outcome-link': returnTarget };
+  }
+  return (
+    <li className="grid min-w-0 grid-cols-1 items-start gap-3 px-4 py-4 sm:px-5 md:grid-cols-2 md:gap-6">
+      <div className="min-w-0">
+        <h3>
+          <Link {...link()} className="group flex min-h-11 w-fit max-w-full items-center gap-1 rounded-md font-semibold text-accent hover:underline">
+            <span className="min-w-0">
+              <span className="block font-mono text-xs font-normal text-ink-2">{id}</span>{' '}
+              {ticketTitle(row, language)}
+            </span>
+            <ChevronRight size={16} aria-hidden="true" className="shrink-0" />
+          </Link>
+        </h3>
+        <p className="mt-1 whitespace-pre-line text-ui text-ink">
+          <span className="sr-only">{t.epics.targetOutcome.listLabel} </span>{row.targetOutcome}
+        </p>
+      </div>
+      <div className="min-w-0">
+        <OutcomeAssessment outcome={row} />
+        {assessment.state === 'observed' ? (
+          <Link {...link(assessment.episodeId)} className="mt-1 inline-flex min-h-11 max-w-full items-center gap-1 rounded-md text-ui font-semibold text-accent underline-offset-4 hover:underline">
+            <span className="min-w-0">{t.metrics.weekly.see(assessment.episodeId, id)}</span>
+            <ArrowUpRight size={15} aria-hidden="true" className="shrink-0" />
+          </Link>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+const keepFocus = keepFocusInContent((area, gone) => !!gone && focusContainer(area.closest('main')?.querySelector('h1') ?? null));
+
+function Results({ projectId, report }: { projectId: string; report: ProjectOutcomesResponse }) {
+  const words = useT().epics.outcomes;
+  const { formatCount } = useFormat();
+  const summary = summarizeOutcomes(report.rows);
+  return (
+    <div ref={keepFocus} className="flex min-w-0 flex-col gap-5 wrap-anywhere">
+      {report.historyUnavailable ? <p role="status" className="text-ui text-warn">{words.history}</p> : null}
+      {report.rows.length ? <>
+        <Coverage summary={summary} />
+        {(['waiting', 'assessed', 'open'] as const).map((group) => summary[group].length ? (
+          <section key={group} aria-labelledby={`outcomes-${group}`} className="flex min-w-0 flex-col gap-2">
+            <SectionTitle id={`outcomes-${group}`}>{words[group]} · {formatCount(summary[group].length)}</SectionTitle>
+            <ul className="min-w-0 divide-y divide-line rounded-2xl border border-line bg-panel shadow-panel">
+              {summary[group].map((row) => <Row key={row.id} row={row} projectId={projectId} />)}
+            </ul>
+          </section>
+        ) : null)}
+        <p className="text-ui text-ink-2">{words.rule}</p>
+      </> : <Notice icon={Target} title={words.empty}>{words.emptyHint}</Notice>}
+    </div>
+  );
+}
+
+/** Précédent et lien de retour retrouvent le même contrôle, même après le chargement de la liste. */
+function useArrival(pending: boolean) {
+  const { key, state } = useLocation();
+  const visit = useVisits()?.get(key);
+  const target = useNavigationType() === 'POP' ? visit?.returnTarget : state?.outcomeTarget;
+  const served = useRef<string | null>(null);
+  useEffect(() => {
+    if (served.current === key || (target && pending)) return;
+    served.current = key;
+    if (!focusIsAdrift() && document.activeElement !== document.querySelector('main')) return;
+    const link = target && Array.from(document.querySelectorAll<HTMLElement>('[data-outcome-link]')).find((el) => el.dataset.outcomeLink === target);
+    if (link && focusElement(link)) return revealOnReturn(link, 'center');
+    const title = document.querySelector('main h1');
+    if (title && focusContainer(title)) revealOnReturn(title, 'start');
+  }, [key, target, pending]);
+}
+
+export function OutcomesView({ project }: { project: Project }) {
+  const { epics: { outcomes: words }, metrics: { weekly } } = useT();
+  const query = useOutcomes(project.id);
+  const retry = useRetryFocus(query);
+  useDocumentTitle(words.title, project.name);
+  useArrival(query.isPending);
+  return (
+    <Page
+      title={words.title}
+      description={words.description}
+      eyebrow={
+        <div className="-my-2 flex flex-wrap items-center justify-between gap-x-3">
+          <BackFromOutcomes projectId={project.id} />
+          <span className="wrap-anywhere text-ink-2">{project.name}</span>
+        </div>
+      }
+    >
+      {query.data ? <>
+        {query.isRefetchError ? <p role="status" className="text-ui text-warn">{weekly.stale}</p> : null}
+        <Results projectId={project.id} report={query.data} />
+      </> : query.isError ? <ErrorNotice error={query.error} title={words.error} onRetry={retry} /> : (
+        <div role="status" aria-busy="true" aria-label={words.loading}><Skeleton className="h-44 w-full" /></div>
+      )}
+    </Page>
+  );
+}

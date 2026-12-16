@@ -12,6 +12,7 @@ import type {
   IssuesResponse,
   LearningResponse,
   ProjectLearningResponse,
+  ProjectOutcomesResponse,
   NamedProjectsResponse,
   ProjectsResponse,
   SignalsResponse,
@@ -26,6 +27,7 @@ export const queryKeys = {
   /** Rangé sous la liste des tickets du Projet : invalider la liste invalide aussi les fiches. */
   issue: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId] as const,
   projectLearning: (projectId: string) => ['projects', projectId, 'issues', { learning: true }] as const,
+  outcomes: (projectId: string) => ['projects', projectId, 'issues', { outcomes: true }] as const,
   /** Un nouveau commit peut changer la preuve d'application ou l'Epic elle-même. */
   learning: (projectId: string, issueId: string) => ['projects', projectId, 'issues', issueId, 'learning'] as const,
   /** Rangée sous la fiche : la relire avec la liste des tickets du Projet relit aussi la chronologie. */
@@ -90,9 +92,19 @@ export function useProjectLearning(projectId: string) {
   });
 }
 
-/** La page Epic demande son apprentissage si le tableau y a vu sa clé. */
-export function useLearning(projectId: string, issueId: string) {
+/** Seul le suivi demande les bilans du Projet. Le direct les invalide avec les tickets. */
+export function useOutcomes(projectId: string) {
   return useQuery({
+    queryKey: queryKeys.outcomes(projectId),
+    queryFn: ({ signal }) => apiGet<ProjectOutcomesResponse>(`/api/projects/${encodeURIComponent(projectId)}/outcomes`, signal),
+    staleTime: 15_000,
+  });
+}
+
+/** La page Epic demande son apprentissage si le tableau y a vu sa clé. */
+export function useLearning(projectId: string, issueId: string, enabled: boolean) {
+  return useQuery({
+    enabled,
     queryKey: queryKeys.learning(projectId, issueId),
     queryFn: ({ signal }) => apiGet<LearningResponse>(
       `/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/learning`,

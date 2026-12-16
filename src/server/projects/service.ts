@@ -1,6 +1,5 @@
 import type { BriefLearning } from '../../domain/brief';
-import type { Learning } from '../../domain/learning';
-import type { Issue, IssueDetail, IssuesResponse, Project, ProjectLearningResponse, ProjectsResponse } from '../../shared/api';
+import type { Issue, IssueDetail, IssuesResponse, LearningResponse, Project, ProjectLearningResponse, ProjectOutcomesResponse, ProjectsResponse } from '../../shared/api';
 import type { ApiErrorDetail, ProjectReasonDetail } from '../../shared/errors';
 import { projectOrigin } from '../../shared/project-origin';
 import { projectReason } from '../../shared/project-reasons';
@@ -8,7 +7,7 @@ import { ReadAborted } from '../abort';
 import type { Config } from '../config';
 import { type DoltClient, type DoltDatabase, DoltNotFoundError, DoltQueryError, withOptions } from '../dolt/client';
 import { type ProjectHistory, readTicketHistories } from '../dolt/history';
-import { readLearning, readProjectLearning } from '../dolt/learning';
+import { readLearning, readProjectLearning, readProjectOutcomes } from '../dolt/learning';
 import { readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
 import { type Discovery, type DiscoveredProject, discoverProjects, reasonOf } from './discovery';
@@ -85,7 +84,9 @@ export interface ProjectService {
   /** Apprentissage du Projet pour le Bilan et le Brief, sur la voie des analyses (ADR 0013 et 0015). */
   projectLearning(projectId: string, options?: ReadOptions & { withOrigin?: boolean }): Promise<BriefLearning & ProjectLearningResponse>;
   /** Apprentissage d'une Epic, vérifications comprises (ADR 0012). */
-  learning(projectId: string, issueId: string, options?: ReadOptions): Promise<Learning | null>;
+  learning(projectId: string, issueId: string, options?: ReadOptions): Promise<LearningResponse['learning']>;
+  /** Suivi des Outcomes visés du Projet, à la demande (ADR 0019). */
+  outcomes(projectId: string, options?: ReadOptions): Promise<ProjectOutcomesResponse>;
   /** Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`). */
   histories(projectId: string, options?: ReadOptions): Promise<ProjectHistory>;
   /**
@@ -289,6 +290,8 @@ export function createProjectService(
       if (await databaseFingerprint(db.dir) !== before) return facts;
       return { ...facts, projectOrigin: projectOrigin(project) };
     }, options),
+
+    outcomes: (projectId, options) => read(projectId, (db) => readProjectOutcomes(db), options),
 
     learning: (projectId, issueId, options) =>
       read(projectId, async (db) => {

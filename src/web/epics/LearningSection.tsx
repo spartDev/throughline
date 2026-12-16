@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import type { LearningEpisode, LearningStep } from '../../domain/learning';
 import type { Evidence } from '../../domain/learning-input';
-import { useLearning } from '../data/hooks';
+import type { useLearning } from '../data/hooks';
 import { useFormat, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { keepFocusInContent, locationOf } from '../lib/zoneFocus';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
-import { paths, requestsVelocity, returnToBrief } from '../paths';
+import { paths, requestsVelocity, returnToBrief, returnToOutcomes } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
 import { returnToAnalysis } from '../weekly/WeeklyLink';
 import { Elapsed } from './Figure';
@@ -205,9 +205,8 @@ function useReturnToChange(loading: boolean) {
 }
 
 /** Une Epic sans clé ne monte pas la section. Les requêtes du tableau et de ses Enfants ne dépendent jamais de cette lecture. */
-export function LearningSection({ projectId, epicId }: { projectId: string; epicId: string }) {
-  const words = useT().epics.learning;
-  const query = useLearning(projectId, epicId);
+export function LearningSection({ projectId, epicId, query }: { projectId: string; epicId: string; query: ReturnType<typeof useLearning> }) {
+  const { learning: words, outcomes } = useT().epics;
   const retry = useRetryFocus(query);
   const section = useReturnToChange(query.isPending);
   const data = query.data;
@@ -216,6 +215,7 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
   const { state } = useLocation();
   const fromVelocity = requestsVelocity(params);
   const brief = returnToBrief(projectId, params);
+  const tracking = returnToOutcomes(projectId, params);
   const back = useT().shell.brief.actions.back;
   const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
@@ -239,15 +239,15 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
               aria-label={weekly.episode(episode.id)}
               className="min-w-0 scroll-mt-4 divide-y divide-line rounded-2xl border border-line bg-panel shadow-panel"
             >
-              {selected === episode.id && (brief || fromVelocity || params.has('week')) ? (
+              {selected === episode.id && (tracking || brief || fromVelocity || params.has('week')) ? (
                 <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-t-2xl bg-accent-soft px-4 text-ui font-semibold text-accent sm:px-5">
                   <span>{weekly.episode(episode.id)}</span>
                   <Link
                     className="inline-flex min-h-11 items-center underline"
-                    to={brief?.to ?? returnToAnalysis(projectId, params)}
-                    state={brief?.state ?? (fromVelocity ? { velocityTarget: state?.returnTarget } : undefined)}
+                    to={tracking?.to ?? brief?.to ?? returnToAnalysis(projectId, params)}
+                    state={tracking?.state ?? brief?.state ?? (fromVelocity ? { velocityTarget: state?.returnTarget } : undefined)}
                   >
-                    {brief ? back : fromVelocity ? velocity.back : weekly.back}
+                    {tracking ? outcomes.back : brief ? back : fromVelocity ? velocity.back : weekly.back}
                   </Link>
                 </div>
               ) : null}

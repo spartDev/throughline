@@ -1,17 +1,23 @@
 import { ABANDON_LINK_TYPES, DECLINED_LABEL } from '../../domain/abandon';
 import type { BriefLearning } from '../../domain/brief';
-import { analyzeLearning, type Learning, type TicketTrace } from '../../domain/learning';
+import { analyzeLearning, type TicketTrace } from '../../domain/learning';
 import { collectHistoryReferences, parseLearning, type LearningInput } from '../../domain/learning-input';
 import { isMeasured } from '../../domain/measured';
+import { assessTargetOutcome } from '../../domain/outcomes';
+import type { LearningResponse, ProjectOutcomesResponse } from '../../shared/api';
 import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
 import { ascendingDates } from './commit-dates';
 import { COMMITS_SQL, LINEAGE } from './history';
-import { asText, AT_HEAD, ISSUES_WITH_METADATA, LEARNING, LEARNING_KIND } from './reader';
+import { asText, AT_HEAD, issuesWithMetadata, LEARNING, LEARNING_KIND, TARGET_OUTCOME } from './reader';
 
-const episodeSql = (id?: string) => `
-  select id, ${id === undefined ? 'title,' : ''} issue_type, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
+// Le Bilan et le Brief n'ont pas besoin des cibles. L'Epic et le suivi lisent au même instant la cible et ses épisodes.
+const episodeSql = (id?: string, targets = id !== undefined) => `
+  select id, ${id === undefined ? 'title,' : ''} ${targets ? `status, ${TARGET_OUTCOME} as outcome,` : ''}
+         issue_type, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
          case when json_type(${LEARNING}) = 'OBJECT' then ${LEARNING} end as learning
-    from ${ISSUES_WITH_METADATA} where issue_type = 'epic' ${id === undefined ? 'order by id' : `and id = ${sqlString(id)}`}`;
+    from ${issuesWithMetadata(targets)}
+   where issue_type = 'epic' ${targets && id === undefined ? `and ${TARGET_OUTCOME} is not null` : ''}
+         ${id === undefined ? 'order by id' : `and id = ${sqlString(id)}`}`;
 
 /** Le direct peut avoir vu un commit postérieur au scan. Retrouver alors le préfixe au même HEAD que les Epics,
  * dans leur unique requête. La ligne du préfixe reste présente sans Epic, et réciproquement. Comme pour metadata,
@@ -27,9 +33,9 @@ const EPISODES_WITH_PREFIX = `
  * De la clé, l'historique ne lit que la présence. Du ticket, il faut aussi le type à la clôture et la continuité des statuts :
  * une création déjà fermée ou une recréation ne prouve aucune Transition. Ne jamais recourir aux dates de la fiche.
  */
-export function learningHistorySql(epicId: string | undefined, references: string[]): string[] {
+export function learningHistorySql(epicId: string | undefined, references: string[], closures: string[] = []): string[] {
   // La première présence de la clé n'est utile que sur la page Epic. Le bilan ne relit que les tickets cités.
-  const ids = epicId === undefined ? references : [epicId, ...references];
+  const ids = epicId === undefined ? [...new Set([...closures, ...references])] : [epicId, ...references];
   const presence = epicId === undefined ? '' : `, case when h.id = ${sqlString(epicId)} then ${LEARNING_KIND} end as learning_kind`;
   const tickets = references.map(sqlString).join(', ');
   const sqls = [
@@ -65,15 +71,17 @@ interface Snapshot {
  * Un label arrivé après coup suffit au tableau, mais ne date pas un Renoncement. Une cause incertaine laisse la date de
  * clôture comme borne pour le bilan. Un trou dans les statuts ou une horloge corrigée ne permettent même pas de la dater.
  */
-function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[], unknownIds: ReadonlySet<number>): TicketTrace | undefined {
+function transition(id: string, rows: Snapshot[], dates: (Date | undefined)[], unknownIds: ReadonlySet<number>) {
   const head = rows[0];
   if (!head || head.status !== 'closed') return;
   let kind: TicketTrace['kind'] = head.declined ? 'declined_ticket' : 'delivered_ticket';
+  let epic = true;
   for (const [index, row] of rows.entries()) {
     if (!row || !row.status) return;
+    epic &&= row.type === 'epic';
     if (row.status !== 'closed') {
       const at = dates[index - 1];
-      if (at) return { id, kind, at: at.getTime() };
+      if (at) return { epic, trace: { id, kind, at: at.getTime() } };
       return;
     }
     if (unknownIds.has(index) || row.unknownCause || !row.type || !isMeasured(row) || row.dropped || row.declined !== head.declined) kind = undefined;
@@ -122,12 +130,16 @@ function checkHistory(epicId: string | undefined, head: string, [log = [], recor
     if (row.hasLearning) firstRecordedAt = dates[index]?.toISOString();
   }
   const undatedClosures: string[] = [];
+  const epicClosures = new Map<string, number>();
   for (const [id, rows] of byId) {
-    const trace = transition(id, rows, dates, unknownIds);
-    if (trace) traces.push(trace);
+    const closure = transition(id, rows, dates, unknownIds);
+    if (closure) {
+      traces.push(closure.trace);
+      if (closure.epic) epicClosures.set(id, closure.trace.at);
+    }
     else if (rows[0]?.status === 'closed') undatedClosures.push(id);
   }
-  return { traces, firstRecordedAt, undatedClosures };
+  return { traces, firstRecordedAt, undatedClosures, epicClosures };
 }
 
 function inputOf(row: Row): LearningInput {
@@ -137,9 +149,9 @@ function inputOf(row: Row): LearningInput {
 }
 
 /** Une histoire indisponible n'efface pas les déclarations. L'abandon du demandeur remonte au service. */
-async function verify(db: DoltDatabase, id: string | undefined, head: string, local: Set<string>, now: number) {
+async function verify(db: DoltDatabase, id: string | undefined, head: string, local: Set<string>, now: number, closures?: string[]) {
   try {
-    const rows = await queryAll(db, learningHistorySql(id, [...local]), { lane: 'analysis' });
+    const rows = await queryAll(db, learningHistorySql(id, [...local], closures), { lane: 'analysis' });
     return checkHistory(id, head, rows, now);
   } catch (error) {
     if (!(error instanceof DoltQueryError)) throw error;
@@ -148,7 +160,7 @@ async function verify(db: DoltDatabase, id: string | undefined, head: string, lo
 }
 
 /** undefined pour une Epic inconnue, null en l'absence de la clé. Une histoire indisponible n'efface pas les déclarations. */
-export async function readLearning(db: DoltDatabase, id: string, now = Date.now()): Promise<Learning | null | undefined> {
+export async function readLearning(db: DoltDatabase, id: string, now = Date.now()): Promise<LearningResponse['learning'] | undefined> {
   const [row] = await db.query(episodeSql(id));
   // La collation du Projet peut ignorer la casse ou les accents.
   if (row?.id !== id || row.issue_type !== 'epic') return undefined;
@@ -157,8 +169,38 @@ export async function readLearning(db: DoltDatabase, id: string, now = Date.now(
   if (!input.episodes.length) return analyzeLearning(input, now);
   const local = new Set<string>();
   collectHistoryReferences(input, local);
-  const { traces, firstRecordedAt } = await verify(db, id, asText(row.head), local, now);
-  return { ...analyzeLearning(input, now, traces), firstRecordedAt };
+  const { traces, firstRecordedAt, epicClosures, historyUnavailable } = await verify(db, id, asText(row.head), local, now);
+  const learning = analyzeLearning(input, now, traces);
+  const outcome = assessTargetOutcome(asText(row.outcome), asText(row.status), learning, epicClosures?.get(id));
+  return { ...learning, firstRecordedAt, outcome, historyUnavailable };
+}
+
+/** ADR 0019. Une seule photographie, y compris les Epics sans apprentissage, puis au plus une
+ * vérification de lignée pour toutes les références et les dates de clôture qui datent un bilan. */
+export async function readProjectOutcomes(db: DoltDatabase, now = Date.now()): Promise<ProjectOutcomesResponse> {
+  const rows = await db.query(episodeSql(undefined, true), { lane: 'analysis' });
+  const local = new Set<string>();
+  const closures: string[] = [];
+  const epics = rows.flatMap((row) => {
+    const target = asText(row.outcome).trim();
+    if (row.issue_type !== 'epic' || !target) return [];
+    const id = asText(row.id);
+    const status = asText(row.status);
+    const input = row.learning_kind == null ? undefined : inputOf(row);
+    if (input?.episodes.some((episode) => episode.followUp?.observedAt)) {
+      collectHistoryReferences(input, local);
+      if (status === 'closed' && !id.includes('\0')) closures.push(id);
+    }
+    return [{ id, title: asText(row.title), status, target, input }];
+  });
+  const history = local.size || closures.length ? await verify(db, undefined, asText(rows[0]?.head), local, now, closures) : undefined;
+  return {
+    rows: epics.map(({ id, title, status, target, input }) => {
+      const learning = input && analyzeLearning(input, now, history?.traces);
+      return { id, title, ...assessTargetOutcome(target, status, learning, history?.epicClosures?.get(id))! };
+    }),
+    historyUnavailable: history?.historyUnavailable,
+  };
 }
 
 /** Une seule lecture des Epics, titre compris. La semaine et les âges sont calculés dans le navigateur. */

@@ -5,11 +5,13 @@ import type { ProjectService } from '../projects/service';
  * de `createProjectService`, sans aucun statut déclaré. Un test qui remplace `issues` (une lecture qui attend, échoue ou compte ses appels) agit
  * ainsi sur la route du kanban comme avant que le kanban ne rende aussi les statuts déclarés (bdesk-pz0.2) ; un `board` donné l'emporte.
  */
-export function withBoard(service: Omit<ProjectService, 'board' | 'learning' | 'projectLearning'> & Partial<Pick<ProjectService, 'board' | 'learning' | 'projectLearning'>>): ProjectService {
+type Derived = 'board' | 'learning' | 'projectLearning' | 'outcomes';
+export function withBoard(service: Omit<ProjectService, Derived> & Partial<Pick<ProjectService, Derived>>): ProjectService {
   return {
     board: async (projectId, options) => ({ issues: await service.issues(projectId, options), declaredStatuses: { handoff: [], others: [] } }),
     learning: async () => null,
     projectLearning: async () => ({ epicCount: 0, epics: [], traces: [] }),
+    outcomes: async () => ({ rows: [] }),
     ...service,
   };
 }
