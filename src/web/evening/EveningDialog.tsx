@@ -9,9 +9,9 @@ import { dialogOverlay } from '../ui/dialog';
 import { ActionButton } from './ActionButton';
 import { type Book, nextCreated, writeNote } from './book';
 import { Confirm } from './Confirm';
-import { type ContributionDraft, contributionDraft, prepare, ready, withoutContribution } from './contributions';
+import { availableWeek, type ContributionDraft, contributionDraft, prepare, ready, withoutContribution } from './contributions';
 import { ContributionForm, NoteForm } from './NoteForm';
-import { answers, type Draft, draftOf, type EpisodeChoice, hasAnswer, type Note, type NoteProject } from './notes';
+import { answers, type Contribution, type Draft, draftOf, type EpisodeChoice, hasAnswer, type Note, type NoteProject } from './notes';
 import { CopyNote, History, ReadNote } from './ReadNote';
 import { action, primary, surface } from './styles';
 
@@ -46,7 +46,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   const [panel, setPanel] = useState<Panel>(() => initialId ? { kind: 'read', id: initialId } : writing(day));
   const [confirm, setConfirm] = useState<Exit | { intent: 'remove' | 'both' | 'withdraw'; note: Note }>();
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<'conflict' | 'failed' | 'unverified' | 'saved' | 'removed' | 'prepared' | 'withdrawn'>();
+  const [feedback, setFeedback] = useState<'conflict' | 'failed' | 'unverified' | 'saved' | 'removed' | { prepared: Contribution } | 'withdrawn'>();
   const content = useRef<HTMLDivElement>(null);
   const note = panel.kind === 'read' ? book.notes.find(({ id }) => id === panel.id) : undefined;
   const draft = panel.kind === 'write' || panel.kind === 'prepare' ? panel : undefined;
@@ -57,20 +57,22 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   const conflict = source && book.problem !== 'blocked' && JSON.stringify(stored) !== JSON.stringify(draft?.base)
     && JSON.stringify(stored) !== JSON.stringify(source);
   const error = conflict ? 'conflict' : feedback === 'conflict' || feedback === 'failed' || feedback === 'unverified' ? feedback : undefined;
-  const success = feedback === 'withdrawn' ? evening.sharing.withdrawn
+  const success = feedback === 'withdrawn' && !note?.contribution ? evening.sharing.withdrawn
     : feedback === 'saved' || feedback === 'removed' ? evening[feedback] : undefined;
   // Une lecture ultérieure peut confirmer la version tentée. Ne jamais refermer le formulaire sur une saisie plus récente.
   useLayoutEffect(() => {
-    if (busy || feedback !== 'unverified' || !draft?.pending || !stored || JSON.stringify(stored) !== JSON.stringify(draft.pending)) return;
+    if (busy || !draft?.pending || !stored || JSON.stringify(stored) !== JSON.stringify(draft.pending)) return;
+    // Après un réessai refusé, l’écriture précédente peut être confirmée pour la première fois.
+    if (feedback !== 'unverified' && !(feedback === 'failed' && draft.draft !== draft.submitted)) return;
     if (draft.draft !== draft.submitted) {
       setPanel(draft.kind === 'write'
         ? { kind: 'write', initial: draftOf(day, stored), draft: draft.draft, base: stored }
         : { kind: 'prepare', initial: contributionDraft(stored, projects), draft: draft.draft, base: stored });
-      setFeedback(undefined);
+      if (feedback === 'unverified') setFeedback(undefined);
     } else {
       setConfirm(undefined);
       setPanel({ kind: 'read', id: stored.id });
-      setFeedback(draft.kind === 'prepare' ? 'prepared' : 'saved');
+      setFeedback(draft.kind === 'prepare' && stored.contribution ? { prepared: stored.contribution } : 'saved');
     }
   }, [busy, feedback, draft, stored, day, projects]);
   const blocker = useBlocker(dirty);
@@ -142,7 +144,8 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
       setFeedback('removed');
     } else {
       setPanel({ kind: 'read', id: after.id });
-      setFeedback(draft?.kind === 'prepare' ? 'prepared' : draft ? 'saved' : before?.contribution && !after.contribution ? 'withdrawn' : undefined);
+      if (draft?.kind === 'prepare' && after.contribution) setFeedback({ prepared: after.contribution });
+      else setFeedback(draft ? 'saved' : before?.contribution && !after.contribution ? 'withdrawn' : undefined);
     }
   }
 
@@ -152,6 +155,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
       if (error === 'conflict') return;
       const after = prepare(draft.base, draft.draft, projects);
       if (after) void persist(draft.base, after, draft.pending);
+      else refresh(); // Le fuseau peut avoir changé sans retour au premier plan.
       return;
     }
     if (!hasAnswer(draft.draft)) return;
@@ -221,6 +225,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
               <>
                 <ContributionForm note={draft.base} draft={draft.draft} projects={projects}
                   change={(value) => { if (!busy) setPanel({ ...draft, draft: value }); }} />
+                {!availableWeek(draft.draft.day) && <p role="alert" className="text-ui text-ink-2">{evening.sharing.wrongWeek}</p>}
                 {warning}
                 <div className="flex flex-wrap items-start justify-end gap-2">
                   <button type="button" className={action} onClick={() => leave('cancel')}>{evening.cancel}</button>
@@ -251,7 +256,8 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
                   <History notes={book.notes} projects={projects} read={(id) => show({ kind: 'read', id })} />
                 ) : note ? (
                   <ReadNote
-                    note={note} projects={projects} today={day} prepared={feedback === 'prepared'} edit={() => show(writing(day, note))}
+                    note={note} projects={projects} today={day} edit={() => show(writing(day, note))}
+                    prepared={typeof feedback === 'object' && JSON.stringify(feedback.prepared) === JSON.stringify(note.contribution)}
                     remove={() => setConfirm({ intent: note.contribution ? 'both' : 'remove', note })}
                     withdraw={() => setConfirm({ intent: 'withdraw', note })}
                     prepare={() => {
@@ -268,7 +274,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
             )}
           </div>
           {(confirm || blocking) && (
-            <Confirm
+            <Confirm fallbackFocus={focusStart}
               intent={!blocking && typeof confirm === 'object' ? confirm.intent : error === 'unverified' ? 'unverified' : 'discard'}
               observation={typeof confirm === 'object' && confirm.intent === 'withdraw' ? confirm.note.contribution?.observation : undefined}
               cancel={() => { setConfirm(undefined); if (blocking) blocker.reset(); }}

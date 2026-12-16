@@ -1,6 +1,6 @@
 import { ArrowUpRight, CalendarDays, Check, ChevronRight, Copy, Pencil, Trash2, Undo2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { addDays, MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
+import { addDays, mondayOf } from '../../domain/calendar';
 import { type Messages, useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
 import { SignalsLink } from '../pages/DecisionQueue';
@@ -8,7 +8,7 @@ import { paths } from '../paths';
 import { episodePath } from '../weekly/WeeklyLink';
 import { ActionButton } from './ActionButton';
 import { ContributionDetails } from './ContributionDetails';
-import { destinations, viewOf } from './contributions';
+import { availableWeek, destinations, viewOf } from './contributions';
 import { projectText } from './NoteForm';
 import { keyedQuestions, type Note, type NoteProject, sourceOf } from './notes';
 import { action } from './styles';
@@ -129,7 +129,7 @@ function ForReview({ note, projects, prepare, withdraw, today, prepared }: Omit<
   const available = destinations(note, projects);
   const known = context && sourceOf(context, available);
   const monday = mondayOf(item?.day ?? note.day);
-  const wrongWeek = monday < MIN_CUSTOM_DAY || monday > mondayOf(today);
+  const wrongWeek = !availableWeek(item?.day ?? note.day, today);
   const problem = wrongWeek ? words.wrongWeek
     : context && !known ? words.lost : !available.length ? words.unavailable : undefined;
   return (

@@ -1,5 +1,6 @@
-import { MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
+import { dayOf, MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
 import type { Messages } from '../i18n';
+import { browserTimeZone } from '../lib/instant';
 import { readBook, writeNote } from './book';
 import { type Contribution, isSourceKind, type Note, type NoteContext, type NoteProject, sourceKeys, sourceOf, visible } from './notes';
 
@@ -15,9 +16,9 @@ export function destinations(note: Note, projects: NoteProject[]) {
 }
 
 export function targetFor(note: Note, { id, origin }: Pick<NoteProject, 'id' | 'origin'>) {
-  const context = note.contribution?.context ?? note.context;
-  const episode = context?.project === id && context.origin === origin ? context.episode : null;
-  return { project: id, origin, episode };
+  // L’instantané prime sur une correction privée. En revenant à un autre Projet, retrouver l’épisode de la note.
+  const context = [note.contribution?.context, note.context].find((item) => item?.project === id && item.origin === origin);
+  return { project: id, origin, episode: context?.episode ?? null };
 }
 
 export function contributionDraft(note: Note, projects: NoteProject[]): ContributionDraft {
@@ -30,9 +31,14 @@ export function contributionDraft(note: Note, projects: NoteProject[]): Contribu
   };
 }
 
+export function availableWeek(day: string, today = dayOf(Date.now(), browserTimeZone())) {
+  const monday = mondayOf(day);
+  return monday >= MIN_CUSTOM_DAY && monday <= mondayOf(today);
+}
+
 export function ready(note: Note, draft: ContributionDraft, projects: NoteProject[]) {
   return draft.context && sourceOf(draft.context, destinations(note, projects))
-    && draft.day === (note.contribution?.day ?? note.day) && mondayOf(draft.day) >= MIN_CUSTOM_DAY
+    && draft.day === (note.contribution?.day ?? note.day) && availableWeek(draft.day)
     && isSourceKind(draft.sourceKind) && visible(draft.observation) && visible(draft.reference);
 }
 

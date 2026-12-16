@@ -1,9 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseLearning } from '../../domain/learning-input';
 import { queryKeys } from '../data/hooks';
 import type { Project } from '../data/types';
 import { withAsyncTimeout } from '../test/asyncTimeout';
-import { installFakeEventSource } from '../test/eventSource';
+import { FakeEventSource, installFakeEventSource } from '../test/eventSource';
 import { setBrowserLanguages } from '../test/languages';
 import { renderApp, stubApi } from '../test/render';
 import { withTimeZone } from '../test/timeZone';
@@ -40,9 +41,10 @@ const stored = () => readBook().notes[0]!;
 function serve(projects = [project, other]) {
   const requests = stubApi({ projects: { projects, ignored: [] } });
   const fallback = requests.getMockImplementation()!;
-  requests.mockImplementation(async (input) => String(input).endsWith('/learning')
-    ? Response.json({ epics: [], traces: [], epicCount: 0 })
-    : fallback(input));
+  requests.mockImplementation(async (input) => {
+    const project = projects.find(({ id }) => input === `/api/projects/${id}/learning`);
+    return project ? Response.json({ epics: [], traces: [], epicCount: 0, projectOrigin: projectOrigin(project) }) : fallback(input);
+  });
   return requests;
 }
 
@@ -221,6 +223,75 @@ describe('De la note au bilan', () => {
     expect(stored().questions[0]?.resolved).toBe(true);
   });
 
+  it('retrouve l’épisode de la note quand on choisit de nouveau son Projet', async () => {
+    const next = { ...other, origin: projectOrigin(other), canLink: true };
+    const redirected = prepare(prepared, { ...form, context: { project: next.id, origin: next.origin, episode: null } }, [next])!;
+    const { user } = await openNote(redirected);
+    await user.click(button('Modifier la contribution'));
+    await user.selectOptions(picker('Projet'), project.id);
+    expect(screen.getByText('Epic port-6 · Épisode nord')).toBeTruthy();
+    await user.click(button('Enregistrer la contribution'));
+    await screen.findByText('Contribution enregistrée.');
+    expect(stored().contribution?.context).toEqual(note.context);
+    await writeNote(stored(), prepared);
+    changed();
+    expect(screen.queryByText('Contribution enregistrée.')).toBeNull();
+    await user.click(button('Retirer du bilan'));
+    await user.click(button('Confirmer le retrait'));
+    await screen.findByText('Contribution retirée du bilan.');
+    await writeNote(stored(), prepared);
+    changed();
+    expect(screen.queryByText('Contribution retirée du bilan.')).toBeNull();
+  });
+
+  it('garde le brouillon si sa semaine devient future dans un autre fuseau', async () => {
+    await writeNote(null, { ...note, day: '2026-03-30' });
+    serve();
+    const { user } = renderApp('/');
+    await screen.findByRole('button', { name: 'Actualiser' });
+    await user.click(button('Brief du soir'));
+    await user.click(await screen.findByRole('button', { name: 'Historique' }));
+    await user.click(button(/À reprendre en privé/));
+    await user.click(button('Préparer pour le bilan'));
+    await user.selectOptions(picker('Type de source'), 'test_result');
+    enter('Référence de la preuve', proof);
+    expect(button('Ajouter au bilan').disabled).toBe(false);
+    try {
+      process.env.TZ = 'America/New_York';
+      fireEvent(window, new Event('focus'));
+      expect(button('Ajouter au bilan').disabled).toBe(true);
+      expect(screen.getByText(/indisponible dans le fuseau actuel/)).toBeTruthy();
+      expect(field('Référence de la preuve').value).toBe(proof);
+      expect(stored().contribution).toBeUndefined();
+    } finally {
+      process.env.TZ = 'Europe/Paris';
+    }
+  });
+
+  it('protège le texte initial ressaisi quand une écriture invérifiable a abouti et le réessai échoue', async () => {
+    const { user } = await openNote(prepared);
+    await user.click(button('Modifier la contribution'));
+    enter('Référence de la preuve', 'Fiche 18');
+    const read = localStorage.getItem.bind(localStorage);
+    const blocked = vi.spyOn(localStorage, 'getItem').mockImplementation((key) => {
+      const value = read(key);
+      if (key === EVENING_KEY + note.id && value?.includes('Fiche 18')) throw new DOMException('Accès');
+      return value;
+    });
+    await user.click(button('Enregistrer la contribution'));
+    await screen.findByText(/Vérification impossible/);
+    blocked.mockRestore();
+    enter('Référence de la preuve', proof);
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota'); });
+    await user.click(button('Enregistrer la contribution'));
+    await screen.findByText(/Modification non enregistrée/);
+    expect(stored().contribution?.reference).toBe('Fiche 18');
+    expect(field('Référence de la preuve').value).toBe(proof);
+    expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
   it('ne duplique pas une contribution en enregistrant une note en conflit à part', async () => {
     const { user } = await openNote(prepared);
     await user.click(button('Modifier'));
@@ -294,9 +365,12 @@ describe('Choix explicites dans le bilan', () => {
     for (const item of screen.getAllByRole('checkbox')) await user.click(item);
     expect(preview()).toContain('Deuxième observation');
     expect(preview()).toContain('Le quai est vide.');
+    screen.getByRole('checkbox', { description: /Le quai est vide/ }).focus();
+    await user.keyboard('[Space>]');
     const modified = { ...prepared, version: 2 as const, contribution: { ...prepared.contribution!, observation: 'Observation inattendue' } };
     await writeNote(prepared, modified);
     changed();
+    await user.keyboard('[/Space]');
     const row = screen.getByText('Observation inattendue').closest('li')!;
     expect(within(row).getByRole<HTMLInputElement>('checkbox').checked).toBe(false);
     expect(preview()).not.toContain('Observation inattendue');
@@ -327,6 +401,38 @@ describe('Choix explicites dans le bilan', () => {
     expect(write.mock.calls[0]![0]).not.toContain('Brief');
   });
 
+  it.each([true, false])('à la reconnexion, garde les faits sans y joindre la contribution d’un autre dossier (origine fournie %s)', async (marked) => {
+    await writeNote(null, prepared);
+    const requests = serve();
+    const { user, queryClient } = renderApp(url);
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    await screen.findByRole('checkbox');
+    act(() => FakeEventSource.latest.open());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await user.click(checkbox());
+    act(() => FakeEventSource.latest.fail({ retrying: true }));
+    // La liste des Projets reste en cache. Seule la lecture des faits révèle le changement de dossier.
+    const replacement = { ...project, path: '/ailleurs/port' };
+    const fact = 'Le nouveau quai est couvert.';
+    const input = parseLearning({ version: 1, episodes: [{ id: 'abri', evidence: [{
+      id: 'mesure', observation: fact, sourceKind: 'metric', availableAt: '2026-03-28T18:00:00Z', reference: 'Relevé 2',
+    }] }] });
+    const base = requests.getMockImplementation()!;
+    requests.mockImplementation(async (url) => String(url).endsWith('/learning')
+      ? Response.json({ epics: [{ id: 'port-2', title: 'Abri', input }], traces: [], epicCount: 1, projectOrigin: marked ? projectOrigin(replacement) : undefined })
+      : base(url));
+    act(() => FakeEventSource.latest.open());
+    await screen.findByText(fact);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(document.body.textContent).not.toContain(proof);
+    await user.click(button('Copier le bilan'));
+    expect(write.mock.calls[0]?.[0]).toContain(fact);
+    expect(write.mock.calls[0]?.[0]).not.toContain(proof);
+    requests.mockImplementation(base);
+    act(() => FakeEventSource.latest.emit());
+    expect((await screen.findByRole<HTMLInputElement>('checkbox')).checked).toBe(false);
+  });
+
   it('ne montre rien au Projet qui a repris le même identifiant', async () => {
     await writeNote(null, prepared);
     serve([{ ...project, path: '/ailleurs' }]);
@@ -334,6 +440,55 @@ describe('Choix explicites dans le bilan', () => {
     await screen.findByRole('button', { name: 'Copier le bilan' });
     expect(screen.queryByText('Du Brief du soir')).toBeNull();
     expect(document.body.textContent).not.toContain(proof);
+  });
+
+  it('rend le focus au titre du partage quand le bouton de retrait disparaît pendant la confirmation', async () => {
+    await writeNote(null, prepared);
+    serve();
+    const { user } = renderApp(url);
+    await user.click(await screen.findByRole('button', { name: 'Retirer du bilan' }));
+    await writeNote(prepared, note);
+    changed();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Copier en texte' })));
+  });
+
+  it('rend le focus au partage même quand le retrait reste en attente et finit par échouer', async () => {
+    setBrowserLanguages(['en']);
+    await writeNote(null, prepared);
+    serve();
+    const { user } = renderApp(url, { languageSwitch: true });
+    await user.click(await screen.findByRole('button', { name: 'Remove from review' }));
+    let refuse!: () => void;
+    const lock = new Promise<void>((_, reject) => { refuse = () => reject(new DOMException('Refus')); });
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: () => lock } });
+    try {
+      await user.click(button('Confirm removal'));
+      const heading = screen.getByRole('heading', { name: 'Copy as text' });
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      await act(async () => refuse());
+      await screen.findByText(/Changes not saved/);
+      expect(document.activeElement).toBe(heading);
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
+  it('signale un refus de copie tardif sans rétablir le texte décoché', async () => {
+    await writeNote(null, prepared);
+    serve();
+    const { user } = renderApp(url);
+    let refuse!: () => void;
+    const pending = new Promise<void>((_, reject) => { refuse = () => reject(new DOMException('Refus')); });
+    vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(pending);
+    await user.click(await screen.findByRole('checkbox'));
+    await user.click(screen.getByText('Aperçu du bilan'));
+    expect(preview()).toContain(proof);
+    await user.click(button('Copier le bilan'));
+    await user.click(checkbox());
+    await act(async () => refuse());
+    expect(screen.getByText(/Sélectionnez le texte de l’aperçu/)).toBeTruthy();
+    expect(preview()).not.toContain(proof);
   });
 
   it('garde les sources en texte simple dans l’aperçu anglais après un refus du presse-papiers', async () => {

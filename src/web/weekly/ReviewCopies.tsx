@@ -1,13 +1,13 @@
 import { Check, ClipboardCopy, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReviewWeek } from '../../domain/weekly';
+import { projectOrigin } from '../../shared/project-origin';
 import type { Project } from '../data/types';
-import { projectOrigin } from '../evening/notes';
 import { useLanguage, useT } from '../i18n';
 import { SectionTitle } from '../pages/Page';
 import { type Scope, useContributions } from './Contributions';
 
-type Result = { state: 'copying' | 'copied' | 'failed'; anonymous: boolean; text: string };
+type Result = { state: 'copying' | 'failed'; anonymous: boolean } | { state: 'copied'; anonymous: boolean; text: string };
 
 function Copy({ text, anonymous = false, state, copy }: {
   text: string; anonymous?: boolean; state?: Result['state']; copy: (anonymous: boolean) => void;
@@ -56,7 +56,8 @@ function Copies({ scope, full, anonymous, result, write }: Texts & {
 
   function state(redacted: boolean) {
     if (result?.state === 'copying') return 'copying';
-    if (result?.anonymous === redacted && result.text === (redacted ? anonymous : complete)) return result.state;
+    if (result?.anonymous !== redacted) return;
+    if (result.state !== 'copied' || result.text === (redacted ? anonymous : complete)) return result.state;
   }
 
   return (
@@ -70,10 +71,14 @@ function Copies({ scope, full, anonymous, result, write }: Texts & {
   );
 }
 
-export function ReviewCopies({ project, week, full, anonymous }: Texts & { project: Project; week: ReviewWeek }) {
+export function ReviewCopies({ project, week, learningOrigin, full, anonymous }: Texts & {
+  project: Project; week: ReviewWeek; learningOrigin?: string;
+}) {
   const { language, t } = useLanguage();
   const words = t.metrics.weekly;
-  const scope = { id: project.id, origin: projectOrigin(project), monday: week.from, zone: week.timeZone };
+  // Les faits et la liste des Projets peuvent se rafraîchir séparément, y compris à la reconnexion.
+  const origin = learningOrigin === projectOrigin(project) ? learningOrigin : undefined;
+  const scope = { id: project.id, origin, monday: week.from, zone: week.timeZone };
   const [result, setResult] = useState<Result>();
   const writing = useRef(false);
 
@@ -87,13 +92,12 @@ export function ReviewCopies({ project, week, full, anonymous }: Texts & { proje
   async function copy(redacted: boolean, text: string) {
     if (writing.current) return;
     writing.current = true;
-    const selection = { anonymous: redacted, text };
-    setResult({ ...selection, state: 'copying' });
+    setResult({ anonymous: redacted, state: 'copying' });
     try {
-      await navigator.clipboard.writeText(selection.text);
-      setResult({ ...selection, state: 'copied' });
+      await navigator.clipboard.writeText(text);
+      setResult({ anonymous: redacted, state: 'copied', text });
     } catch {
-      setResult({ ...selection, state: 'failed' });
+      setResult({ anonymous: redacted, state: 'failed' });
     } finally {
       writing.current = false;
     }

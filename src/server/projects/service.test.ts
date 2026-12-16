@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectOrigin } from '../../shared/project-origin';
 import { ReadAborted } from '../abort';
 import type { DoltClient, QueryOptions, Row } from '../dolt/client';
 import { assertReadOnly } from '../dolt/read-only';
@@ -72,6 +73,21 @@ function fakeDolt(rows: (sql: string) => Row[] = () => []): DoltClient & { queri
 
 const serviceFor = (dolt: DoltClient, rescanIntervalMs?: number) =>
   createProjectService({ roots: [root], projects: [], hiddenProjects: [] }, { dolt, rescanIntervalMs });
+
+it('joint aux faits l’origine de la base ouverte, sans lecture supplémentaire ni chemin', async () => {
+  project('port');
+  const dolt = fakeDolt();
+  const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, projects: serviceFor(dolt) });
+  try {
+    const response = await app.inject({ url: '/api/projects/port/learning' });
+    expect(response.json()).toEqual({
+      epics: [], traces: [], epicCount: 0, projectOrigin: projectOrigin({ path: join(root, 'port'), prefix: 'x' }),
+    });
+    expect(dolt.queries).toBe(2); // Un préfixe au scan initial, une lecture des Epics.
+  } finally {
+    await app.close();
+  }
+});
 
 describe('rescans provoqués par un Projet inconnu ou illisible', () => {
   beforeEach(() => {

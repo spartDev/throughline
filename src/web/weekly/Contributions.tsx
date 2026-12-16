@@ -11,7 +11,7 @@ import { keepFocusIn } from '../lib/zoneFocus';
 
 export interface Scope {
   id: string;
-  origin: string;
+  origin?: string;
   monday: string;
   zone: string;
 }
@@ -30,7 +30,8 @@ function reconcile(previous: Selection, items: ContributionView[]): Selection {
     const prior = seen.get(item.revision);
     if (prior && previous.chosen.has(item.revision) && sameContribution(prior, item)) chosen.add(item.revision);
   }
-  return { items, chosen, feedback: chosen.size < previous.chosen.size ? 'changed' : previous.feedback };
+  const replaced = previous.feedback === 'withdrawn' && items.some((item) => !seen.has(item.revision));
+  return { items, chosen, feedback: chosen.size < previous.chosen.size ? 'changed' : replaced ? undefined : previous.feedback };
 }
 
 const focusShare = () => focusContainer(document.getElementById('weekly-copy'));
@@ -41,7 +42,7 @@ export function useContributions({ id, origin, monday, zone }: Scope) {
   const t = useT();
   const { evening } = t;
   const words = evening.sharing;
-  const read = useCallback(() => readContributions({ id, origin }, monday), [id, origin, monday]);
+  const read = useCallback(() => origin ? readContributions({ id, origin }, monday) : [], [id, origin, monday]);
   const [selection, setSelection] = useState<Selection>(() => ({ items: read(), chosen: new Set() }));
   const [confirmation, setConfirmation] = useState<ContributionView>();
   const [busy, setBusy] = useState(false);
@@ -77,12 +78,12 @@ export function useContributions({ id, origin, monday, zone }: Scope) {
 
   async function remove(item: ContributionView) {
     setConfirmation(undefined);
+    if (!origin) return;
     setBusy(true);
     const result = await withdraw({ id, origin }, monday, item);
     const latest = read();
     setSelection((current) => ({ ...reconcile(current, latest), feedback: result === 'ok' ? 'withdrawn' : result }));
     setBusy(false);
-    if (result === 'ok') focusShare();
   }
 
   /** L'événement storage peut arriver après le clic. Relire sans attendre, avant toute écriture du presse-papiers. */
@@ -104,8 +105,9 @@ export function useContributions({ id, origin, monday, zone }: Scope) {
           </h3>
           <p className="mt-1 text-ui text-ink-2">{words.selection}</p>
           <ul className="mt-3 divide-y divide-line border-t border-line">
+            {/* Remonter la case si le texte change entre l’appui sur Espace et son relâchement. Seule la projection du bilan sert de clé. */}
             {items.map((item, index) => (
-              <li key={item.revision} ref={keepShareFocus} className="min-w-0 pt-3">
+              <li key={JSON.stringify(item)} ref={keepShareFocus} className="min-w-0 pt-3">
                 <div id={heading + index}><ContributionDetails item={item} /></div>
                 <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
                   <label className="flex min-h-11 cursor-pointer items-center gap-2 text-ui font-semibold">
@@ -127,7 +129,7 @@ export function useContributions({ id, origin, monday, zone }: Scope) {
         <p role="alert" className="rounded-lg bg-danger-soft p-2 text-ink">{feedback === 'changed' ? words.changed : evening[feedback]}</p>
       ) : null}
       {confirmation && (
-        <Confirm intent="withdraw" observation={confirmation.observation} cancel={() => setConfirmation(undefined)} accept={() => void remove(confirmation)} />
+        <Confirm intent="withdraw" fallbackFocus={focusShare} observation={confirmation.observation} cancel={() => setConfirmation(undefined)} accept={() => void remove(confirmation)} />
       )}
     </>
   );

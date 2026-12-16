@@ -11,9 +11,10 @@ interface Props {
   accept: () => void;
   cancel: () => void;
   observation?: string;
+  fallbackFocus?: () => void;
 }
 
-export function Confirm({ intent, accept, cancel, observation }: Props) {
+export function Confirm({ intent, accept, cancel, observation, fallbackFocus }: Props) {
   const { evening } = useT();
   const { sharing } = evening;
   const [from] = useState(() => document.activeElement);
@@ -29,7 +30,10 @@ export function Confirm({ intent, accept, cancel, observation }: Props) {
       <Dialog.Portal>
         <Dialog.Overlay className={dialogOverlay} />
         <Dialog.Content className={cx(surface, 'max-w-[25rem] p-4 sm:p-6')} role="alertdialog"
-          onCloseAutoFocus={(event) => { event.preventDefault(); focusElement(from); }}>
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!focusElement(from)) fallbackFocus?.();
+          }}>
           <Dialog.Title className="text-lg font-bold">{title}</Dialog.Title>
           <Dialog.Description className="mt-1 text-ink-2">{hint}</Dialog.Description>
           {observation && <p className="mt-2 line-clamp-3 rounded-lg bg-well p-2 whitespace-pre-line">{observation}</p>}
