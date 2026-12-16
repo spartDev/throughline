@@ -421,6 +421,10 @@ _English_: Decision queue
 La présentation de « À regarder » à l'ouverture de l'application, à toute heure. Le jour et la salutation suivent l'heure du navigateur. Le nombre de validations, les attentes au-delà de 24 h et la charge contre la Capacité de décision sont ceux du dernier calcul. Avant la file, le Brief rappelle les Arbitrages de changement qui attendent leur application depuis au moins 168 heures et les effets à mesurer depuis la dernière application fiable de chaque Épisode d’apprentissage sans bilan humain valide (ADR 0015). Ces rappels ont leurs propres effectifs. Le Brief distingue une File de décisions vide, l'absence de statut À valider, une lecture partielle et une file indisponible. Il met en avant la plus ancienne demande détaillée avec ses pièces, puis les suivantes dans l'ordre de la file. Le titre du ticket ne dit pas quelle question trancher. Ouvrir le ticket ne prend aucune Décision. Les Questions bloquantes viennent ensuite, avant « Depuis votre dernière visite » et les autres Signaux.
 _English_: Morning brief
 
+**Brief du soir**:
+Un carnet personnel accessible depuis « À regarder » à toute heure. Une note datée peut réunir ce qu’on a appris, les décisions prises et les questions ouvertes, avec un Projet ou un Épisode d’apprentissage en contexte. Elle reste dans le navigateur. Dès le lendemain dans le Fuseau de l’utilisateur, « À reprendre » rappelle les questions encore ouvertes. On peut les résoudre et les rouvrir une à une (ADR 0016).
+_English_: Evening brief
+
 **Renoncement**:
 Un ticket fermé que l'utilisateur a décidé de ne pas faire, marqué à sa clôture par le label `declined`. Ce n'est ni une Livraison ni un Abandon. Rien n'est rétroactif : un « won't fix » sans ce label reste une Livraison, et la cause ne se devine jamais au texte de la raison de clôture. Un ticket qui porte aussi un lien « doublon de » ou « remplacé par » est un Abandon, pas un Renoncement. Un Bug d'origine le reste s'il devient un Renoncement : il constate un défaut qu'on décide de ne pas corriger, alors qu'un bug en Abandon décrit le même défaut qu'un autre bug.
 _English_: Decline
@@ -477,6 +481,7 @@ _Avoid_: Débit, vélocité de livraison
 - Une **Epic** peut porter un **Outcome visé** ; ses **Livraisons** et son **Avancement** ne disent pas s'il est atteint ; l'onglet Décisions compte, au **Dernier commit** et quelle que soit la période, la part des **Epics** démarrées (un **Enfant** au moins l'a été) qui en portent un
 - La **Porte humaine saturée** compare les tickets À valider de tous les **Projets** à la **Capacité de décision**
 - Le **Brief du matin** présente la **File de décisions** de tous les **Projets** et distingue les **Barrières** humaines des tickets À valider
+- Les notes du **Brief du soir** laissent inchangés les **Épisodes d’apprentissage**, le **Bilan hebdomadaire**, **Learning Velocity** et la **File de décisions**. Les questions ouvertes sont distinctes des Questions bloquantes. Les décisions consignées ne constituent pas des **Décisions** au sens du flux
 - Les rappels des **Épisodes d’apprentissage** dans le **Brief du matin** ne comptent ni dans la **File de décisions** ni dans la **Capacité de décision**
 - La **File de décisions** range les tickets À valider ; son compte, celui de tous les **Projets**, se mesure à la **Capacité de décision** ; une **Validation qui attend** s'y marque sur sa ligne
 - Les **Statuts de relais** sont des **Statuts de travail** : leur temps compte dans le **Cycle Time**, et un ticket n'est que dans un statut à la fois

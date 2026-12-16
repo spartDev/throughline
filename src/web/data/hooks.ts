@@ -208,8 +208,8 @@ export function useChronology(projectId: string | undefined, issueId: string | u
 }
 
 /** Les Signaux d'un Projet, ou de la Vue globale sans `projectId`, dans le fuseau du navigateur, avec la File de décisions : ceux des pages « À regarder ». */
-export function useSignals(projectId?: string) {
-  return useQuery(signalsQuery(projectId, browserTimeZone(), { decisionQueue: true, brief: projectId === undefined }));
+export function useSignals(projectId?: string, enabled = true) {
+  return useQuery({ ...signalsQuery(projectId, browserTimeZone(), { decisionQueue: true, brief: projectId === undefined }), enabled });
 }
 
 /** Ce qu'un ticket a de Signaux : sa Dérive et son Blocage long, que sa carte et son Panneau montrent. */

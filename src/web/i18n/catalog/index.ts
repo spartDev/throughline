@@ -23,11 +23,13 @@
 import type { Language } from '../language';
 import { epics } from './epics';
 import { errors } from './errors';
+import { evening } from './evening';
 import { kanban } from './kanban';
 import { metrics } from './metrics';
 import { shell } from './shell';
 
 export interface Messages {
+  evening: (typeof evening)['fr'];
   shell: (typeof shell)['fr'];
   kanban: (typeof kanban)['fr'];
   epics: (typeof epics)['fr'];
@@ -36,6 +38,7 @@ export interface Messages {
 }
 
 const messagesIn = (language: Language): Messages => ({
+  evening: evening[language],
   shell: shell[language],
   kanban: kanban[language],
   epics: epics[language],
