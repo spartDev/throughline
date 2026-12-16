@@ -34,8 +34,24 @@ interface Question {
   resolved: boolean;
 }
 
-export interface Note {
-  version: 1;
+export const sourceKeys = {
+  user_observation: 'userObservation', metric: 'metric', test_result: 'testResult', interview: 'interview',
+} as const;
+
+export type SourceKind = keyof typeof sourceKeys;
+export const isSourceKind = (value: unknown): value is SourceKind => typeof value === 'string' && Object.hasOwn(sourceKeys, value);
+
+/** L'instantané est indépendant de la date, du contexte et du texte actuels de la note. */
+export interface Contribution {
+  revision: string;
+  day: CivilDay;
+  context: Required<NoteContext>;
+  observation: string;
+  sourceKind: SourceKind;
+  reference: string;
+}
+
+export type Note = ({ version: 1; contribution?: never } | { version: 2; contribution: Contribution }) & {
   id: string;
   created: number;
   day: CivilDay;
@@ -43,7 +59,7 @@ export interface Note {
   learned: string;
   decisions: string;
   questions: Question[];
-}
+};
 
 export type Draft = Pick<Note, 'day' | 'context' | 'learned' | 'decisions'> & { questions: string };
 

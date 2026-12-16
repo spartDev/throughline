@@ -210,7 +210,7 @@ export function bucketsOf(period: Period, unit: MetricsBucketUnit, timeZone: str
  */
 export function weeksUntil(now: number, count: number, timeZone: string): Period[] {
   const today = dayOf(now, timeZone);
-  const monday = addDays(today, -weekdayIndex(today));
+  const monday = mondayOf(today);
   return Array.from({ length: count }, (_, i) => {
     const from = addDays(monday, 7 * (i + 1 - count));
     return periodOf(from, addDays(from, 6), timeZone);
@@ -225,6 +225,11 @@ function periodOf(from: CivilDay, to: CivilDay, timeZone: string): Period {
     start: startOfDay(from, timeZone),
     end: startOfDay(addDays(to, 1), timeZone),
   };
+}
+
+/** Le lundi d'une date civile, indépendamment du fuseau au moment de la relecture. */
+export function mondayOf(day: CivilDay): CivilDay {
+  return addDays(day, -weekdayIndex(day));
 }
 
 /** 0 pour le lundi, 6 pour le dimanche. */

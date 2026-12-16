@@ -1,6 +1,6 @@
-import { addDays } from '../../domain/calendar';
+import { addDays, MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
 import { withStorage } from '../lib/storage';
-import { type Note, visible } from './notes';
+import { isSourceKind, type Note, visible } from './notes';
 
 export const EVENING_KEY = 'throughline:evening:';
 const MAX_CREATED = Date.UTC(10000, 0, 1) - 1;
@@ -28,10 +28,21 @@ function context(item: unknown) {
   return episode === null || (record(episode) && identifier(episode.epic) && identifier(episode.id));
 }
 
+const day = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && addDays(value, 0) === value;
+
+function contribution(item: unknown) {
+  return record(item) && typeof item.revision === 'string' && /^[0-9a-f]{32}$/.test(item.revision)
+    && day(item.day) && mondayOf(item.day) >= MIN_CUSTOM_DAY
+    && record(item.context) && context(item.context) && item.context.origin !== undefined
+    && isSourceKind(item.sourceKind) && typeof item.observation === 'string' && visible(item.observation)
+    && typeof item.reference === 'string' && visible(item.reference);
+}
+
 function valid(item: unknown): item is Note {
-  return record(item) && item.version === 1 && identifier(item.id) && typeof item.created === 'number' && Number.isSafeInteger(item.created)
+  return record(item) && (item.version === 1 ? item.contribution === undefined : item.version === 2 && contribution(item.contribution))
+    && identifier(item.id) && typeof item.created === 'number' && Number.isSafeInteger(item.created)
     && item.created >= 0 && item.created <= MAX_CREATED
-    && typeof item.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.day) && addDays(item.day, 0) === item.day
+    && day(item.day)
     && context(item.context) && typeof item.learned === 'string' && typeof item.decisions === 'string'
     && Array.isArray(item.questions) && item.questions.every(question)
     && (visible(item.learned) || visible(item.decisions) || item.questions.length > 0);

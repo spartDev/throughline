@@ -1,7 +1,11 @@
 import { Check, ClipboardCopy, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { useT } from '../i18n';
+import type { ReviewWeek } from '../../domain/weekly';
+import type { Project } from '../data/types';
+import { projectOrigin } from '../evening/notes';
+import { useLanguage, useT } from '../i18n';
 import { SectionTitle } from '../pages/Page';
+import { type Scope, useContributions } from './Contributions';
 
 type Result = { state: 'copying' | 'copied' | 'failed'; anonymous: boolean; text: string };
 
@@ -37,8 +41,39 @@ function Copy({ text, anonymous = false, state, copy }: {
   );
 }
 
-export function ReviewCopies({ scope, full, anonymous }: { scope: string; full: string; anonymous: string }) {
-  const words = useT().metrics.weekly;
+interface Texts { full: string; anonymous: string }
+
+function Copies({ scope, full, anonymous, result, write }: Texts & {
+  scope: Scope; result?: Result; write: (redacted: boolean, text: string) => void;
+}) {
+  const contributions = useContributions(scope);
+  const complete = contributions.text ? [full, contributions.text].join('\n\n') : full;
+
+  function copy(redacted: boolean) {
+    if (redacted) write(true, anonymous);
+    else if (contributions.verify()) write(false, complete);
+  }
+
+  function state(redacted: boolean) {
+    if (result?.state === 'copying') return 'copying';
+    if (result?.anonymous === redacted && result.text === (redacted ? anonymous : complete)) return result.state;
+  }
+
+  return (
+    <>
+      {contributions.panel}
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <Copy text={complete} state={state(false)} copy={copy} />
+        <Copy anonymous text={anonymous} state={state(true)} copy={copy} />
+      </div>
+    </>
+  );
+}
+
+export function ReviewCopies({ project, week, full, anonymous }: Texts & { project: Project; week: ReviewWeek }) {
+  const { language, t } = useLanguage();
+  const words = t.metrics.weekly;
+  const scope = { id: project.id, origin: projectOrigin(project), monday: week.from, zone: week.timeZone };
   const [result, setResult] = useState<Result>();
   const writing = useRef(false);
 
@@ -49,10 +84,10 @@ export function ReviewCopies({ scope, full, anonymous }: { scope: string; full: 
   }, [result]);
 
   // Un seul presse-papiers, même lors d’un changement de semaine. Écrire pendant le geste permet aussi la copie sur Safari.
-  async function copy(redacted: boolean) {
+  async function copy(redacted: boolean, text: string) {
     if (writing.current) return;
     writing.current = true;
-    const selection = { anonymous: redacted, text: redacted ? anonymous : full };
+    const selection = { anonymous: redacted, text };
     setResult({ ...selection, state: 'copying' });
     try {
       await navigator.clipboard.writeText(selection.text);
@@ -64,19 +99,11 @@ export function ReviewCopies({ scope, full, anonymous }: { scope: string; full: 
     }
   }
 
-  function state(redacted: boolean) {
-    if (result?.state === 'copying') return 'copying';
-    if (result?.anonymous === redacted && result.text === (redacted ? anonymous : full)) return result.state;
-  }
-
   return (
     <section className="flex min-w-0 flex-col gap-3 wrap-anywhere" aria-labelledby="weekly-copy">
       <SectionTitle id="weekly-copy">{words.share}</SectionTitle>
       <p className="text-ink-2">{words.privacy}</p>
-      <div key={scope} className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <Copy text={full} state={state(false)} copy={copy} />
-        <Copy anonymous text={anonymous} state={state(true)} copy={copy} />
-      </div>
+      <Copies key={JSON.stringify([scope, language])} scope={scope} full={full} anonymous={anonymous} result={result} write={copy} />
     </section>
   );
 }
