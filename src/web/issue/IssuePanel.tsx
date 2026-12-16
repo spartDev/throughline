@@ -33,7 +33,7 @@ import { useClosePanel } from './useClosePanel';
 const NARROW_SCREEN = '(max-width: 767.98px)';
 
 /**
- * Le panneau d'un ticket (`/p/<projet>/t/<id>`), posé sur le kanban : un panneau latéral sur desktop, l'écran entier sur
+ * Le panneau d'un ticket (`/p/<projet>/t/<id>`), à côté du kanban sur desktop, en plein écran sur
  * mobile. Lecture seule. Sa vie tient à l'adresse : il s'ouvre quand elle l'est (carte, lien, adresse collée), « Retour »
  * ou Échap le ferment (voir `useClosePanel`).
  *
@@ -48,8 +48,8 @@ const NARROW_SCREEN = '(max-width: 767.98px)';
  * - Échap le ferme par le registre des raccourcis : le raccourci n'existe que tant que le panneau est ouvert, il passe avant
  *   celui du tableau (qui désélectionne une carte : `priority`, quel que soit l'ordre où chacun s'est enregistré) et se tait
  *   sous la palette ou l'aide, qui se ferment d'abord. Fermé, le panneau laisse à Échap du tableau sa désélection.
- * - Selon l'écran, il est une couche posée sur la page ou une boîte de dialogue modale, et le dit (`aria-modal`) : le registre des
- *   raccourcis le lit. Sur écran large (`aria-modal="false"`), le tableau dessous reste utilisable : l'aide (?) et la navigation
+ * - Selon l'écran, il partage la page avec le tableau ou forme une boîte de dialogue modale, et le dit (`aria-modal`) : le registre des
+ *   raccourcis le lit. Sur écran large (`aria-modal="false"`), le tableau à gauche reste utilisable : l'aide (?) et la navigation
  *   (g …) valent même quand le panneau a le focus, alors que les touches du tableau (j, k, h, l, Entrée) se taisent, pour ne pas
  *   lui voler le focus. Sur écran étroit (`aria-modal="true"`, la page est inerte), il garde le clavier comme la palette et l'aide :
  *   Échap le ferme et ⌘K ouvre la palette, la navigation d'un écran étroit ; ni l'aide ni « g … » ne passent derrière un écran plein.
@@ -108,7 +108,20 @@ export function IssuePanel() {
   const narrow = useMediaQuery(NARROW_SCREEN);
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (narrow && panel) return inertOutside(panel);
+    if (!panel) return;
+    if (narrow) return inertOutside(panel);
+
+    // Réserver la place de la fiche réorganise le tableau et peut raccourcir la page. Retenir sa position avant ce changement,
+    // puis la rétablir quand le tableau retrouve toute sa largeur. Les liens de la fiche gardent la même vue partagée.
+    const main = panel.closest('main');
+    const area = main?.closest('[data-scroll-area]');
+    if (!main || !area) return;
+    const top = area.scrollTop;
+    main.setAttribute('data-issue-split', '');
+    return () => {
+      main.removeAttribute('data-issue-split');
+      area.scrollTop = top;
+    };
   }, [narrow]);
 
   // Le focus : pris à l'ouverture, à chaque ticket (celui qu'un lien du panneau avait est parti avec l'ancien contenu),
@@ -119,11 +132,19 @@ export function IssuePanel() {
   const navigationType = useNavigationType();
   const [origin, setOrigin] = useState(() => ({ key, opener: panelOpener(state, navigationType === 'POP') }));
   if (origin.key !== key) setOrigin({ key, opener: panelOpener(state, navigationType === 'POP', origin.opener) });
+  const initialOpener = useRef(origin.opener);
   const opener = useRef(origin.opener);
   useEffect(() => {
     opener.current = origin.opener;
   });
-  useEffect(() => () => restoreFocus(opener.current), []);
+  useEffect(() => () => {
+    restoreFocus(opener.current, initialOpener.current);
+    // Une autre carte a pris la suite dans la vue partagée. Sa ligne dans le tableau déployé peut être loin
+    // de la position de départ. La carte d'origine, elle, doit retrouver sa position exacte.
+    if (document.activeElement !== initialOpener.current) {
+      document.activeElement?.closest('[data-card-id]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, []);
   useEffect(() => {
     retrying.current = false; // un réessai attendait la fiche d'un autre ticket : son issue n'est plus celle-ci
     panelRef.current?.focus({ preventScroll: true });
@@ -176,7 +197,7 @@ export function IssuePanel() {
       aria-labelledby={loading ? idId : `${idId} ${titleId}`}
       aria-modal={narrow}
       tabIndex={-1}
-      className="fixed inset-0 z-40 flex animate-[panel-fade-in_140ms_ease-out] flex-col bg-panel outline-none md:inset-y-2 md:left-auto md:right-2 md:w-[min(42rem,calc(100vw-1rem))] md:animate-[panel-in_160ms_cubic-bezier(0.2,0.8,0.2,1)] md:rounded-[20px] md:border md:border-line md:shadow-float"
+      className="fixed inset-0 z-40 flex animate-[panel-fade-in_140ms_ease-out] flex-col bg-panel outline-none md:animate-[panel-in_160ms_cubic-bezier(0.2,0.8,0.2,1)] md:rounded-[20px] md:border md:border-line md:shadow-float"
     >
       <header className="flex items-center gap-2 rounded-t-[inherit] border-b border-line bg-canvas px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:px-6">
         <ProjectTile project={project} size={26} />
@@ -269,10 +290,13 @@ export function IssuePanel() {
  * dont le lien a ouvert le panneau, retirée avec lui). Si l'origine est le lien d'une carte qu'un commit a changée de colonne
  * pendant que le panneau était ouvert, ce lien est retiré, et c'est la carte, là où elle est maintenant, qui reçoit le focus ; le contenu principal
  * quand elle n'est pas à l'écran (la colonne d'arrivée est cachée sur un écran étroit, le ticket est supprimé : voir `focusCardOrZone`). Si le focus est
- * allé ailleurs de lui-même (un lien de la barre latérale, une autre carte, une autre page), on n'y touche pas.
+ * allé ailleurs de lui-même (un lien du bandeau, une autre carte, une autre page), on n'y touche pas.
  */
-function restoreFocus(opener: Element | null): void {
+function restoreFocus(opener: Element | null, initial: Element | null): void {
   if (!focusIsAdrift() || focusElement(opener)) return;
+  // Si l'adresse de retour impose une autre colonne, la dernière carte choisie en vue partagée
+  // peut y être masquée. Reprendre alors la carte d'ouverture sans réécrire l'historique.
+  if (opener?.isConnected && opener.closest('section[data-shown="false"]') && initial?.closest('[data-card-id]') && focusElement(initial)) return;
   const main = document.querySelector('main');
   if (main) focusCardOrZone(main, opener ?? undefined);
 }

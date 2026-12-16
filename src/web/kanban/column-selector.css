@@ -11,3 +11,9 @@
     transparent
   );
 }
+
+/* En paysage sur un petit écran, conserver la première carte entre le sélecteur et les onglets. */
+@media (max-height: 24rem) and (max-width: 47.999rem) {
+  [data-column-selector] { padding-block: 0.125rem; }
+  section[data-column] > header { padding-block: 0.25rem; }
+}

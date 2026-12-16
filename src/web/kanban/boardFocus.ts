@@ -47,7 +47,7 @@ interface OpeningCard {
 export const openedFromCard = (id: string, project: string): { openedFromCard: OpeningCard } => ({ openedFromCard: { id, project } });
 
 /** La carte que `state` dit avoir ouvert l'entrée (voir `openedFromCard`), ou `null`. L'état d'une entrée vient du navigateur, qui le garde d'un rechargement à l'autre : on ne se fie pas à sa forme. */
-function openingCard(state: unknown): OpeningCard | null {
+export function openingCard(state: unknown): OpeningCard | null {
   const opening = typeof state === 'object' && state !== null && 'openedFromCard' in state ? state.openedFromCard : null;
   if (typeof opening !== 'object' || opening === null || !('id' in opening) || !('project' in opening)) return null;
   const { id, project } = opening;

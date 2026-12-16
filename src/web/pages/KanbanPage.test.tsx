@@ -921,6 +921,50 @@ describe('le sélecteur de colonne (mobile)', () => {
     expect(router.state.historyAction).toBe('REPLACE');
   });
 
+  it.each(['mobile', 'bureau'])('le choix d’une colonne remonte son début sous le sélecteur collant sur %s', async (mode) => {
+    stubTickets();
+    const { user } = await openBoard('/p/bdesk/kanban?col=done');
+    const strip = selector().closest('[data-column-selector]') as HTMLElement;
+    const area = strip.closest('[data-scroll-area]') as HTMLElement;
+    if (mode === 'bureau') area.style.overflowY = 'auto';
+    const scroller = mode === 'bureau' ? area : document.documentElement;
+    // Mesures d'une colonne remontée hors de la vue. Le sélecteur reste collé sous la navigation.
+    vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 56, 288, 70));
+    vi.spyOn(column('Prêt'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -153, 288, 900));
+    const ready = within(selector()).getByRole('button', { name: /^Prêt/ });
+    scroller.scrollTop = 600;
+    try {
+      await user.click(ready);
+      await waitFor(() => expect(shown()).toEqual(['ready']));
+      expect(scroller.scrollTop).toBe(600 - 153 - 126);
+      expect(document.activeElement).toBe(ready);
+
+      // Réactiver la même colonne ou parcourir les cartes avec h/l garde le défilement à la main du clavier.
+      scroller.scrollTop = 500;
+      await user.click(ready);
+      expect(scroller.scrollTop).toBe(500);
+      await user.keyboard('l');
+      await waitFor(() => expect(shown()).toEqual(['inProgress']));
+      expect(scroller.scrollTop).toBe(500);
+    } finally {
+      scroller.scrollTop = 0;
+    }
+  });
+
+  it('un changement de colonne ne fait pas sauter une première carte déjà visible', async () => {
+    stubTickets();
+    const { user } = await openBoard('/p/bdesk/kanban?col=done');
+    const strip = selector().closest('[data-column-selector]')!;
+    const area = strip.closest('[data-scroll-area]') as HTMLElement;
+    area.style.overflowY = 'auto';
+    area.scrollTop = 125;
+    vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 288, 70));
+    vi.spyOn(column('Prêt'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 166, 288, 900));
+    await user.click(within(selector()).getByRole('button', { name: /^Prêt/ }));
+    await waitFor(() => expect(shown()).toEqual(['ready']));
+    expect(area.scrollTop).toBe(125);
+  });
+
   it('rouvre la colonne de l’adresse', async () => {
     stubTickets();
     await openBoard('/p/bdesk/kanban?col=done');

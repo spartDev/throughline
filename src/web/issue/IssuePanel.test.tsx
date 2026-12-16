@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../data/hooks';
 import type { ApiSignal } from '../data/types';
 import { withAsyncTimeout } from '../test/asyncTimeout';
+import { rulesFor } from '../test/compiledCss';
 import { bdeskIssues, chronology, issue, issueDetail, mpmIssues, projectsResponse } from '../test/fixtures';
 import { failRequests, httpFailure, renderApp, stubApi } from '../test/render';
 import { withTimeZone } from '../test/timeZone';
@@ -1459,6 +1460,7 @@ describe('le panneau d’un ticket : écran étroit (mobile) et large (bureau)',
     const dialog = await openPanel(/Shell UI façon Linear/);
 
     expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.closest('[data-issue-split]')).toBeNull();
     expect(inert(document.querySelector('aside'))).toBe(true); // le sélecteur de Projet se trouve dans la navigation
     expect(inert(document.querySelector('header'))).toBe(true); // le bandeau du haut
     expect(inert(screen.getByRole('navigation', { name: 'Onglets' }))).toBe(true);
@@ -1520,6 +1522,71 @@ describe('le panneau d’un ticket : écran étroit (mobile) et large (bureau)',
     // Il le dit : le registre des raccourcis y lit une couche posée sur la page (voir IssuePanel.shortcuts.test.tsx).
     expect(dialog.getAttribute('aria-modal')).toBe('false');
     expect(document.querySelectorAll('[inert]')).toHaveLength(0);
+    expect(dialog.closest('[data-issue-split]')).toBe(screen.getByRole('main'));
+
+    // Le décalage du tableau inclut toute la largeur du panneau et sa marge droite. La barre du haut reste devant.
+    const rules = await rulesFor([]);
+    const main = rules.find((rule) => rule.selector === 'main[data-issue-split]')?.declarations;
+    const panel = rules.find((rule) => rule.selector === 'main[data-issue-split] [data-issue-panel]')?.declarations;
+    expect(main?.['padding-right']).toBe('calc(var(--issue-width) + var(--issue-inset))');
+    expect(panel?.width).toBe('var(--issue-width)');
+    expect(panel?.inset).toBe('calc(var(--topbar-height) + var(--issue-inset)) var(--issue-inset) var(--issue-inset) auto');
+    expect(document.querySelector('header')?.classList).toContain('z-20');
+    expect(Number(panel?.['z-index'])).toBeLessThan(20);
+  });
+
+  it('sur bureau, la colonne de la carte cliquée reste affichée et Retour restitue la position avant le partage', async () => {
+    stubDefaultApi();
+    const { user, router } = renderApp('/p/bdesk/kanban');
+    const link = within(await screen.findByRole('region', { name: 'Prêt' })).getByRole('link', { name: /Kanban par Projet/ });
+    const area = screen.getByRole('main').closest('[data-scroll-area]')!;
+    area.scrollTop = 1350;
+    await user.click(link);
+    await openPanel(/Kanban par Projet/);
+    expect(link.closest('section')?.dataset.shown).toBe('true');
+    expect(pathname(router)).toBe('/p/bdesk/t/bdesk-38k.7');
+
+    // Une seule colonne tient encore à gauche, le navigateur borne la position au nouveau bas du tableau.
+    area.scrollTop = 520;
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(screen.getByRole('main').hasAttribute('data-issue-split')).toBe(false);
+    expect(area.scrollTop).toBe(1350);
+  });
+
+  it('sur bureau, la dernière carte cliquée revient à la vue même si sa ligne a changé au déploiement', async () => {
+    stubDefaultApi();
+    const { user } = renderApp('/p/bdesk/kanban');
+    await user.click(within(await screen.findByRole('region', { name: 'En cours' })).getByRole('link', { name: /Shell UI façon Linear/ }));
+    await openPanel(/Shell UI façon Linear/);
+    const link = within(screen.getByRole('region', { name: 'Prêt' })).getByRole('link', { name: /Kanban par Projet/ });
+    const reveal = vi.spyOn(link.closest('li')!, 'scrollIntoView');
+    await user.click(link);
+    await openPanel(/Kanban par Projet/);
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  });
+
+  it('si l’adresse de retour masque la dernière carte, la carte initiale reprend le focus sans changer la colonne demandée', async () => {
+    stubDefaultApi();
+    const { user, router } = renderApp('/p/bdesk/kanban?col=inProgress');
+    const first = within(await screen.findByRole('region', { name: 'En cours' })).getByRole('link', { name: /Shell UI façon Linear/ });
+    await user.click(first);
+    await openPanel(/Shell UI façon Linear/);
+    await user.click(within(screen.getByRole('group', { name: 'Colonne affichée' })).getByRole('button', { name: /^Prêt/ }));
+    const second = within(screen.getByRole('region', { name: 'Prêt' })).getByRole('link', { name: /Kanban par Projet/ });
+    await user.click(second);
+    await openPanel(/Kanban par Projet/);
+    // jsdom ne sait pas refuser le focus à un lien d'une colonne cachée.
+    vi.spyOn(second, 'focus').mockImplementation(() => undefined);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(first));
+    expect(second.closest('section')?.dataset.shown).toBe('false');
+    expect(pathname(router)).toBe('/p/bdesk/kanban?col=inProgress');
+    expect(router.state.historyAction).toBe('POP');
   });
 });
 

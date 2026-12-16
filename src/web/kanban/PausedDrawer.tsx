@@ -46,7 +46,7 @@ export function PausedDrawer({
           {format.formatCount(count)}
           <span className="sr-only"> {ticketNoun(count, language)}</span>
         </span>
-        <span className="hidden min-w-0 truncate text-xs font-normal text-ink-3 sm:inline">{t.kanban.board.paused.hint}</span>
+        <span className="hidden min-w-0 truncate text-xs font-normal text-ink-3 @min-[36rem]:inline">{t.kanban.board.paused.hint}</span>
       </button>
 
       {open ? (

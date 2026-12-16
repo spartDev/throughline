@@ -290,7 +290,7 @@
     outline-offset: 2px;
   }
 
-  /* Sur la barre latérale marine, l'anneau marine ne se verrait pas : il y prend le jaune de la marque. */
+  /* Les commandes du bandeau et de ses menus utilisent la couleur de la marque pour le focus. */
   .on-side :where(a, button, input, summary, [role='button'], [tabindex]):focus-visible {
     outline-color: var(--mark);
   }
@@ -408,7 +408,9 @@
   ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Une durée non nulle lancerait aussi une transition de largeur sur les éléments sans transition,
+       retardant le retour du focus à la carte quand le tableau quitte la vue partagée. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -465,6 +467,23 @@
 :is([data-section='kanban'], [data-section='issue']) .page-frame {
   --measure: 100%;
 }
+
+/* La fiche partage la place avec le tableau et les éventuels bandeaux de connexion.
+   La navigation (z-20) et ses menus restent accessibles au-dessus des deux. */
+main[data-issue-split] {
+  --issue-width: min(42rem, 52vw);
+  --issue-inset: 0.75rem;
+  --page-gutter: clamp(1rem, 2vw, 2rem);
+  padding-right: calc(var(--issue-width) + var(--issue-inset));
+}
+
+main[data-issue-split] [data-issue-panel] {
+  inset: calc(var(--topbar-height) + var(--issue-inset)) var(--issue-inset) var(--issue-inset) auto;
+  width: var(--issue-width);
+  z-index: 15;
+}
+
+main[data-issue-split] .page-body { padding-inline: var(--page-gutter); }
 
 :is([data-section='kanban'], [data-section='issue']) .page-heading {
   min-height: 6.5rem;

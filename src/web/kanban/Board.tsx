@@ -1,5 +1,6 @@
 import { ChevronDown, CirclePause, Info, SearchX } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { epicOf } from '../../domain/epics';
 import { awaitedGates } from '../data/gates';
 import { useTicketSignals } from '../data/hooks';
@@ -9,12 +10,12 @@ import { cx } from '../lib/cx';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/states';
 import { useNow } from '../lib/useNow';
-import { useKeepFocusInBoard } from './boardFocus';
+import { openingCard, useKeepFocusInBoard } from './boardFocus';
 import { Card } from './Card';
 import { useCardFlash } from './cardFlash';
 import { Column } from './Column';
 import { ColumnSelector } from './ColumnSelector';
-import { buildBoard, defaultColumn, doneSince, onlyPaused, type Lane } from './columns';
+import { buildBoard, defaultColumn, doneSince, onlyPaused, type ColumnId, type Lane } from './columns';
 import { EpicFilter } from './EpicFilter';
 import { epicChoices, indexById } from './epics';
 import { boardLayout } from './layout';
@@ -71,9 +72,29 @@ export function Board({ project, issues, declared }: { project: Project; issues:
   // Choisie une fois, au premier rendu avec des données : le composant est remonté pour un autre Projet (voir la page). Une colonne que le Projet n'a
   // pas (`?col=` d'une colonne de relais absente, ou disparue depuis l'ouverture) n'est jamais celle qu'on affiche. Si la colonne d'ouverture
   // disparaît, elle est remplacée une seule fois, au rendu, et le remplaçant est gardé : un rafraîchissement suivant ne la fait pas sauter ailleurs.
-  const [opening, setOpening] = useState(() => defaultColumn(board));
-  if (!board.columnIds.includes(opening)) setOpening(defaultColumn(board));
-  const column = params.column !== null && board.columnIds.includes(params.column) ? params.column : opening;
+  const { key, state } = useLocation();
+  const [opening, setOpening] = useState(() => ({ key, column: defaultColumn(board) }));
+  if (opening.key !== key || !board.columnIds.includes(opening.column)) {
+    // En vue partagée, les colonnes peuvent ne plus tenir côte à côte. Sans choix dans l'adresse, garder
+    // la colonne de la carte cliquée. Une mise à jour en direct ne déplace pas la sélection.
+    const card = opening.key !== key ? openingCard(state) : null;
+    const clicked = card?.project === project.id ? board.columnIds.find((id) => board.columns[id].some((issue) => issue.id === card.id)) : undefined;
+    const fallback = board.columnIds.includes(opening.column) ? opening.column : defaultColumn(board);
+    setOpening({ key, column: clicked ?? fallback });
+  }
+  const column = params.column !== null && board.columnIds.includes(params.column) ? params.column : opening.column;
+
+  // Seul un choix explicite du sélecteur ramène au début de la colonne. Les raccourcis h/l visent leur propre carte,
+  // et une mise à jour en direct ou un retour depuis la fiche doit laisser le tableau à sa place.
+  const selected = useRef<ColumnId | null>(null);
+  const selectColumn = (id: ColumnId) => {
+    selected.current = id === column ? null : id;
+    params.setColumn(id);
+  };
+  useLayoutEffect(() => {
+    if (selected.current === column && rootRef.current) revealColumnStart(rootRef.current);
+    selected.current = null;
+  }, [column]);
 
   const lanes = useMemo<Lanes>(() => {
     const ids = (cards: Issue[]) => cards.map((issue) => issue.id);
@@ -157,7 +178,7 @@ export function Board({ project, issues, declared }: { project: Project; issues:
 
       {/* Les infobulles des colonnes restent consultables au clavier et sur écran tactile. */}
       {guideOpen ? (
-        <dl id="kanban-guide" aria-labelledby="kanban-guide-toggle" className="grid min-w-0 gap-x-6 gap-y-4 rounded-2xl border border-line bg-panel p-4 text-ui sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+        <dl id="kanban-guide" aria-labelledby="kanban-guide-toggle" className="grid min-w-0 gap-x-6 gap-y-4 rounded-2xl border border-line bg-panel p-4 text-ui @min-[36rem]:grid-cols-2 @min-[36rem]:p-5 @min-[72rem]:grid-cols-4">
           {board.columnIds.map((id) => {
             const { label, rule, icon: Icon } = meta[id];
             return (
@@ -182,7 +203,7 @@ export function Board({ project, issues, declared }: { project: Project; issues:
 
       {onlyPaused(board) ? <OnlyPausedNotice count={board.paused.length} opened={pausedOpen} onOpen={showPaused} /> : null}
 
-      <ColumnSelector board={board} current={column} layout={layout} onSelect={params.setColumn} />
+      <ColumnSelector board={board} current={column} layout={layout} onSelect={selectColumn} />
 
       <div className={cx('flex min-w-0 flex-col gap-2', layout.grid)}>
         {board.columnIds.map((id) => (
@@ -209,6 +230,23 @@ export function Board({ project, issues, declared }: { project: Project; issues:
       </PausedDrawer>
     </div>
   );
+}
+
+/** Sous le sélecteur collant, garder le titre de la colonne et la première carte dans la vue si la hauteur le permet. */
+function revealColumnStart(board: HTMLElement) {
+  const selector = board.querySelector('[data-column-selector]');
+  const column = board.querySelector('section[data-shown="true"]');
+  if (!selector || !column) return;
+  // La page défile dans le shell sur bureau, dans le document sur mobile.
+  const area = board.closest('[data-scroll-area]');
+  const scroller = area && getComputedStyle(area).overflowY === 'auto' ? area : document.scrollingElement ?? document.documentElement;
+  const strip = selector.getBoundingClientRect();
+  const start = column.getBoundingClientRect().top;
+  const title = column.querySelector('[data-card-link]') ?? column.querySelector('header');
+  const limit = window.innerHeight - (Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+  if (start >= strip.bottom && (!title || title.getBoundingClientRect().bottom <= limit)) return;
+  const stickyTop = Number.parseFloat(getComputedStyle(selector).top) || strip.top;
+  scroller.scrollTop += start - (stickyTop + strip.height);
 }
 
 /**
