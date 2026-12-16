@@ -48,7 +48,7 @@ async function loaded(path: string, options?: Parameters<typeof renderApp>[1]) {
 }
 
 /** Les intertitres de la page d'un Projet sans Statut de relais, tels qu'ils étaient avant les onglets. */
-const BEFORE_TABS = ['Le travail s’accumule-t-il ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Analyse du flux', 'Découpage par type'];
+const BEFORE_TABS = ['Combien de tickets restent à terminer sur le Kanban ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Analyse du flux', 'Découpage par type'];
 const DECISIONS_SECTIONS = ['Décisions tenues', 'Livraisons prouvées', 'Coût d’attention', 'Intention', 'Les deux horloges'];
 
 describe('sans Statut de relais : pas d’onglets', () => {
@@ -274,7 +274,7 @@ describe('avec les Statuts de relais : les onglets Décisions et Flux', () => {
     await waitFor(() => expect(pathname(router)).toBe('/p/bdesk/metrics?tab=flow'));
     expect(router.state.historyAction).toBe('REPLACE');
     expect(tab('Flux').getAttribute('aria-selected')).toBe('true');
-    expect(sections()).toEqual(['Le travail s’accumule-t-il ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Chaîne d’agents', 'Analyse du flux', 'Découpage par type']);
+    expect(sections()).toEqual(['Combien de tickets restent à terminer sur le Kanban ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Chaîne d’agents', 'Analyse du flux', 'Découpage par type']);
     expect(within(panel()).getByRole('article', { name: 'Débit sain' })).toBeTruthy();
     expect(within(panel()).queryByRole('article', { name: 'Attente humaine' })).toBeNull();
 
@@ -422,6 +422,53 @@ describe('en anglais', () => {
 
 
 describe('lecture par question', () => {
+  it.each([
+    ['flow', 'Flux de travail', 'Graphiques'],
+    ['time', 'Délais', 'Le parcours d’un ticket'],
+  ])('ouvre la famille %s et son détail sans onglet explicite dans le lien', async (topic, name, detail) => {
+    api(agentChainFixture({ projects: ONE_PROJECT }));
+    const { user } = await loaded(`/p/bdesk/metrics?topic=${topic}`);
+    const picker = within(main().getByRole('navigation', { name: 'Familles de mesures' }));
+    expect(picker.getByRole('button', { name }).getAttribute('aria-current')).toBe('true');
+    expect(tab('Flux').getAttribute('aria-selected')).toBe('true');
+    expect(main().queryByRole('status')).toBeNull();
+    await user.click(main().getByRole('button', { name: 'Voir le détail' }));
+    expect(document.activeElement).toBe(main().getByRole('region', { name: detail }));
+  });
+
+  it('garde les Délais choisis pendant une lecture partielle quand les relais réapparaissent', async () => {
+    stubMetricsApi({ projects: projectsResponse, issues: { bdesk: bdeskIssues, mpm: mpmIssues } }, (url) =>
+      url.searchParams.get('range') === '7d' ? agentChainFixture() : metricsFixture({
+        projects: ONE_PROJECT,
+        unreadable: [{ id: 'mpm', name: 'Mon-Pommier-Malin', reason: 'Fichier verrouillé' }],
+      }));
+    const { user } = await loaded('/overview?tab=decisions');
+    const picker = within(main().getByRole('navigation', { name: 'Familles de mesures' }));
+    await user.click(picker.getByRole('button', { name: 'Délais' }));
+    await user.click(within(screen.getByRole('group', { name: 'Période' })).getByRole('radio', { name: '7 jours' }));
+
+    await picker.findByRole('button', { name: 'Mon attention' });
+    expect(picker.getByRole('button', { name: 'Délais' }).getAttribute('aria-current')).toBe('true');
+    expect(tab('Flux').getAttribute('aria-selected')).toBe('true');
+    expect(main().getByRole('heading', { name: 'Où passe le temps ?' })).toBeTruthy();
+  });
+
+  it('conserve la famille et la période du tableau global au Projet ayant des relais', async () => {
+    stubMetricsApi({ projects: projectsResponse, issues: { bdesk: bdeskIssues, mpm: mpmIssues } }, (url) =>
+      url.searchParams.has('project') ? agentChainFixture({ projects: ONE_PROJECT }) : metricsFixture());
+    const { user, router } = await loaded('/overview?range=7d&by=project');
+    const picker = within(main().getByRole('navigation', { name: 'Familles de mesures' }));
+    await user.click(picker.getByRole('button', { name: 'Délais' }));
+    const table = main().getByRole('table', { name: 'Métriques de la période par projet' });
+    await user.click(within(table).getByRole('link', { name: 'beads-desktop' }));
+
+    await screen.findByRole('tab', { name: 'Flux' });
+    expect(pathname(router)).toBe('/p/bdesk/metrics?range=7d&topic=time');
+    expect(tab('Flux').getAttribute('aria-selected')).toBe('true');
+    expect(main().getByRole('heading', { name: 'Où passe le temps ?' })).toBeTruthy();
+    expect(main().queryByRole('status')).toBeNull();
+  });
+
   it('ouvre une famille et son détail, sans relire les chiffres ni perdre les filtres', async () => {
     const fetch = api(agentChainFixture({ projects: ONE_PROJECT }));
     const { user, router } = await loaded('/p/bdesk/metrics?range=7d&by=priority&topic=attention');

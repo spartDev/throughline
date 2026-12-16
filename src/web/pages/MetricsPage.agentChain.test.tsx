@@ -36,7 +36,7 @@ async function loaded(path: string) {
 const sections = (page: ReturnType<typeof within>) => page.getAllByRole('heading', { level: 2 }).map((heading: HTMLElement) => heading.textContent);
 
 /** Les intertitres de la page d'un Projet sans Statut de relais, tels qu'ils étaient avant la Chaîne d'agents. */
-const WITHOUT_CHAIN = ['Le travail s’accumule-t-il ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Analyse du flux', 'Découpage par type'];
+const WITHOUT_CHAIN = ['Combien de tickets restent à terminer sur le Kanban ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Analyse du flux', 'Découpage par type'];
 
 describe('la Chaîne d’agents sur la page Métriques', () => {
   it('sans Livraison passée par un Statut de relais, la page reste celle d’avant : pas de section', async () => {

@@ -14,7 +14,7 @@ import { HeaderMenu } from './HeaderMenu';
 import { DesktopNavigation } from './DesktopNavigation';
 import { ThemeToggle } from './ThemeToggle';
 
-/** Bandeau du haut : fil d'Ariane sur desktop ; sélecteur de Projet, recherche et thème sur mobile. */
+/** Le bandeau regroupe le sélecteur, la recherche et les préférences, ainsi que les onglets sur ordinateur. */
 export function TopBar() {
   const { openPalette } = usePalette();
   const t = useT();

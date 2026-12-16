@@ -16,7 +16,7 @@ import { ProjectTile } from '../ui/ProjectTile';
 import { Skeleton } from '../ui/states';
 import { Tip } from '../ui/Tip';
 import { HeaderMenu } from './HeaderMenu';
-import { allProjectsPage, projectDestination, SECTIONS, useRouteInfo } from './navigation';
+import { allProjectsPage, overviewDestination, projectDestination, SECTIONS, useRouteInfo } from './navigation';
 import { usePalette, useShortcutsHelp } from './OverlayProvider';
 import { LanguageToggle } from './LanguageToggle';
 import { ThemeToggle } from './ThemeToggle';
@@ -28,7 +28,8 @@ export function DesktopNavigation({ context }: { context: ReactNode }) {
   const { openPalette } = usePalette();
   const help = useShortcutsHelp();
   const { shell: t } = useT();
-  const page = allProjectsPage(useLocation().pathname);
+  const location = useLocation();
+  const page = allProjectsPage(location.pathname);
   const { projectId, section } = useRouteInfo();
   const projects = useProjects();
   const current = projects.data?.projects.find((project) => project.id === projectId);
@@ -49,7 +50,7 @@ export function DesktopNavigation({ context }: { context: ReactNode }) {
             <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-ink-2 transition-transform group-open/menu:rotate-180" />
           </>
         }>
-          <Link to={paths.global()} aria-current={page === 'overview' ? 'page' : undefined}
+          <Link to={overviewDestination(location)} aria-current={page === 'overview' ? 'page' : undefined}
             className="mb-2 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-ui font-medium text-ink hover:bg-well aria-[current=page]:text-accent">
             <LayoutGrid size={17} aria-hidden="true" />{t.overview.title}
           </Link>

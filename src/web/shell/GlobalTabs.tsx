@@ -6,8 +6,8 @@ import { paths } from '../paths';
 import { allProjectsPage } from './navigation';
 
 /**
- * Mobile : en tête des pages de tous les Projets, les liens de l'une à l'autre, l'accueil (« À regarder ») et la Vue globale. La barre d'onglets n'a qu'une
- * case pour les deux (`TabBar`) : sans eux, la Vue globale ne se joindrait que par la palette. Rien ailleurs, ni sur desktop, où la barre latérale les liste.
+ * Sur mobile, les deux pages de tous les Projets se rejoignent par ces onglets en tête.
+ * Dans un Projet, la barre du bas prend le relais. Sur ordinateur, la navigation tient dans le bandeau.
  */
 export function GlobalTabs() {
   const { pathname } = useLocation();

@@ -5,7 +5,7 @@ import { useProjects } from '../data/hooks';
 import { isReadable } from '../data/helpers';
 import type { Project } from '../data/types';
 import { readStorage, writeStorage } from '../lib/storage';
-import { parsePath, paths, sectionPath, type ProjectSection, type RouteInfo } from '../paths';
+import { METRICS_PARAMS, parsePath, paths, sectionPath, type ProjectSection, type RouteInfo } from '../paths';
 
 /** Un onglet d'un Projet. Son nom est dans le catalogue : `t.shell.sections[id]`. */
 export interface SectionDefinition {
@@ -47,11 +47,11 @@ export function useRouteInfo(): RouteInfo {
 
 export const LAST_PROJECT_KEY = 'throughline:last-project';
 
-/** Retient le dernier Projet visité, pour que les onglets restent utilisables depuis l'accueil et la Vue globale. */
+/** Retient le dernier Projet visité pour la palette et les raccourcis depuis les pages globales. */
 export const rememberProject = (projectId: string): void => writeStorage(LAST_PROJECT_KEY, projectId);
 
 /**
- * Projet visé par les onglets Kanban, Epics et Métriques : celui de l'URL, sinon le dernier visité,
+ * Les commandes de navigation visent le Projet de l'URL, à défaut le dernier Projet visité,
  * sinon le premier Projet lisible. Indéfini tant qu'aucun Projet n'est lisible.
  */
 export function useTabsProject(): Project | undefined {
@@ -68,20 +68,34 @@ export function useTabsProject(): Project | undefined {
   }, [data, projectId]);
 }
 
-/**
- * Changer de Projet garde le point de comparaison dans les Analyses. On ne transporte jamais
- * l'identifiant d'un ticket ou d'une Epic, ni un découpage par Projet vers un seul Projet.
- */
-export function projectDestination({ pathname, search }: { pathname: string; search: string }, projectId: string): string {
-  const { section } = parsePath(pathname);
-  if (section !== 'metrics' && allProjectsPage(pathname) !== 'overview') {
-    return sectionPath(section && section !== 'issue' ? section : 'kanban', projectId);
-  }
+type Origin = { pathname: string; search: string };
+
+/** Période, découpage, famille et onglet sont communs aux Analyses. Les vues semaine et vélocité restent propres aux Projets. */
+function analysisFilters(search: string, betweenProjects = false): string {
   const keep = new URLSearchParams();
-  const keys = ['range', 'from', 'to', 'topic', 'tab', 'by'];
-  if (section === 'metrics') keys.push('week', 'velocity', 'velocityRange');
+  const keys = [...Object.values(METRICS_PARAMS), 'topic', 'tab'];
+  if (betweenProjects) keys.push('week', 'velocity', 'velocityRange');
   for (const [key, value] of new URLSearchParams(search)) {
     if (keys.includes(key) && !(key === 'by' && value === 'project')) keep.append(key, value);
   }
-  return paths.metrics(projectId) + (keep.size ? '?' + keep.toString() : '');
+  return keep.size ? '?' + keep.toString() : '';
+}
+
+export function overviewDestination({ pathname, search }: Origin): string {
+  return paths.global() + (parsePath(pathname).section === 'metrics' ? analysisFilters(search) : '');
+}
+
+/** Les commandes « g m » et « Analyses » conservent la comparaison depuis la Vue globale, comme le choix d'un Projet. */
+export function sectionDestination({ pathname, search }: Origin, section: ProjectSection, projectId: string): string {
+  const fromOverview = section === 'metrics' && allProjectsPage(pathname) === 'overview';
+  return sectionPath(section, projectId) + (fromOverview ? analysisFilters(search) : '');
+}
+
+/** Changer de Projet garde la section, jamais l'identifiant d'un ticket ou d'une Epic. */
+export function projectDestination({ pathname, search }: Origin, projectId: string): string {
+  const { section } = parsePath(pathname);
+  if (section === 'metrics' || allProjectsPage(pathname) === 'overview') {
+    return paths.metrics(projectId) + analysisFilters(search, section === 'metrics');
+  }
+  return sectionPath(section && section !== 'issue' ? section : 'kanban', projectId);
 }

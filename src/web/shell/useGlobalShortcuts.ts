@@ -1,8 +1,8 @@
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useT } from '../i18n';
-import { paths, sectionPath } from '../paths';
+import { paths } from '../paths';
 import { useShortcuts, type ShortcutDefinition } from '../shortcuts/ShortcutsProvider';
-import { HOME_SHORTCUT, OVERVIEW_SHORTCUT, SECTIONS, useTabsProject } from './navigation';
+import { HOME_SHORTCUT, OVERVIEW_SHORTCUT, overviewDestination, sectionDestination, SECTIONS, useTabsProject } from './navigation';
 import { usePalette, useShortcutsHelp } from './OverlayProvider';
 
 /** D'où vient la touche : l'élément qui la reçoit, celui qui a le focus (le clavier le déplace lui-même, dans tous les moteurs). C'est l'origine de la surcouche qu'elle ouvre (voir `OverlayProvider`). */
@@ -14,6 +14,7 @@ const sourceOf = (event: KeyboardEvent): Element | null => (event.target instanc
  */
 export function useGlobalShortcuts(): void {
   const navigate = useNavigate();
+  const location = useLocation();
   const { togglePalette, openPalette } = usePalette();
   const help = useShortcutsHelp();
   const project = useTabsProject();
@@ -48,7 +49,7 @@ export function useGlobalShortcuts(): void {
       keys: OVERVIEW_SHORTCUT,
       label: labels.goToOverview,
       group: labels.groups.navigation,
-      run: () => void navigate(paths.global()),
+      run: () => void navigate(overviewDestination(location)),
     },
     {
       id: 'nav.projects',
@@ -65,7 +66,7 @@ export function useGlobalShortcuts(): void {
         group: labels.groups.navigation,
         enabled: Boolean(project),
         run: () => {
-          if (project) void navigate(sectionPath(section.id, project.id));
+          if (project) void navigate(sectionDestination(location, section.id, project.id));
         },
       }),
     ),

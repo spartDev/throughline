@@ -5,7 +5,8 @@ import { useFormat, useLanguage, useT } from '../i18n';
 import { failureRateReason } from './failureReason';
 import { describeJourney, workStock } from './journey';
 import type { MetricsTab } from './params';
-import { DurationText } from './SpokenText';
+import { DurationText, SpokenText } from './SpokenText';
+import { formatEfficiency, spokenEfficiency } from './trend';
 
 const icons = { attention: Fingerprint, flow: GitFork, time: Clock3, review: GitPullRequest, quality: ShieldCheck, goals: Target, all: ListTree };
 type Topic = keyof typeof icons;
@@ -18,10 +19,13 @@ export function tabFor(topic: Topic): MetricsTab {
   return topic === 'attention' || topic === 'goals' ? 'decisions' : 'flow';
 }
 
-export function selectedTopic(requested: string | null, withTabs: boolean, tab: MetricsTab): Topic {
+// Une adresse créée sans relais peut porter une famille sans onglet. Seul un onglet explicite contraint la famille.
+export function selectedTopic(requested: string | null, withTabs: boolean, tab?: MetricsTab): Topic {
   if (requested === 'all') return requested;
   const available = withTabs ? families : basic;
-  return available.find((key) => key === requested && (!withTabs || tabFor(key) === tab)) ?? (withTabs && tab === 'decisions' ? 'attention' : 'flow');
+  const family = available.find((key) => key === requested);
+  if (family && (!withTabs || !tab || tabFor(family) === tab)) return family;
+  return withTabs && tab !== 'flow' ? 'attention' : 'flow';
 }
 
 interface Choice {
@@ -72,12 +76,13 @@ interface Summary {
   rows: Reading[];
 }
 
-const openCount = (point: MetricsCfdPoint) => point.backlog + point.ready + workStock(point);
+/** Les colonnes du Kanban, hors Terminé. Les tickets en pause, même ouverts, sont absents du flux cumulé. */
+const visibleCount = (point: MetricsCfdPoint) => point.backlog + point.ready + workStock(point);
 
 /** Les points quotidiens du flux cumulé. Le détail des colonnes et leurs valeurs restent dans le graphique du Flux. */
-function OpenTickets({ points }: { points: MetricsCfdPoint[] }) {
+function VisibleTickets({ points }: { points: MetricsCfdPoint[] }) {
   if (points.length < 2) return null;
-  const counts = points.map(openCount);
+  const counts = points.map(visibleCount);
   const max = Math.max(1, ...counts);
   const path = counts.map((n, i) => `${100 * i / (counts.length - 1)},${30 - 28 * n / max}`).join(' ');
   return (
@@ -95,13 +100,15 @@ function useSummaries(data: MetricsResponse): Record<Family, Summary> {
   const { explorer: words, metricHelp: help, tiles: labels, healthTiles, agentChain, humanWait } = t.metrics;
   const { tiles, health, decisions, review, cycleTimeBreakdown: cycle, cfd } = data;
   const { humanWaits: waits } = cycle;
+  const { review: reviewPart } = t.metrics.cycleTimeBreakdown.parts;
+  const efficiency = health.efficiency.ratio;
   const { firstPassAcceptance: first, sendBacks } = review;
   const { targetOutcomes: targets, attentionCost: cost, evidencedDeliveries: proven } = decisions;
   const { failureRate: failure, throughput } = tiles;
   const { coverage } = failure;
   const journey = describeJourney(data, language);
   const last = cfd.at(-1);
-  const stock = last ? openCount(last) : null;
+  const stock = last ? visibleCount(last) : null;
   const shown = (value: number | null) => formatPercent(value, { precise: true });
   const ratio = (part: number, total: number) => total ? `${count(part)} / ${count(total)}` : null;
   const row = (title: string, value: ReactNode, explanation: string): Reading => ({ title, value, explanation });
@@ -124,7 +131,9 @@ function useSummaries(data: MetricsResponse): Record<Family, Summary> {
       value: shown(waits.share),
       caption: words.waiting,
       share: waits.share,
-      left: <><DurationText ms={cycle.humanWait} /> / <DurationText ms={cycle.total} /></>,
+      left: cycle.humanWait > 0
+        ? <><DurationText ms={cycle.humanWait} /> / <DurationText ms={cycle.total} /></>
+        : <>{labels.cycleTime} · <DurationText ms={cycle.total} /></>,
       right: deliveries(cycle.deliveries),
       note: waits.waited ? `${words.waitingCount(count(waits.waited), waits.waited)} ${words.blocked}` : humanWait.none,
       rows: [
@@ -137,16 +146,19 @@ function useSummaries(data: MetricsResponse): Record<Family, Summary> {
     },
     flow: {
       value: stock === null ? null : count(stock),
-      chart: <OpenTickets points={cfd} />,
+      chart: <VisibleTickets points={cfd} />,
       caption: stock === 1 ? words.flowOne : words.flow,
       left: healthTiles.arrivals(tiles.arrivals.total, count(tiles.arrivals.total)),
       right: deliveries(throughput.total),
-      note: cfd.length > 1 ? words.flowStart(count(openCount(cfd[0]!))) : cfd.length ? words.lastDay : help.balance,
+      note: cfd.length
+        ? `${cfd.length > 1 ? words.flowStart(count(visibleCount(cfd[0]!))) : words.lastDay} ${words.flowScope}`
+        : words.flowScope,
       rows: [
         row(labels.throughput, count(throughput.total), help.throughput),
         row(labels.wip, count(tiles.wip.current), help.wip),
         row(healthTiles.ready, count(health.readyAges.stagnant), help.ready),
-        row(healthTiles.efficiency, shown(health.efficiency.ratio), help.efficiency),
+        row(healthTiles.efficiency,
+          <SpokenText written={formatEfficiency(efficiency, language)} spoken={spokenEfficiency(efficiency, language)} />, help.efficiency),
       ],
     },
     time: {
@@ -173,7 +185,7 @@ function useSummaries(data: MetricsResponse): Record<Family, Summary> {
       rows: [
         row(agentChain.reviewCoverage, shown(review.coverage), help.reviewCoverage),
         row(agentChain.sendBacks, count(sendBacks.review + sendBacks.integration + sendBacks.validation), help.sendBacks),
-        row(t.metrics.cycleTimeBreakdown.parts.review.label, <DurationText ms={cycle.review} />, t.metrics.cycleTimeBreakdown.parts.review.description),
+        row(reviewPart.label, cycle.review > 0 ? <DurationText ms={cycle.review} /> : reviewPart.none, reviewPart.description),
       ],
     },
     quality: {

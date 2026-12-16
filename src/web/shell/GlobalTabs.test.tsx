@@ -6,9 +6,8 @@ import { setBrowserLanguages } from '../test/languages';
 import { renderApp, stubApi } from '../test/render';
 
 /**
- * Sur mobile, la barre d'onglets n'a qu'une case pour les deux pages de tous les Projets (« Accueil ») : chacune porte en tête les liens de l'une à l'autre
- * (`GlobalTabs`). Le CSS (`md:hidden`) les cache sur desktop, où la barre latérale les liste : jsdom ne l'applique pas, les liens sont donc lus ici à toutes
- * les largeurs.
+ * Sur mobile, les deux onglets globaux remplacent la barre du bas en dehors d'un Projet.
+ * jsdom ne lit pas la règle `md:hidden`. Chaque test distingue donc les navigations par leur nom.
  */
 
 withAsyncTimeout(5_000);
@@ -85,7 +84,7 @@ describe('la Vue globale écrite autrement : le routeur l’affiche, le shell la
     ['avec une barre oblique finale', '/overview/'],
     ['avec une majuscule', '/Overview'],
     ['en capitales, avec une barre oblique finale', '/OVERVIEW/'],
-  ])('%s (%s) : la barre latérale, la barre d’onglets, le bandeau du haut et les liens du mobile', async (_kind, path) => {
+  ])('%s (%s) : le sélecteur, le bandeau et les liens du mobile', async (_kind, path) => {
     stub();
     renderApp(path);
 

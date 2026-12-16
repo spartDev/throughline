@@ -2,10 +2,14 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { cx } from '../lib/cx';
 
-/**
- * Une liste de liens ou de réglages, avec leur ordre de tabulation habituel. La fermeture par Échap
- * rend le focus au résumé. Un clic extérieur, lui, le laisse à l'élément que l'utilisateur vient de choisir.
- */
+/** Rendre le focus avant que la fermeture ne masque le lien actif et ne le fasse tomber sur le corps de la page. */
+function closeMenu(menu: HTMLDetailsElement) {
+  if (!menu.open) return;
+  if (menu.contains(document.activeElement)) menu.querySelector('summary')?.focus({ preventScroll: true });
+  menu.open = false;
+}
+
+/** Échap et la navigation rendent le focus au résumé. Une sortie du menu laisse le focus à sa nouvelle cible. */
 export function HeaderMenu({ trigger, children, end = false, onClose }: {
   trigger: ReactNode;
   children: ReactNode;
@@ -16,7 +20,7 @@ export function HeaderMenu({ trigger, children, end = false, onClose }: {
   const location = useLocation();
   useEffect(() => {
     const menu = root.current!;
-    menu.open = false;
+    closeMenu(menu);
     const outside = (event: Event) => {
       if (menu.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
     };
@@ -34,8 +38,7 @@ export function HeaderMenu({ trigger, children, end = false, onClose }: {
       if (event.key !== 'Escape' || !event.currentTarget.open) return;
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus();
+      closeMenu(event.currentTarget);
     }}>
       <summary className={cx(
         'flex h-9 cursor-pointer list-none items-center gap-2 rounded-lg text-ui font-medium text-ink hover:bg-well group-open/menu:bg-accent-soft group-open/menu:text-accent [&::-webkit-details-marker]:hidden',

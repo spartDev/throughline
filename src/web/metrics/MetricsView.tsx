@@ -130,9 +130,12 @@ export function MetricsView({ scope }: { scope: MetricsScope }) {
 
   const deck = useRef<HTMLDivElement>(null);
   const withTabs = !!data && hasTabs(data);
-  const topic = selectedTopic(searchParams.get('topic'), withTabs, tab);
+  const requestedTab = searchParams.has('tab') ? tab : undefined;
+  const topic = selectedTopic(searchParams.get('topic'), withTabs, requestedTab);
+  const detailTab = topic === 'all' ? tab : tabFor(topic);
   const choose = (next: typeof topic) => {
     const params = withTabs && next !== 'all' ? withTab(searchParams, tabFor(next)) : new URLSearchParams(searchParams);
+    if (!withTabs) params.delete('tab');
     params.set('topic', next);
     setSearchParams(params, { replace: true });
     const overview = deck.current?.querySelector<HTMLElement>('.analysis-question');
@@ -144,10 +147,13 @@ export function MetricsView({ scope }: { scope: MetricsScope }) {
 
   const projectHref = useCallback(
     (id: string) => {
-      const search = withPeriod(new URLSearchParams(), period).toString();
+      const params = withPeriod(new URLSearchParams(), period);
+      if (searchParams.has('topic')) params.set('topic', topic);
+      if (requestedTab && !tabNotice) params.set('tab', requestedTab);
+      const search = params.toString();
       return `${paths.metrics(id)}${search ? `?${search}` : ''}`;
     },
-    [period],
+    [period, searchParams, topic, requestedTab, tabNotice],
   );
 
   return (
@@ -203,7 +209,7 @@ export function MetricsView({ scope }: { scope: MetricsScope }) {
                 dimensions={<DimensionPicker scope={kind} by={by} onChange={changeDimension} />}
                 data={data}
                 by={by}
-                tab={tab}
+                tab={detailTab}
                 onTabChange={changeTab}
                 ctx={ctx}
                 projectHref={projectHref}
