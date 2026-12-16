@@ -177,7 +177,7 @@ function Review({ project, week, query }: { project: Project; week: ReviewWeek; 
         <SectionTitle id="weekly-quality">{words.quality}</SectionTitle>
         {notes.map((note) => <p key={note}>{note}</p>)}
       </section>
-      <ReviewCopies project={project} week={week} learningOrigin={data?.projectOrigin}
+      <ReviewCopies project={project} week={week} epics={data?.epics ?? []} learningOrigin={data?.projectOrigin}
         full={fullText(reading, project.name, language)} anonymous={anonymousText(report, language)} />
     </div>
   );

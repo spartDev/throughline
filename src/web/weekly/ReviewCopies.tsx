@@ -1,16 +1,21 @@
 import { Check, ClipboardCopy, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { ReviewWeek } from '../../domain/weekly';
+import { useLocation } from 'react-router';
+import type { ProjectLearning, ReviewWeek } from '../../domain/weekly';
 import { projectOrigin } from '../../shared/project-origin';
 import type { Project } from '../data/types';
 import { useLanguage, useT } from '../i18n';
+import { focusContainer, focusIsAdrift } from '../lib/focus';
 import { SectionTitle } from '../pages/Page';
-import { type Scope, useContributions } from './Contributions';
+import { useContributions } from './Contributions';
+import { AgentPreview } from './DecisionDetails';
+import type { Scope } from './DecisionSession';
+
+type Target = 'full' | 'anonymous' | 'agent';
 
 type Result =
   | { state: 'copying' }
-  | { state: 'failed'; anonymous: boolean; scope: string }
-  | { state: 'copied'; anonymous: boolean; scope: string; text: string };
+  | { state: 'failed' | 'copied'; target: Target; scope: string; text: string };
 
 function Copy({ text, anonymous = false, state, copy }: {
   text: string; anonymous?: boolean; state?: Result['state']; copy: (anonymous: boolean) => void;
@@ -44,37 +49,49 @@ function Copy({ text, anonymous = false, state, copy }: {
   );
 }
 
-interface Texts { full: string; anonymous: string }
+interface Texts { full: string; anonymous: string; epics: ProjectLearning['epics'] }
 
-function Copies({ scope, full, anonymous, result, write }: Texts & {
-  scope: Scope; result?: Result; write: (redacted: boolean, text: string) => void;
+function Copies({ scope, epics, full, anonymous, result, write }: Texts & {
+  scope: Scope; result?: Result; write: (target: Target, text: string) => void;
 }) {
-  const contributions = useContributions(scope);
+  const words = useT().metrics.weekly;
+  const contributions = useContributions(scope, epics);
+  const { preview } = contributions;
+  const previousFailed = result?.state === 'failed' && result.target === 'agent' && result.text !== preview?.text;
   const complete = contributions.text ? [full, contributions.text].join('\n\n') : full;
 
   function copy(redacted: boolean) {
-    if (redacted) write(true, anonymous);
-    else if (contributions.verify()) write(false, complete);
+    if (redacted) write('anonymous', anonymous);
+    else if (contributions.verify()) write('full', complete);
   }
 
-  function state(redacted: boolean) {
+  function state(target: Target, text: string) {
     if (result?.state === 'copying') return 'copying';
-    if (result?.anonymous !== redacted) return;
-    if (result.state !== 'copied' || result.text === (redacted ? anonymous : complete)) return result.state;
+    if (result?.target !== target) return;
+    if (result.text === text || (result.state === 'failed' && target !== 'agent')) return result.state;
   }
 
   return (
     <>
       {contributions.panel}
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <Copy text={complete} state={state(false)} copy={copy} />
-        <Copy anonymous text={anonymous} state={state(true)} copy={copy} />
-      </div>
+      <section className="flex min-w-0 flex-col gap-3 wrap-anywhere" aria-labelledby="weekly-copy">
+        <SectionTitle id="weekly-copy">{words.share}</SectionTitle>
+        <p className="text-ink-2">{words.privacy}</p>
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <Copy text={complete} state={state('full', complete)} copy={copy} />
+          <Copy anonymous text={anonymous} state={state('anonymous', anonymous)} copy={copy} />
+        </div>
+      </section>
+      {preview && (
+        <AgentPreview text={preview.text} state={previousFailed ? 'previousFailed' : state('agent', preview.text)} close={preview.close}
+          copy={() => { if (preview.verify()) write('agent', preview.text); }} />
+      )}
+      {!preview && previousFailed && <p role="alert" className="text-danger">{words.previousFailed}</p>}
     </>
   );
 }
 
-export function ReviewCopies({ project, week, learningOrigin, full, anonymous }: Texts & {
+export function ReviewCopies({ project, week, learningOrigin, epics, full, anonymous }: Texts & {
   project: Project; week: ReviewWeek; learningOrigin?: string;
 }) {
   const { language, t } = useLanguage();
@@ -82,11 +99,22 @@ export function ReviewCopies({ project, week, learningOrigin, full, anonymous }:
   // Les faits et la liste des Projets peuvent se rafraîchir séparément, y compris à la reconnexion.
   const listedOrigin = projectOrigin(project);
   const origin = learningOrigin === listedOrigin ? learningOrigin : undefined;
-  const scope = { id: project.id, origin, monday: week.from, zone: week.timeZone };
-  const scopeKey = JSON.stringify([scope, language, listedOrigin, learningOrigin]);
+  const scope = { id: project.id, listedOrigin, learningOrigin, origin, monday: week.from, zone: week.timeZone };
+  const scopeKey = JSON.stringify([scope, language]);
   const [result, setResult] = useState<Result>();
   const changed = result && result.state !== 'copying' && result.scope !== scopeKey;
   const writing = useRef(false);
+  const { hash, key } = useLocation();
+  const visited = useRef<string | null>(null);
+
+  // Le contenu peut arriver après la navigation. Un rafraîchissement de la lecture ne doit jamais reprendre le focus.
+  useEffect(() => {
+    if (hash !== '#weekly-copy' || visited.current === key) return;
+    visited.current = key;
+    if (!focusIsAdrift() && !document.activeElement?.matches('main, main h1')) return;
+    const target = document.getElementById('weekly-contributions') ?? document.getElementById('weekly-copy');
+    if (focusContainer(target)) target?.scrollIntoView?.({ block: 'start' });
+  }, [hash, key]);
 
   useEffect(() => {
     if (!result || result.state === 'copying') return;
@@ -95,26 +123,25 @@ export function ReviewCopies({ project, week, learningOrigin, full, anonymous }:
   }, [result]);
 
   // Un seul presse-papiers, même lors d’un changement de semaine. Écrire pendant le geste permet aussi la copie sur Safari.
-  async function copy(redacted: boolean, text: string) {
+  async function copy(target: Target, text: string) {
     if (writing.current) return;
     writing.current = true;
     setResult({ state: 'copying' });
     try {
       await navigator.clipboard.writeText(text);
-      setResult({ anonymous: redacted, state: 'copied', text, scope: scopeKey });
+      setResult({ target, state: 'copied', text, scope: scopeKey });
     } catch {
-      setResult({ anonymous: redacted, state: 'failed', scope: scopeKey });
+      setResult({ target, state: 'failed', text, scope: scopeKey });
     } finally {
       writing.current = false;
     }
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-3 wrap-anywhere" aria-labelledby="weekly-copy">
-      <SectionTitle id="weekly-copy">{words.share}</SectionTitle>
-      <p className="text-ink-2">{words.privacy}</p>
+    <>
       {changed && result.state === 'failed' && <p role="alert" className="text-danger">{words.previousFailed}</p>}
-      <Copies key={scopeKey} scope={scope} full={full} anonymous={anonymous} result={changed ? undefined : result} write={copy} />
-    </section>
+      <Copies key={scopeKey} scope={scope} epics={epics}
+        full={full} anonymous={anonymous} result={changed ? undefined : result} write={copy} />
+    </>
   );
 }

@@ -426,7 +426,7 @@ Un carnet personnel accessible depuis « À regarder » à toute heure. Une note
 _English_: Evening brief
 
 **Contribution au bilan**:
-Une observation personnelle préparée depuis une note du Brief du soir, avec le type de source et la référence de sa preuve. Elle garde le Projet choisi, la date de la note à la préparation et, le cas échéant, son Épisode d’apprentissage. On choisit dans le Bilan hebdomadaire de cette semaine les contributions à joindre à la copie complète. La version anonyme les exclut (ADR 0017).
+Une observation personnelle préparée depuis une note du Brief du soir, avec le type de source et la référence de sa preuve. Elle garde le Projet choisi, la date de la note à la préparation et, le cas échéant, son Épisode d’apprentissage. On choisit dans le Bilan hebdomadaire de cette semaine les contributions à joindre à la copie complète. La version anonyme les exclut (ADR 0017). Après discussion, une personne peut y consigner l’Arbitrage de l’équipe et en préparer la transmission à l’agent de l’Epic. La copie ne prouve ni le partage ni l’inscription sur l’Epic (ADR 0018).
 _English_: Review contribution
 
 **Renoncement**:

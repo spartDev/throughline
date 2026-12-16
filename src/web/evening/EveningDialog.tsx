@@ -1,7 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { BookOpen, Check, MoonStar, Plus, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useBlocker } from 'react-router';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { cx } from '../lib/cx';
 import { focusElement } from '../lib/focus';
@@ -14,6 +13,7 @@ import { ContributionForm, NoteForm } from './NoteForm';
 import { answers, type Contribution, type Draft, draftOf, type EpisodeChoice, hasAnswer, type Note, type NoteProject } from './notes';
 import { CopyNote, History, ReadNote } from './ReadNote';
 import { action, primary, surface } from './styles';
+import { useDraftGuard } from './useDraftGuard';
 
 interface Props {
   book: Book;
@@ -75,20 +75,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
       setFeedback(draft.kind === 'prepare' && stored.contribution ? { prepared: stored.contribution } : 'saved');
     }
   }, [busy, feedback, draft, stored, day, projects]);
-  const blocker = useBlocker(dirty);
-  // Si Retour intervient pendant l'écriture, attendre son issue avant de proposer l'abandon.
-  useEffect(() => {
-    if (!dirty && blocker.state === 'blocked') blocker.reset();
-  }, [blocker, dirty]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const blocker = useDraftGuard(dirty);
 
   function focusStart() {
     const area = content.current;
@@ -275,7 +262,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
             )}
           </div>
           {(confirm || blocking) && (
-            <Confirm fallbackFocus={focusStart}
+            <Confirm fallbackFocus={focusStart} withDecision={typeof confirm === 'object' && !!confirm.note.contribution?.decision}
               intent={!blocking && typeof confirm === 'object' ? confirm.intent : error === 'unverified' ? 'unverified' : 'discard'}
               observation={typeof confirm === 'object' && confirm.intent === 'withdraw' ? confirm.note.contribution?.observation : undefined}
               cancel={() => { setConfirm(undefined); if (blocking) blocker.reset(); }}

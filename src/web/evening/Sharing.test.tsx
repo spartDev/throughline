@@ -97,7 +97,7 @@ describe('De la note au bilan', () => {
     await user.click(button('Ajouter au bilan'));
     const link = await screen.findByRole('link', { name: 'Voir le bilan' });
     expect(document.activeElement).toBe(link);
-    expect(link.getAttribute('href')).toBe(url);
+    expect(link.getAttribute('href')).toBe(url + '#weekly-copy');
     expect(screen.getByText(/Le bilan la masque/)).toBeTruthy();
     expect(stored().contribution).toMatchObject(form);
     expect(requests.mock.calls.length).toBe(initial);
@@ -116,6 +116,7 @@ describe('De la note au bilan', () => {
     expect(home.state?.briefTarget).toBeUndefined();
     expect(home.state?.leftFromQueueRow).toBeUndefined();
     expect(router.state.location.search).toBe('?week=2026-03-23');
+    expect(document.activeElement).toBe(within(section).getByRole('heading', { name: 'Du Brief du soir' }));
     expect(section.textContent).toContain(proof);
     expect(checkbox().checked).toBe(false);
     expect(screen.getByRole('region', { name: 'Faits de la semaine' }).textContent).toContain('Aucun Épisode');
@@ -200,7 +201,7 @@ describe('De la note au bilan', () => {
     await screen.findByText('Note enregistrée.');
     expect(stored().day).toBe('2026-03-30');
     expect(stored().contribution).toEqual(prepared.contribution);
-    expect(screen.getByRole('link', { name: 'Voir le bilan' }).getAttribute('href')).toBe(url);
+    expect(screen.getByRole('link', { name: 'Voir le bilan' }).getAttribute('href')).toBe(url + '#weekly-copy');
     await user.click(button('Modifier la contribution'));
     expect(field('Observation à partager').value).toBe(observation);
     expect(field('Référence de la preuve').value).toBe(proof);

@@ -1,6 +1,8 @@
+import { decision } from './decision';
 import type { Zone } from './zone';
 
 const fr = {
+  decision: decision.fr,
   title: 'Brief du soir',
   privacy: 'Vos notes restent dans ce navigateur, à cette adresse. Rien n’est envoyé à un agent ni ajouté aux Projets.',
   day: 'Date de la note',
@@ -89,13 +91,14 @@ const fr = {
     from: 'Du Brief du soir',
     declared: 'Observations personnelles et preuves déclarées',
     proof: 'Preuve',
-    selection: 'Seules les observations cochées et leurs preuves rejoignent la copie complète. La version anonyme les exclut toujours.',
+    selection: 'Cochez ce que vous voulez joindre à la copie complète. La version anonyme exclut toujours les contributions et leurs décisions.',
     include: 'Inclure dans le bilan',
     changed: 'Le carnet a changé ou est inaccessible. Vérifiez la sélection avant de copier le bilan.',
   },
 };
 
 const en: typeof fr = {
+  decision: decision.en,
   title: 'Evening brief',
   privacy: 'Notes stay in this browser at this address. Nothing is sent to an agent or added to projects.',
   day: 'Note date',
@@ -184,7 +187,7 @@ const en: typeof fr = {
     from: 'From the evening brief',
     declared: 'Personal observations and reported evidence',
     proof: 'Evidence',
-    selection: 'Only selected observations and their evidence appear in the full copy. The anonymous version always excludes them.',
+    selection: 'Select what to include in the full copy. The anonymous version always excludes contributions and their decisions.',
     include: 'Include in the review',
     changed: 'The notebook changed or is unavailable. Check your selection before copying the review.',
   },

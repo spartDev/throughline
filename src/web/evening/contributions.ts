@@ -1,6 +1,7 @@
 import { mondayOf } from '../../domain/calendar';
 import type { Messages } from '../i18n';
 import { availableWeek, readBook, writeNote } from './book';
+import { type DecisionDraft, decisionView, freshId, reviewDecision, textLimit } from './decision';
 import { type Contribution, isSourceKind, type Note, type NoteContext, type NoteProject, sourceKeys, sourceOf, visible } from './notes';
 
 export { availableWeek } from './book';
@@ -33,7 +34,7 @@ export function contributionDraft(note: Note, projects: NoteProject[]): Contribu
 }
 
 export function ready(note: Note, draft: ContributionDraft, projects: NoteProject[]) {
-  return draft.context && sourceOf(draft.context, destinations(note, projects))
+  return !note.contribution?.decision && draft.context && sourceOf(draft.context, destinations(note, projects))
     && draft.day === (note.contribution?.day ?? note.day) && availableWeek(draft.day)
     && isSourceKind(draft.sourceKind) && visible(draft.observation) && visible(draft.reference);
 }
@@ -42,7 +43,7 @@ export function ready(note: Note, draft: ContributionDraft, projects: NoteProjec
 export function prepare(note: Note, draft: ContributionDraft, projects: NoteProject[]): Note | undefined {
   const { day, observation, reference, sourceKind, context } = draft;
   if (!context || !sourceKind || !ready(note, draft, projects)) return;
-  const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const revision = freshId();
   const target = targetFor(note, { id: context.project, origin: context.origin });
   return { ...note, version: 2, contribution: { day, observation, reference, sourceKind, context: target, revision } };
 }
@@ -55,9 +56,9 @@ export function withoutContribution(note: Note): Note {
 /** Seuls les champs relus et la révision à reconnaître sont accessibles au Bilan. */
 export type ContributionView = Omit<Contribution, 'context'> & Pick<NoteContext, 'episode'>;
 
-export function viewOf({ day, context, observation, reference, sourceKind, revision }: Contribution): ContributionView {
+export function viewOf({ day, context, observation, reference, sourceKind, revision, decision }: Contribution): ContributionView {
   const episode = context.episode && { epic: context.episode.epic, id: context.episode.id };
-  return { day, episode, observation, reference, sourceKind, revision };
+  return { day, episode, observation, reference, sourceKind, revision, decision: decision && decisionView(decision) };
 }
 
 type Destination = Pick<NoteProject, 'id' | 'origin'>;
@@ -84,21 +85,73 @@ export function sameContribution(a: ContributionView, b: ContributionView) {
   return a.revision === b.revision && JSON.stringify(a) === JSON.stringify(b);
 }
 
-export async function withdraw(project: Destination, monday: string, seen: ContributionView) {
+function current(project: Destination, monday: string, seen: ContributionView) {
   const { entries, problem } = forReview(project, monday);
-  if (problem === 'blocked') return 'failed';
+  if (problem === 'blocked') return 'failed' as const;
   const entry = entries.get(seen.revision);
-  if (!entry || !sameContribution(entry.view, seen)) return 'conflict';
-  return writeNote(entry.note, withoutContribution(entry.note));
+  if (!entry?.note.contribution || !sameContribution(entry.view, seen)) return 'conflict' as const;
+  return entry.note;
+}
+
+export async function withdraw(project: Destination, monday: string, seen: ContributionView, stillCurrent?: () => boolean) {
+  const note = current(project, monday, seen);
+  return typeof note === 'string' ? note : writeNote(note, withoutContribution(note), undefined, stillCurrent);
+}
+
+export const proofFits = (item: ContributionView) => item.observation.length <= textLimit && item.reference.length <= textLimit;
+
+/** Le formulaire peut reconnaître son écriture sans jamais recevoir la note privée. */
+export interface DecisionAttempt {
+  item: ContributionView;
+  matches: (other: Note) => boolean;
+}
+
+/** Garder la dernière version privée, mais refuser toute autre version de la contribution relue. */
+export async function changeDecision(
+  project: Destination, monday: string, seen: ContributionView, draft?: DecisionDraft, stillCurrent?: () => boolean,
+  retry?: { pending?: DecisionAttempt; remember: (attempt: DecisionAttempt) => void },
+) {
+  const pending = retry?.pending;
+  const note = current(project, monday, pending?.item ?? seen);
+  if (typeof note === 'string') return note;
+  if (pending && !pending.matches(note)) return 'conflict' as const;
+  const { day, observation, sourceKind, reference, context, decision } = note.contribution;
+  const snapshot = { day, observation, sourceKind, reference, context, revision: freshId() };
+  if (!draft) {
+    if (!decision) return 'conflict' as const;
+    return writeNote(note, { ...note, version: 2, contribution: snapshot }, undefined, stillCurrent);
+  }
+  const { value } = reviewDecision(draft, Date.now(), decision);
+  if (!value || !proofFits(seen)) return 'failed' as const;
+  const next = { id: decision?.id ?? 'a-' + freshId(), evidenceId: decision?.evidenceId ?? 'e-' + freshId(), ...value };
+  // Une vérification tardive peut suffire. Si la saisie a continué, garder les identifiants déjà écrits.
+  if (pending && JSON.stringify(decisionView(next)) === JSON.stringify(pending.item.decision)) return 'ok' as const;
+  const after = { ...note, version: 3 as const, contribution: { ...snapshot, decision: next } };
+  const result = await writeNote(note, after, undefined, stillCurrent);
+  if (retry && (result === 'unverified' || result === 'ok')) {
+    const expected = JSON.stringify(after);
+    retry.remember({ item: viewOf(after.contribution), matches: (other) => JSON.stringify(other) === expected });
+  }
+  return result;
 }
 
 /** Le retrait de quatre espaces forme un bloc littéral Markdown, y compris pour les retours à la ligne collés. */
 export function contributionsText(items: ContributionView[], t: Messages) {
   if (!items.length) return '';
   const { sharing } = t.evening;
-  const sections = items.map(({ day, episode, observation, sourceKind, reference }) => [
+  const words = t.evening.decision;
+  const { learning } = t.epics;
+  const sections = items.map(({ day, episode, observation, sourceKind, reference, decision }) => [
     episode ? [day, t.evening.episode(episode.epic, episode.id)].join(' · ') : day,
-    observation, [sharing.proof, t.epics.learning[sourceKeys[sourceKind]]].join(' · '), reference,
+    observation, [sharing.proof, learning[sourceKeys[sourceKind]]].join(' · '), reference,
+    ...(decision ? [
+      ...(decision.availableAt ? [[learning.available, decision.availableAt].join(' · ')] : []),
+      [words.team, learning.choice[decision.choice], decision.decidedAt].join(' · '),
+      [words.reason, decision.reason].join(' · '),
+      [decision.choice === 'maintain' ? learning.state.maintained : learning.before, decision.planBefore].join(' · '),
+      ...(decision.planAfter ? [[learning.after, decision.planAfter].join(' · ')] : []),
+      ...(decision.question ? [[t.metrics.weekly.question, decision.question].join(' · ')] : []),
+    ] : []),
   ].join('\n').split(/\r\n?|[\n\u0085\u2028\u2029]/).map((line) => '    ' + line).join('\n'));
   return [[sharing.from, sharing.declared].join(' · '), ...sections].join('\n\n');
 }
