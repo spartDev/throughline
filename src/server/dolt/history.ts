@@ -13,6 +13,13 @@ export interface Commit {
   at: Date;
 }
 
+/** Deux commits peuvent partager la même date, notamment après `ascendingDates`. Garder le rang des suivants
+ * pour les départager du premier, sans déplacer les dates qui mesurent les durées (ADR 0020). */
+function orderAt(commits: readonly Commit[], index: number): number | undefined {
+  const commit = commits[index];
+  return commit && commit.at.getTime() === commits[index - 1]?.at.getTime() ? index : undefined;
+}
+
 /** Une dépendance vue dans l'état du Projet à un commit donné. */
 export interface DependencyAppearance {
   commit: string;
@@ -152,7 +159,7 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
 
   // La date de l'instantané est celle de son commit dans la lignée. `changed_at`, la date brute de `dolt_log`, ne sert qu'à un commit
   // arrivé entre les deux lectures, que la lignée lue plus tôt ne connaît pas encore.
-  const dates = new Map(commits.map((commit) => [commit.hash, commit.at]));
+  const positions = new Map(commits.map((commit, index) => [commit.hash, index]));
   const snapshots = new Map<string, StatusSnapshot[]>();
   const recreations = new Map<string, string>(); // tickets recréés : le commit où commence leur vie actuelle
   for (const row of statusChanges) {
@@ -162,9 +169,12 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
     if (restart && snapshots.has(id)) recreations.set(id, asText(row.commit_hash));
     const list = restart ? [] : (snapshots.get(id) ?? []);
     const criteria = parseDoltInteger(row.has_criteria, 'has_criteria'); // absent : l'historique ne dit rien des critères à ce commit
+    const index = positions.get(asText(row.commit_hash));
+    const order = index === undefined ? undefined : orderAt(commits, index);
     list.push({
       status: asText(row.status),
-      at: dates.get(asText(row.commit_hash)) ?? parseDoltDate(row.changed_at),
+      at: index === undefined ? parseDoltDate(row.changed_at) : commits[index]!.at,
+      ...(order === undefined ? {} : { order }),
       ...(criteria === undefined ? {} : { hasAcceptanceCriteria: criteria === 1 }),
     });
     snapshots.set(id, list);
@@ -327,7 +337,15 @@ export function dependencyLifetimes(
       // Une horloge qui recule peut dater le commit suivant avant le premier : le retrait ne précède jamais l'ajout.
       const removedAt = next && next.getTime() < addedAt.getTime() ? addedAt : next;
       const createdAt = created?.get(last);
-      list.push({ type, target: to, addedAt, ...(removedAt ? { removedAt } : {}), ...(createdAt ? { createdAt } : {}) });
+      const addedOrder = orderAt(commits, first);
+      const removedOrder = orderAt(commits, last + 1);
+      list.push({
+        type, target: to, addedAt,
+        ...(addedOrder === undefined ? {} : { addedOrder }),
+        ...(removedAt ? { removedAt } : {}),
+        ...(removedOrder === undefined ? {} : { removedOrder }),
+        ...(createdAt ? { createdAt } : {}),
+      });
     }
     lifetimes.set(from, list);
   }

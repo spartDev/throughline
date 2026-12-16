@@ -348,6 +348,31 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     expect(db.queries).toHaveLength(6);
   });
 
+  it('lit toutes les demandes à HEAD dans le même processus que les résumés, uniquement sur demande', async () => {
+    const sample = { version: 1, question: 'Valider ?', requestedAt: '2026-12-16T09:00:00Z', options: [] };
+    const ticket = { title: 'T', issue_type: 'task', status: 'awaiting_human', priority: 1, created_at: '2026-10-19 16:46:38', updated_at: '2026-10-19 16:46:38' };
+    const { db, groups, singles } = groupedDb((sql) => sql.includes('throughline_decision') ? [
+      { ...ticket, id: 'a', decision_kind: 'OBJECT', decision: sample },
+      { ...ticket, id: 'b', decision_kind: 'OBJECT', decision: JSON.stringify(sample) },
+      { ...ticket, id: 'c', decision_kind: 'STRING', decision: JSON.stringify(sample) },
+      { ...ticket, id: 'd', decision_kind: 'NULL' },
+      { ...ticket, id: 'e' },
+    ] : []);
+    const base = await readIssueBase(db, { withDecisions: true });
+    expect(singles).toEqual([]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toHaveLength(6);
+    expect(readsOutsideHead(groups[0]!)).toEqual([]);
+    expect(groups[0]!.filter((sql) => sql.includes('throughline_decision'))).toHaveLength(1);
+    expect(base.summaries).toHaveLength(5);
+    expect(JSON.stringify(base.summaries)).not.toContain(sample.question);
+    const summary = { source: 'structured', question: sample.question, requestedAt: sample.requestedAt, optionCount: 0 };
+    expect(Object.fromEntries(base.decisions!)).toEqual({ a: summary, b: summary, c: { source: 'invalid' }, d: { source: 'invalid' } });
+    expect((await readIssueBase(db)).decisions).toBeUndefined();
+    expect(groups[1]).toHaveLength(6);
+    expect(groups[1]!.join(' ')).not.toContain('throughline_decision');
+  });
+
   /**
    * Les Barrières (ADR 0010). Dolt rend, pour les seules Barrières, ce qu'elles attendent (`await_type`, NULL sur une base d'avant la colonne : absent de la ligne) et
    * leur description, dont l'app ne garde que la raison : ce qu'elle rend de chaque schéma, en lisant les fichiers comme derrière un serveur, se juge sur une vraie base

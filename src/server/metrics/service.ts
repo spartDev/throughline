@@ -1,7 +1,7 @@
 import { briefOf } from '../../domain/brief';
 import { type PeriodSpec, resolvePeriod } from '../../domain/calendar';
 import { computeCycleTimeBreakdown } from '../../domain/cycleTimeBreakdown';
-import { awaitingValidationCount, awaitingValidationCountOf, type DecisionRequest, decisionLoadState, decisionQueueOf, DEFAULT_DECISION_CAPACITY, hasDecisionQueue } from '../../domain/decisionQueue';
+import { awaitingValidationCount, awaitingValidationCountOf, type DecisionQuestion, type DecisionRequest, decisionLoadState, decisionQuestionsOf, decisionQueueOf, DEFAULT_DECISION_CAPACITY, hasDecisionQueue } from '../../domain/decisionQueue';
 import { computeDecisions } from '../../domain/decisions';
 import { computeHealth } from '../../domain/health';
 import { compareHumanGates, humanGatesOf } from '../../domain/humanGates';
@@ -120,6 +120,7 @@ export interface MetricsServiceOptions {
 interface Analyzed {
   analysis: ProjectAnalysis;
   humanGates: HumanGate[];
+  questions: ReadonlyMap<string, DecisionQuestion>;
   /** Seule la présence de la clé est gardée par HEAD. Les suites du Brief vieillissent même sans nouveau commit. */
   hasLearning: boolean;
 }
@@ -179,7 +180,7 @@ export function createMetricsService(
     // Prise ici, dans l'instant où l'analyse est lancée (`Flight.start`) : le délai de grâce de la lecture ne peut pas expirer entre-temps.
     // Et l'analyse ne la retient pas : sa fonction de lancement, que le cache garde, ne cite que le Projet et le HEAD.
     const history = historyOf(projectId, head);
-    const [issues, rows] = await Promise.all([projects.issues(projectId, { signal }), history.join(signal)]);
+    const [issues, rows] = await Promise.all([projects.issues(projectId, { signal, withDecisions: true }), history.join(signal)]);
     if (historyReads.get(projectId)?.read === history) historyReads.delete(projectId); // l'historique est recueilli : seul le résultat de l'analyse reste en cache
     const current = new Map(issues.map((issue) => [issue.id, issue]));
     const analysis = analyzeProject(
@@ -195,7 +196,8 @@ export function createMetricsService(
       rows.declaredStatuses ?? NO_DECLARED_STATUSES,
     );
     const hasLearning = issues.some((issue) => issue.type === 'epic' && issue.hasLearning);
-    return { analysis, humanGates: humanGatesOf(projectId, issues), hasLearning };
+    const questions = decisionQuestionsOf(analysis, current, rows, issues.decisions);
+    return { analysis, humanGates: humanGatesOf(projectId, issues), hasLearning, questions };
   }
 
   /**

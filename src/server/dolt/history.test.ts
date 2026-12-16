@@ -763,7 +763,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
 
     const histories = await readTicketHistories(db);
 
-    expect(histories.find((h) => h.id === 't')?.dependencies).toEqual([{ type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-01T14:00') }]);
+    expect(histories.find((h) => h.id === 't')?.dependencies).toEqual([{ type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-01T14:00'), addedOrder: 3 }]);
     expect(analyzeFlow(histories).get('t')).toMatchObject({ dependencyWait: 0, blockedTime: 6 * HOUR });
     const phases = analyzeChronologies(histories, NO_DECLARED_STATUSES).of('t')?.blockages.flatMap((blockage) => blockage.phases.map((phase) => phase.kind));
     expect(phases).toEqual(['work']);
@@ -779,7 +779,9 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
 
     const histories = await readTicketHistories(db);
 
-    expect(histories.find((h) => h.id === 'b')?.statusSnapshots.map((s) => s.at.toISOString().slice(11, 16))).toEqual(['09:00', '12:00']);
+    const blocker = histories.find((h) => h.id === 'b');
+    expect(blocker?.statusSnapshots.map((s) => s.at.toISOString().slice(11, 16))).toEqual(['09:00', '12:00']);
+    expect(blocker?.statusSnapshots.at(-1)?.order).toBe(2);
     expect(analyzeFlow(histories).get('t')?.dependencyWait).toBe(3 * HOUR); // b a bloqué t de 09:00 à son démarrage, 12:00
   });
 
@@ -828,7 +830,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
     const histories = await readTicketHistories(db);
 
     expect(histories.find((h) => h.id === 't')?.dependencies).toEqual([
-      { type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-02T10:00'), removedAt: sinceDay('2026-10-04T10:00') }, // et non le 3
+      { type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-02T10:00'), removedAt: sinceDay('2026-10-04T10:00'), removedOrder: 3 }, // et non le 3
     ]);
   });
 

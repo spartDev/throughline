@@ -5,6 +5,7 @@ import type { ApiSignal, DecisionLoad, DecisionQueue, DecisionQueueItem, Project
 import { LAST_VISIT_KEY } from '../lib/lastVisit';
 import { withAsyncTimeout } from '../test/asyncTimeout';
 import { issue } from '../test/fixtures';
+import { faultsOf } from '../test/idLayout';
 import { setBrowserLanguages } from '../test/languages';
 import { failRequests, httpFailure, renderApp, stubApi } from '../test/render';
 import { withTimeZone } from '../test/timeZone';
@@ -604,6 +605,80 @@ describe('les textes difficiles (A18)', () => {
     expect(text(region)).toContain('Written intent unknown');
     expect(text(region)).toContain('In integration observed');
     expect(await screen.findByRole('region', { name: 'Since your last visit' })).toBeTruthy();
+  });
+});
+
+describe('le contenu de la demande dans la carte et dans chaque ligne (ADR 0020)', () => {
+  const structured = {
+    source: 'structured', question: 'Quels lots contrôler ?', requestedAt: '2026-12-12T08:15:00Z', optionCount: 3,
+    recommendation: { label: 'Les lots incomplets', reason: 'Ils partent en dernier.' },
+  } as const;
+  const reason = { source: 'barrier', id: 'at-20', question: 'Retenir <B> ou C ?', requestedAt: '2026-12-13T08:15:00Z' } as const;
+  const contents = (decision: DecisionQueueItem['decision']) => ['at-12', 'at-13'].map((id, index) => request('atelier', id, 2 - index, { decision }));
+
+  it.each([
+    ['fr-FR', 'Demande structurée', 'Option recommandée'],
+    ['en-US', 'Structured request', 'Recommended option'],
+  ])('montre la question, le nombre de choix, la recommandation et sa raison avant toute ouverture (%s)', async (locale, source, recommended) => {
+    setBrowserLanguages([locale]);
+    serve({ items: contents(structured) });
+    const { router } = renderApp('/', { languageSwitch: true });
+    for (const path of ['/', '/p/atelier/signals']) {
+      if (path !== '/') await act(() => router.navigate(path));
+      const rendered = await screen.findAllByText(structured.question);
+      expect(rendered).toHaveLength(2);
+      for (const question of rendered) {
+        const row = question.closest<HTMLElement>('[data-queue-row]')!;
+        const { label, reason } = structured.recommendation;
+        for (const word of [source, '3 options', recommended, `${label} — ${reason}`]) {
+          expect(text(row)).toContain(word);
+        }
+        expect(text(row)).not.toMatch(/non renseignée|not provided/);
+        expect(question.closest('details, a, button')).toBeNull();
+        expect(row.querySelector('time[datetime="2026-12-12T08:15:00Z"]')?.textContent).toContain('09:15');
+      }
+    }
+  });
+
+  it.each([['fr-FR', 'Raison de la Barrière humaine'], ['en-US', 'Human Barrier reason']])('date la raison brute sans déduire un choix ni doubler une date déjà visible (%s)', async (locale, source) => {
+    setBrowserLanguages([locale]);
+    const items = contents(reason);
+    items[0]!.gate = { id: reason.id, askedAt: reason.requestedAt, validationSince: items[0]!.since };
+    items[0]!.since = reason.requestedAt;
+    serve({ items });
+    renderApp('/', { languageSwitch: true });
+    const rendered = await screen.findAllByText(reason.question);
+    expect(rendered).toHaveLength(2);
+    for (const line of rendered) {
+      expect(line.querySelector('b')).toBeNull();
+      const row = line.closest('[data-queue-row]')!;
+      expect(text(row)).toContain(source);
+      expect(text(row)).not.toMatch(/option|recommand/i);
+      expect(text(row).match(/13 déc\.|Dec 13/g)).toHaveLength(1);
+    }
+  });
+
+  it.each([['fr-FR', 'Demande illisible', 'Question non renseignée'], ['en-US', 'Unreadable request', 'Question not provided']])('distingue l’erreur de l’absence (%s)', async (locale, invalid, missing) => {
+    setBrowserLanguages([locale]);
+    const items = contents({ source: 'invalid' });
+    items[1]!.decision = undefined;
+    serve({ items });
+    renderApp('/', { languageSwitch: true });
+    expect(await screen.findByText(invalid)).toBeTruthy();
+    expect(screen.getByText(missing)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Titre de at-13' })).toBeTruthy();
+  });
+
+  it('laisse passer à la ligne tous les textes longs à 375 px', async () => {
+    const question = 'Q'.repeat(2048);
+    const recommendation = { label: 'L'.repeat(2048), reason: 'R'.repeat(2048) };
+    serve({ items: contents({ ...structured, question, recommendation }) });
+    renderApp('/');
+    for (const row of rows(await queueRegion())) {
+      for (const value of [question, recommendation.label, recommendation.reason]) {
+        expect(await faultsOf(within(row).getByText(value), { within: row, viewport: 375 })).toEqual([]);
+      }
+    }
   });
 });
 

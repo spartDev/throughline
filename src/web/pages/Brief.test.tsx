@@ -358,7 +358,7 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     expect(text(rows(region)[3]!)).not.toContain('plus de 24 h');
   });
 
-  it('la carte : le Projet et l’identifiant, l’attente en évidence, le titre, « Question indisponible dans le Brief », ses pièces en toutes lettres, ses autres états et « Ouvrir le ticket »', async () => {
+  it('la carte : le Projet et l’identifiant, l’attente en évidence, le titre, « Question non renseignée », ses pièces en toutes lettres, ses autres états et « Ouvrir le ticket »', async () => {
     serve({
       items: [
         request('atelier', 'at-12', 26, {
@@ -379,7 +379,7 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     expect(text(card)).toContain('À valider depuis 1,1 j, soit plus de 24 h');
     expect(within(card).getByRole('heading', { level: 3 }).textContent?.replace(NBSP, ' ')).toBe('Fonctionnalité Faut-il arrondir au mètre carré ?');
     // Le titre d'un ticket n'est pas la question à trancher, même quand il en a la forme.
-    expect(text(card)).toContain('Question indisponible dans le Brief');
+    expect(text(card)).toContain('Question non renseignée');
     expect(text(card)).not.toMatch(/Question\s*:/);
     const pieces = within(within(card).getByRole('list', { name: 'Pièces' })).getAllByRole('listitem').map(text);
     expect(pieces).toEqual(['Intention écrite présente', '2 Tours de relecture', 'Retours : 1 de relecture', 'Passage En intégration observé']);
@@ -476,7 +476,7 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     const priority = within(card).getByTitle('Priority: Medium');
     expect(shownText(priority)).toBe('P2');
     expect(spokenText(priority)).toBe('P2Medium');
-    expect(text(card)).toContain('Question unavailable in the brief');
+    expect(text(card)).toContain('Question not provided');
     expect(within(within(card).getByRole('list', { name: 'Evidence' })).getAllByRole('listitem').map(text)[0]).toBe('Written intent present');
     expect(within(card).getByRole('link', { name: 'Open ticket' })).toBeTruthy();
     expect(text(band())).toContain('Good afternoon');

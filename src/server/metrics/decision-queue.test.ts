@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import example from '../../../docs/adr/examples/throughline_decision.json';
+import { type DecisionDeclaration, parseDecision } from '../../domain/decision-input';
 import type { StatusSnapshot, TicketHistory } from '../../domain/flow';
 import type { DecisionLoad, Issue, Project, SignalsResponse } from '../../shared/api';
 import { ReadAborted } from '../abort';
-import { ProjectNotFoundError, type ProjectService, ProjectUnreadableError, type ReadOptions } from '../projects/service';
+import { ProjectNotFoundError, type ProjectService, ProjectUnreadableError } from '../projects/service';
 import { createMetricsService, type MetricsServiceOptions } from './service';
 
 /**
@@ -66,6 +68,7 @@ const working = (id: string) =>
 
 interface FakeProject {
   tickets?: Ticket[];
+  decisions?: Map<string, DecisionDeclaration>;
   head?: string;
   status?: 'ok' | 'unreadable';
   /** La lecture de ses tickets échoue (le résumé léger d'un Projet hors de la requête). */
@@ -103,7 +106,7 @@ function fakeProjects(world: Record<string, FakeProject>) {
       calls.head.push(id);
       return find(id).head ?? 'h1';
     },
-    async issues(id, { signal }: ReadOptions = {}) {
+    async issues(id, { signal, withDecisions } = {}) {
       calls.issues.push(id);
       const project = find(id);
       if (project.issuesDelayMs) {
@@ -117,7 +120,8 @@ function fakeProjects(world: Record<string, FakeProject>) {
         project.issuesFailures--;
         throw new ProjectUnreadableError(id, 'lecture interrompue');
       }
-      return (project.tickets ?? []).map(({ issue }) => issue);
+      const issues = (project.tickets ?? []).map(({ issue }) => issue);
+      return withDecisions ? Object.assign(issues, { decisions: project.decisions }) : issues;
     },
     async histories(id) {
       calls.histories.push(id);
@@ -480,6 +484,113 @@ describe('File de décisions : ce qu’elle coûte (ADR 0011)', () => {
     setTimeout(() => controller.abort(), 20);
 
     await expect(page).rejects.toBeInstanceOf(ReadAborted);
+  });
+});
+
+describe('Demande de décision au Dernier commit (ADR 0020)', () => {
+  const entry = ago(HOUR);
+  const posed = ago(2 * DAY);
+  const reason = 'Trancher entre A, B et C <sans déduire de choix>';
+  function barrier(id: string, start = posed, close?: Date, text = reason) {
+    const statuses: [string, Date][] = [['open', start]];
+    if (close) statuses.push(['closed', close]);
+    return ticketOf(id, statuses, { type: 'gate', gate: { awaits: 'human', reason: text } });
+  }
+  function held(id = 'a', gates = ['g']) {
+    const ticket = waiting(id, entry, { title: 'Question déjà tranchée ?' });
+    ticket.history.dependencies = gates.map((target) => ({ type: 'blocks', target, addedAt: ago(3 * DAY) }));
+    return ticket;
+  }
+  async function request(ticket: Ticket, ...gates: Ticket[]) {
+    const { metrics } = serviceOf({ atelier: { tickets: [ticket, ...gates] } });
+    return queueOf(await home(metrics)).items[0]!;
+  }
+
+  it('préfère la déclaration, même illisible, sans changer l’âge ni envoyer les pièces ou autres métadonnées', async () => {
+    const decisions = new Map([['a', parseDecision(example.throughline_decision)], ['b', parseDecision({ version: 2 })]]);
+    const { metrics, calls } = serviceOf({ atelier: { tickets: [held('a'), held('b'), barrier('g')], decisions } });
+    const plain = await metrics.signals({ projects: [] });
+    expect(JSON.stringify(plain)).not.toContain(example.throughline_decision.question);
+    const response = await home(metrics);
+    expect(queueOf(response).items).toMatchObject([
+      { since: posed.toISOString(), decision: { source: 'structured', optionCount: 3, recommendation: { label: 'Les placer en tête' } } },
+      { since: posed.toISOString(), decision: { source: 'invalid' } },
+    ]);
+    expect(response.humanGates).toEqual(plain.humanGates);
+    expect(response.signals).toEqual(plain.signals);
+    expect(JSON.stringify(response)).not.toMatch(/essai-12|Retour du second atelier/);
+    expect(calls.issues).toEqual(['atelier']);
+    expect(calls.histories).toEqual(['atelier']);
+  });
+
+  it.each([-60_000, -1100, 0, 1100, 60_000, undefined])('donne la raison brute de la Barrière encore ouverte ou levée au relais (%s ms)', async (delta) => {
+    const close = delta === undefined ? undefined : new Date(entry.getTime() + delta);
+    const item = await request(held(), barrier('g', posed, close));
+    expect(item.decision).toEqual({ source: 'barrier', id: 'g', question: reason, requestedAt: posed.toISOString() });
+    expect(item.gate).toEqual({ id: 'g', askedAt: posed.toISOString(), validationSince: entry.toISOString() });
+  });
+
+  it.each(['ouverte', 'levée'])('date la question du début du maintien de chaque ticket par la Barrière partagée (%s)', async (state) => {
+    const shared = barrier('g', posed, state === 'levée' ? entry : undefined);
+    const other = barrier('autre', ago(DAY), undefined, 'Question dépassée');
+    const created = ago(36 * HOUR);
+    const second = ticketOf('b', [['open', created], ['awaiting_human', entry]], { createdAt: created.toISOString() });
+    second.history.dependencies = [
+      { type: 'blocks', target: 'autre', addedAt: ago(DAY) },
+      { type: 'blocks', target: 'g', addedAt: ago(12 * HOUR) },
+    ];
+    const { metrics } = serviceOf({ atelier: { tickets: [held('a'), second, shared, other] } });
+    expect(queueOf(await home(metrics)).items).toMatchObject([
+      { ticket: { id: 'a' }, decision: { id: 'g', question: reason, requestedAt: posed.toISOString() } },
+      { ticket: { id: 'b' }, decision: { id: 'g', question: reason, requestedAt: ago(12 * HOUR).toISOString() } },
+    ]);
+  });
+
+  it('retient la dernière raison même quand l’attente part de la première Barrière', async () => {
+    const older = barrier('g', posed, undefined, 'Question initiale');
+    const newer = barrier('g2', ago(DAY));
+    const item = await request(held('a', ['g2', 'g']), newer, older);
+    expect(item.gate?.id).toBe('g');
+    expect(item.decision).toEqual({ source: 'barrier', id: 'g2', question: reason, requestedAt: ago(DAY).toISOString() });
+    delete newer.issue.gate!.reason;
+    expect((await request(held('a', ['g', 'g2']), older, newer)).decision).toBeUndefined();
+  });
+
+  it('un instantané qui répète la clôture ne change pas la date de levée de la Barrière', async () => {
+    const gate = barrier('g', posed, new Date(entry.getTime() + 1_100));
+    gate.history.statusSnapshots.push({ status: 'closed', at: new Date(entry.getTime() + 120_000) });
+    expect((await request(held(), gate)).decision).toMatchObject({ source: 'barrier', id: 'g', question: reason });
+  });
+
+  it('accepte aussi la Barrière qui retient encore le ticket depuis son passage À valider, sans reculer son âge', async () => {
+    const item = await request(held(), barrier('g', ago(MINUTE)));
+    expect(item.decision).toMatchObject({ requestedAt: ago(MINUTE).toISOString(), question: reason });
+    expect(item.since).toBe(entry.toISOString());
+  });
+
+  it('ne reprend pas une raison sans maintien pertinent ni une clôture éloignée du relais', async () => {
+    const cut = held();
+    cut.history.dependencies[0]!.removedAt = entry;
+    expect((await request(cut, barrier('g'))).decision).toBeUndefined();
+    expect((await request(held(), barrier('other'))).decision).toBeUndefined();
+    for (const delta of [-60_001, 60_001]) {
+      expect((await request(held(), barrier('g', posed, new Date(entry.getTime() + delta)))).decision).toBeUndefined();
+    }
+  });
+
+  it.each(['closed', 'in_progress'])('écarte une ancienne question après une sortie À valider (%s) même dans la minute du relais', async (status) => {
+    const resubmitted = held();
+    resubmitted.history.statusSnapshots.splice(-1, 0,
+      { status: 'awaiting_human', at: ago(DAY) },
+      { status, at: ago(HOUR + 5_000) },
+      { status: 'in_review', at: ago(HOUR + 3_000) },
+    );
+    const shared = barrier('g', posed, ago(HOUR + 1_100));
+    expect((await request(resubmitted, shared)).decision).toBeUndefined();
+    // La même Barrière peut concerner ce ticket pour la première fois après sa sortie ou sa Réouverture.
+    const addedAt = ago(HOUR + 2_000);
+    resubmitted.history.dependencies[0]!.addedAt = addedAt;
+    expect((await request(resubmitted, shared)).decision).toMatchObject({ id: 'g', requestedAt: addedAt.toISOString() });
   });
 });
 

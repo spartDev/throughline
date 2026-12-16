@@ -8,7 +8,7 @@ import type { Config } from '../config';
 import { type DoltClient, type DoltDatabase, DoltNotFoundError, DoltQueryError, withOptions } from '../dolt/client';
 import { type ProjectHistory, readTicketHistories } from '../dolt/history';
 import { readLearning, readProjectLearning, readProjectOutcomes } from '../dolt/learning';
-import { readHead, readIssueBase, readIssueParts } from '../dolt/reader';
+import { type IssueBase, readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
 import { type Discovery, type DiscoveredProject, discoverProjects, reasonOf } from './discovery';
 import { databaseFingerprint } from './fingerprint';
@@ -70,6 +70,10 @@ export interface ReadOptions {
   signal?: AbortSignal;
 }
 
+/** À côté des tickets, comme les statuts déclarés sur ProjectHistory. Seule l'analyse demande cette lecture. */
+type ProjectIssues = Issue[] & Pick<IssueBase, 'decisions'>;
+type IssueOptions = ReadOptions & { withDecisions?: boolean };
+
 export interface ProjectService {
   /** Rescanne les racines et renvoie les Projets (lisibles ou non) et les dossiers ignorés. */
   list(): Promise<ProjectsResponse>;
@@ -79,7 +83,7 @@ export interface ProjectService {
    */
   board(projectId: string, options?: ReadOptions): Promise<IssuesResponse>;
   /** Les tickets du kanban, sans les statuts déclarés : ce que lisent les métriques et la Chronologie. Même lecture que `board`. */
-  issues(projectId: string, options?: ReadOptions): Promise<Issue[]>;
+  issues(projectId: string, options?: IssueOptions): Promise<ProjectIssues>;
   issue(projectId: string, issueId: string, options?: ReadOptions): Promise<IssueDetail>;
   /** Apprentissage du Projet pour le Bilan et le Brief, sur la voie des analyses (ADR 0013 et 0015). */
   projectLearning(projectId: string, options?: ReadOptions & { withOrigin?: boolean }): Promise<BriefLearning & ProjectLearningResponse>;
@@ -244,9 +248,11 @@ export function createProjectService(
     }
   }
 
-  const board = async (projectId: string, { signal }: ReadOptions = {}): Promise<IssuesResponse> => {
-    const { summaries, dependencies, labels, declaredStatuses } = await read(projectId, readIssueBase, { signal });
-    return { issues: buildIssues(summaries, dependencies, labels), declaredStatuses };
+  const board = async (projectId: string, { signal, withDecisions }: IssueOptions = {}) => {
+    const { summaries, dependencies, labels, declaredStatuses, decisions } = await read(projectId, (db) => readIssueBase(db, { withDecisions }), { signal });
+    const issues: ProjectIssues = buildIssues(summaries, dependencies, labels);
+    if (decisions) issues.decisions = decisions;
+    return { issues, declaredStatuses };
   };
 
   return {
