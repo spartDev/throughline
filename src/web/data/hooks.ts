@@ -70,8 +70,11 @@ function needsLearning(row: Outcome) {
 
 function agreesWithIssue(issue: Issue | undefined, learning: LearningResponse['learning']) {
   if (issue?.type !== 'epic' || !!issue.hasLearning !== !!learning) return false;
-  const outcome = learning?.outcome;
-  return !outcome || (outcome.targetOutcome === issue.targetOutcome && outcome.closed === outcomeClosure(issue.status));
+  // Un apprentissage lisible fournit outcome pour toute cible, même quand le bilan est en attente.
+  if (!learning || (learning.invalid && !learning.episodes.length)) return true;
+  const { outcome } = learning;
+  if (!outcome) return issue.targetOutcome === undefined;
+  return outcome.targetOutcome === issue.targetOutcome && outcome.closed === outcomeClosure(issue.status);
 }
 
 function agreesWithRow(row: OutcomeRow | undefined, learning: LearningResponse['learning']) {

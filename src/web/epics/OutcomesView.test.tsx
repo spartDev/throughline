@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyzeLearning } from '../../domain/learning';
 import { parseLearning } from '../../domain/learning-input';
 import { assessTargetOutcome } from '../../domain/outcomes';
+import { queryKeys } from '../data/hooks';
 import type { ProjectOutcomesResponse } from '../data/types';
 import { LANGUAGE_STORAGE_KEY } from '../i18n/language';
 import { refreshProject } from '../live/refresh';
@@ -209,6 +210,36 @@ describe('suivi à la demande des objectifs des Epics', () => {
     await user.click(link(/lot-1 Expédition/));
     expect((await screen.findByRole('region', { name: 'Outcome visé' })).textContent).toContain(followUp.observation);
     expect([calls(list), calls(detail), calls(api)]).toEqual([2, 1, 1]);
+  });
+
+  it('relit la liste quand l’apprentissage révèle la suppression de la cible', async () => {
+    const { calls, fetch, issues } = serve();
+    const base = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url) => url === detail ? Response.json({ learning }) : base(url));
+    const { user } = renderApp(path + '?epic=lot-1');
+    await screen.findByRole('article', { name: 'Épisode tri' });
+    issues[0] = { ...epic, targetOutcome: undefined };
+    await user.click(link('Epics'));
+    await waitFor(() => expect(link(/Expédition/).textContent).not.toContain(target));
+    expect([calls(list), calls(detail)]).toEqual([2, 1]);
+  });
+
+  it('relit l’apprentissage au retour sur la fiche quand la liste révèle une nouvelle cible', async () => {
+    const { calls, fetch, issues } = serve();
+    issues[0] = { ...epic, targetOutcome: undefined };
+    const base = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url) => url === detail ? Response.json({ learning }) : base(url));
+    const { user, queryClient, router } = renderApp(path + '?epic=lot-1');
+    await screen.findByRole('article', { name: 'Épisode tri' });
+    await user.click(link('Epics'));
+    await screen.findByText(epic.title);
+    issues[0] = epic;
+    fetch.mockImplementation(base);
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.issues('bdesk'), exact: true }));
+    await act(() => router.navigate(-1));
+    const goal = await screen.findByRole('region', { name: 'Outcome visé' });
+    await within(goal).findByText(followUp.observation);
+    expect([calls(list), calls(detail)]).toEqual([2, 2]);
   });
 
   it('retrouve le premier bilan par Précédent, sans devoir suivre le lien de la preuve', async () => {
