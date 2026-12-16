@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { reviewWeek, weeklyLearning, type ProjectLearning } from '../../domain/weekly';
 import type { IssuesResponse, LearningResponse } from '../../shared/api';
+import { projectOrigin } from '../../shared/project-origin';
 import { yieldToEventLoop } from '../../testing/event-loop';
 import { buildServer } from '../server';
 import { createDatabase, day, hasBinary, isolatedDoltEnv } from '../testing/dolt-fixture';
@@ -242,6 +243,53 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     expect(report.facts.find((item) => item.id === 'rouvert')?.category).toBe('unverified');
     expect(JSON.stringify(data)).not.toContain('secret');
     expect(JSON.stringify(data)).not.toContain('Réduire le délai');
+  });
+
+  it('après le scan, garde l’origine à chaque commit sauf si le préfixe de la base change ou disparaît', async () => {
+    const folder = realpathSync(scratchDir('bdesk-prefix-'));
+    const path = join(folder, 'dunes');
+    const beads = join(path, '.beads');
+    mkdirSync(beads, { recursive: true });
+    writeFileSync(join(beads, 'metadata.json'), JSON.stringify({ backend: 'dolt', dolt_mode: 'embedded', dolt_database: 'essai' }));
+    const base = createDatabase(env, join(beads, 'embeddeddolt', 'essai'));
+    base.sql(`
+      create table issues (id varchar(255) primary key, title text, issue_type varchar(32), metadata json);
+      create table labels (id int primary key);
+      create table dependencies (id int primary key);
+      create table comments (id int primary key);
+      create table config (\`key\` varchar(255) primary key, value text);
+      insert into config values ('issue_prefix', 'd')`);
+    base.commit(1, 'Création');
+    const app = buildServer({ config: { roots: [folder], projects: [], hiddenProjects: [] } });
+    const read = async () => {
+      const response = await app.inject({ url: '/api/projects/dunes/learning' });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json();
+    };
+    try {
+      const origin = projectOrigin({ path, prefix: 'd' });
+      const empty = { epics: [], epicCount: 0, traces: [], projectOrigin: origin };
+      expect(await read()).toEqual(empty);
+      base.sql("insert into issues values ('d-1', 'Peindre', 'task', null)");
+      base.commit(2, 'Toujours sans Epic');
+      expect(await read()).toEqual(empty);
+      base.sql(`insert into issues values ('d-2', 'Digue', 'epic', ${metadata({ version: 1, episodes: [] })})`);
+      base.commit(3, 'Une Epic');
+      expect(await read()).toMatchObject({ epicCount: 1, epics: [{ id: 'd-2' }], projectOrigin: origin });
+      base.sql("update config set value = 'p'; update issues set id = 'p-2' where issue_type = 'epic'");
+      base.commit(4, 'Le préfixe a changé');
+      const renamed = await read();
+      expect(renamed).toMatchObject({ epicCount: 1, epics: [{ id: 'p-2' }] });
+      expect(renamed).not.toHaveProperty('projectOrigin');
+      base.sql('delete from config');
+      base.commit(5, 'Préfixe absent');
+      expect(await read()).toEqual(renamed);
+      base.sql('drop table config; create table config (k varchar(255) primary key)');
+      base.commit(6, 'Ancien schéma');
+      expect(await read()).toEqual(renamed);
+    } finally {
+      await app.close();
+    }
   });
 
   it('donne les mêmes lectures dans les fichiers et derrière un serveur', async () => {

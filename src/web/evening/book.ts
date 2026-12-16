@@ -1,4 +1,5 @@
-import { addDays, MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
+import { addDays, dayOf, MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
+import { browserTimeZone } from '../lib/instant';
 import { withStorage } from '../lib/storage';
 import { isSourceKind, type Note, visible } from './notes';
 
@@ -29,6 +30,11 @@ function context(item: unknown) {
 }
 
 const day = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && addDays(value, 0) === value;
+
+export function availableWeek(day: string, today = dayOf(Date.now(), browserTimeZone())) {
+  const monday = mondayOf(day);
+  return monday >= MIN_CUSTOM_DAY && monday <= mondayOf(today);
+}
 
 function contribution(item: unknown) {
   return record(item) && typeof item.revision === 'string' && /^[0-9a-f]{32}$/.test(item.revision)
@@ -96,6 +102,9 @@ export async function writeNote(before: Note | null, after: Note | null, pending
     if (pending && matches(current, pending)) {
       if (matches(current, after)) return 'ok';
     } else if (!matches(current, before)) return 'conflict';
+    // La semaine peut être devenue future en attendant le verrou. Les corrections privées et le retrait restent possibles.
+    const item = after?.contribution;
+    if (item && item.revision !== before?.contribution?.revision && !availableWeek(item.day)) return 'failed';
     if (after === null) storage.removeItem(key);
     else storage.setItem(key, JSON.stringify(after));
     const check = () => withStorage(() => matches(storage.getItem(key), after));

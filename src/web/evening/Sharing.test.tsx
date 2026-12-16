@@ -98,6 +98,7 @@ describe('De la note au bilan', () => {
     const link = await screen.findByRole('link', { name: 'Voir le bilan' });
     expect(document.activeElement).toBe(link);
     expect(link.getAttribute('href')).toBe(url);
+    expect(screen.getByText(/Le bilan la masque/)).toBeTruthy();
     expect(stored().contribution).toMatchObject(form);
     expect(requests.mock.calls.length).toBe(initial);
     expect(write).not.toHaveBeenCalled();
@@ -244,7 +245,7 @@ describe('De la note au bilan', () => {
     expect(screen.queryByText('Contribution retirée du bilan.')).toBeNull();
   });
 
-  it('garde le brouillon si sa semaine devient future dans un autre fuseau', async () => {
+  it.each([false, true])('garde le brouillon si sa semaine devient future (verrou en attente %s)', async (waiting) => {
     await writeNote(null, { ...note, day: '2026-03-30' });
     serve();
     const { user } = renderApp('/');
@@ -256,20 +257,31 @@ describe('De la note au bilan', () => {
     await user.selectOptions(picker('Type de source'), 'test_result');
     enter('Référence de la preuve', proof);
     expect(button('Ajouter au bilan').disabled).toBe(false);
+    let release!: () => void;
+    const lock = new Promise<void>((resolve) => { release = resolve; });
     try {
+      if (waiting) {
+        const request = async (_key: string, write: () => string) => { await lock; return write(); };
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+        await user.click(button('Ajouter au bilan'));
+        await screen.findByText('Enregistrement…');
+      }
       process.env.TZ = 'America/New_York';
-      fireEvent(window, new Event('focus'));
+      if (waiting) await act(async () => release()); // Même sans retour au premier plan.
+      else fireEvent(window, new Event('focus'));
       expect(button('Ajouter au bilan').disabled).toBe(true);
       expect(screen.getByText(/indisponible dans le fuseau actuel/)).toBeTruthy();
       expect(field('Référence de la preuve').value).toBe(proof);
       expect(stored().contribution).toBeUndefined();
+      expect(screen.queryByText(/Modification non enregistrée/)).toBeNull();
     } finally {
+      if (waiting) Reflect.deleteProperty(navigator, 'locks');
       process.env.TZ = 'Europe/Paris';
     }
   });
 
-  it('protège le texte initial ressaisi quand une écriture invérifiable a abouti et le réessai échoue', async () => {
-    const { user } = await openNote(prepared);
+  it.each(['quota', 'conflit'])('protège le texte initial ressaisi après une écriture invérifiable et un réessai en échec (%s)', async (cause) => {
+    const { user, router } = await openNote(prepared);
     await user.click(button('Modifier la contribution'));
     enter('Référence de la preuve', 'Fiche 18');
     const read = localStorage.getItem.bind(localStorage);
@@ -282,14 +294,24 @@ describe('De la note au bilan', () => {
     await screen.findByText(/Vérification impossible/);
     blocked.mockRestore();
     enter('Référence de la preuve', proof);
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota'); });
+    const saved = stored();
+    if (cause === 'conflit') {
+      // Autre onglet, notification en retard. La correction privée doit elle aussi survivre.
+      await writeNote(saved, { ...saved, learned: 'Relevé corrigé' });
+    } else vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota'); });
     await user.click(button('Enregistrer la contribution'));
-    await screen.findByText(/Modification non enregistrée/);
+    await screen.findByText(cause === 'conflit' ? /autre onglet/ : /Modification non enregistrée/);
+    changed();
+    expect(stored().learned).toBe(cause === 'conflit' ? 'Relevé corrigé' : note.learned);
     expect(stored().contribution?.reference).toBe('Fiche 18');
     expect(field('Référence de la preuve').value).toBe(proof);
     expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
     await user.keyboard('{Escape}');
     expect(screen.getByRole('alertdialog')).toBeTruthy();
+    await user.click(button('Continuer à écrire'));
+    await act(() => router.navigate(-1));
+    await user.click(button('Continuer à écrire'));
+    expect(field('Référence de la preuve').value).toBe(proof);
   });
 
   it('ne duplique pas une contribution en enregistrant une note en conflit à part', async () => {
@@ -423,6 +445,7 @@ describe('Choix explicites dans le bilan', () => {
       : base(url));
     act(() => FakeEventSource.latest.open());
     await screen.findByText(fact);
+    expect(screen.queryByText(/Le bilan la masque/)).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(document.body.textContent).not.toContain(proof);
     await user.click(button('Copier le bilan'));
@@ -474,7 +497,7 @@ describe('Choix explicites dans le bilan', () => {
     }
   });
 
-  it('signale un refus de copie tardif sans rétablir le texte décoché', async () => {
+  it.each(['sélection', 'semaine'])('signale un refus de copie tardif après changement de %s sans rétablir le texte', async (change) => {
     await writeNote(null, prepared);
     serve();
     const { user } = renderApp(url);
@@ -485,9 +508,16 @@ describe('Choix explicites dans le bilan', () => {
     await user.click(screen.getByText('Aperçu du bilan'));
     expect(preview()).toContain(proof);
     await user.click(button('Copier le bilan'));
-    await user.click(checkbox());
+    if (change === 'semaine') {
+      await user.click(button('Semaine suivante'));
+      await user.click(screen.getByText('Aperçu du bilan'));
+      await waitFor(() => expect(preview()).toContain('30 mars'));
+    } else await user.click(checkbox());
     await act(async () => refuse());
-    expect(screen.getByText(/Sélectionnez le texte de l’aperçu/)).toBeTruthy();
+    if (change === 'semaine') {
+      expect(screen.getByText('La copie précédente a échoué.')).toBeTruthy();
+      expect(screen.queryByText(/Sélectionnez le texte de l’aperçu/)).toBeNull();
+    } else expect(screen.getByText(/Sélectionnez le texte de l’aperçu/)).toBeTruthy();
     expect(preview()).not.toContain(proof);
   });
 

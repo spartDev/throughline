@@ -6,12 +6,21 @@ import { isMeasured } from '../../domain/measured';
 import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
 import { ascendingDates } from './commit-dates';
 import { COMMITS_SQL, LINEAGE } from './history';
-import { asText, ISSUES_WITH_METADATA, LEARNING, LEARNING_KIND } from './reader';
+import { asText, AT_HEAD, ISSUES_WITH_METADATA, LEARNING, LEARNING_KIND } from './reader';
 
 const episodeSql = (id?: string) => `
   select id, ${id === undefined ? 'title,' : ''} issue_type, hashof('HEAD') as head, ${LEARNING_KIND} as learning_kind,
          case when json_type(${LEARNING}) = 'OBJECT' then ${LEARNING} end as learning
     from ${ISSUES_WITH_METADATA} where issue_type = 'epic' ${id === undefined ? 'order by id' : `and id = ${sqlString(id)}`}`;
+
+/** Le direct peut avoir vu un commit postérieur au scan. Retrouver alors le préfixe au même HEAD que les Epics,
+ * dans leur unique requête. La ligne du préfixe reste présente sans Epic, et réciproquement. Comme pour metadata,
+ * une colonne absente de l'ancien schéma vaut NULL. */
+const EPISODES_WITH_PREFIX = `
+  select p.project_prefix, e.* from
+    (select (select \`value\` from config ${AT_HEAD} natural left join (select null as \`key\`, null as \`value\`) as absent
+              where \`key\` = 'issue_prefix' limit 1) as project_prefix) p
+    left join (${episodeSql()}) e on 1 = 1 order by e.id`;
 
 /**
  * Une lecture de la lignée pour l'Epic et toutes les références locales distinctes, dans une seule transaction (ADR 0001 et 0003).
@@ -153,8 +162,9 @@ export async function readLearning(db: DoltDatabase, id: string, now = Date.now(
 }
 
 /** Une seule lecture des Epics, titre compris. La semaine et les âges sont calculés dans le navigateur. */
-export async function readProjectLearning(db: DoltDatabase, now = Date.now()): Promise<BriefLearning> {
-  const rows = (await db.query(episodeSql(), { lane: 'analysis' })).filter((row) => row.issue_type === 'epic');
+export async function readProjectLearning(db: DoltDatabase, now = Date.now(), withPrefix = false): Promise<BriefLearning & { prefixAtHead?: string }> {
+  const result = await db.query(withPrefix ? EPISODES_WITH_PREFIX : episodeSql(), { lane: 'analysis' });
+  const rows = result.filter((row) => row.issue_type === 'epic');
   const local = new Set<string>();
   const epics = rows.flatMap((row) => {
     if (row.learning_kind == null) return [];
@@ -171,5 +181,5 @@ export async function readProjectLearning(db: DoltDatabase, now = Date.now()): P
     if (undated?.length) data.undatedClosures = new Set(undated);
     if (historyUnavailable) data.historyUnavailable = true;
   }
-  return data;
+  return withPrefix ? { ...data, prefixAtHead: asText(result[0]?.project_prefix) } : data;
 }

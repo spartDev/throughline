@@ -115,6 +115,17 @@ describe('lecture groupée de l’apprentissage du Projet', () => {
     for (const sql of sqls) assertReadOnly(sql);
   });
 
+  it('contrôle le préfixe au même commit en une seule requête des Epics', async () => {
+    const { db, calls } = database([], { version: 1, episodes: [] });
+    await readProjectLearning(db, now, true);
+    expect(calls).toHaveLength(1);
+    const sqls = calls[0]!.sqls;
+    expect(sqls).toHaveLength(1);
+    expect(sqls[0]).toContain("'issue_prefix'");
+    expect(readsOutsideHead(sqls)).toEqual([]);
+    assertReadOnly(sqls[0]!);
+  });
+
   it('ne recherche pas de clôture pour un changement sans type ou un contrôle', async () => {
     const changes = [{ ...change, kind: undefined }, { ...change, id: 'autre', kind: 'control_applied', reference: 's-3' }];
     const { db, calls } = database([], { version: 1, episodes: [{ ...episode, changes }] });

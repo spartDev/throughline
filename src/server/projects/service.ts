@@ -12,6 +12,7 @@ import { readLearning, readProjectLearning } from '../dolt/learning';
 import { readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
 import { type Discovery, type DiscoveredProject, discoverProjects, reasonOf } from './discovery';
+import { databaseFingerprint } from './fingerprint';
 import { buildIssueDetail, buildIssues } from './issues';
 
 export class ProjectNotFoundError extends Error {
@@ -82,7 +83,7 @@ export interface ProjectService {
   issues(projectId: string, options?: ReadOptions): Promise<Issue[]>;
   issue(projectId: string, issueId: string, options?: ReadOptions): Promise<IssueDetail>;
   /** Apprentissage du Projet pour le Bilan et le Brief, sur la voie des analyses (ADR 0013 et 0015). */
-  projectLearning(projectId: string, options?: ReadOptions): Promise<BriefLearning & ProjectLearningResponse>;
+  projectLearning(projectId: string, options?: ReadOptions & { withOrigin?: boolean }): Promise<BriefLearning & ProjectLearningResponse>;
   /** Apprentissage d'une Epic, vérifications comprises (ADR 0012). */
   learning(projectId: string, issueId: string, options?: ReadOptions): Promise<Learning | null>;
   /** Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`). */
@@ -225,7 +226,7 @@ export function createProjectService(
    */
   async function read<T>(
     projectId: string,
-    task: (db: DoltDatabase, project: Project) => Promise<T>,
+    task: (db: DoltDatabase, project: DiscoveredProject) => Promise<T>,
     { signal, lookupMaxAgeMs }: ReadOptions & { lookupMaxAgeMs?: number } = {},
   ): Promise<T> {
     if (signal?.aborted) throw new ReadAborted();
@@ -275,10 +276,19 @@ export function createProjectService(
         { signal },
       ),
 
-    // Un scan peut réattribuer l’identifiant pendant la lecture. Garder le Projet choisi par open avec sa base.
-    projectLearning: (projectId, options) => read(projectId, async (db, project) => ({
-      projectOrigin: projectOrigin(project), ...await readProjectLearning(db),
-    }), options),
+    // Seul le Bilan associe des contributions aux faits. La base au chemin choisi par open peut avoir été remplacée
+    // depuis le scan, ou même pendant la lecture. Une incertitude retire l'origine, jamais les faits (ADR 0017).
+    projectLearning: (projectId, options) => read(projectId, async (db, project) => {
+      const { prefixRead } = project;
+      if (!options?.withOrigin || !prefixRead?.prefix) return readProjectLearning(db);
+      const before = await databaseFingerprint(db.dir);
+      if (!before) return readProjectLearning(db);
+      const changed = before !== prefixRead.fingerprint;
+      const { prefixAtHead, ...facts } = await readProjectLearning(db, Date.now(), changed);
+      if (changed && prefixAtHead !== prefixRead.prefix) return facts;
+      if (await databaseFingerprint(db.dir) !== before) return facts;
+      return { ...facts, projectOrigin: projectOrigin(project) };
+    }, options),
 
     learning: (projectId, issueId, options) =>
       read(projectId, async (db) => {

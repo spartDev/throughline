@@ -10,7 +10,11 @@ La même clé du [carnet](0016-brief-du-soir.md) passe en version 2 avec la cont
 
 ## Quel Projet a fourni les faits ?
 
-Après une reconnexion, la liste des Projets peut encore désigner un autre dossier de même nom et de même identifiant que celui lu pour le bilan. Le serveur joint donc à la réponse existante de `GET /api/projects/:projectId/learning` le champ facultatif `projectOrigin`. Il calcule l’empreinte du dossier et du préfixe ([ADR 0016](0016-brief-du-soir.md)) à partir du Projet choisi à l’ouverture de la base. Cela ne demande aucune autre lecture. Le navigateur ne transmet rien du carnet. En l’absence d’empreinte ou en cas de désaccord avec la liste, le bilan reste lisible et copiable, les contributions disparaissent et leur sélection est oubliée.
+Après une reconnexion, la liste des Projets peut encore désigner un autre dossier de même nom et de même identifiant. Une autre base peut aussi remplacer la première au même chemin. La réponse existante de `GET /api/projects/:projectId/learning` porte donc un champ facultatif `projectOrigin`, l’empreinte du dossier et du préfixe ([ADR 0016](0016-brief-du-soir.md)).
+
+Pour cette route, le serveur vérifie que l’empreinte technique des fichiers reste stable pendant la lecture. Si elle a changé depuis le scan, par exemple après un commit, la requête des Epics vérifie aussi le préfixe au Dernier commit, même sans Epic. Cela ne lance aucune requête ni aucun processus supplémentaire. L’empreinte technique reste sur le serveur. En cas de doute sur la base ou son préfixe, le serveur omet `projectOrigin`.
+
+Le navigateur ne transmet rien du carnet. Si l’origine manque ou diffère de celle du Projet dans la liste, le bilan reste lisible et copiable, les contributions disparaissent et leur sélection est oubliée.
 
 ## Un choix à la copie
 

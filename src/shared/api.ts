@@ -47,7 +47,7 @@ export interface ProjectsResponse {
 
 /** `GET /api/projects/:projectId/learning`. Données typées pour le bilan hebdomadaire (ADR 0013). */
 export type ProjectLearningResponse = ProjectLearning & {
-  /** Empreinte du Projet dont la base a fourni les faits. Absente sur les anciens serveurs (ADR 0017). */
+  /** Empreinte du Projet dont la base a fourni les faits. Absente en cas de doute ou sur les anciens serveurs (ADR 0017). */
   projectOrigin?: string;
 };
 

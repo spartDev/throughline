@@ -1,8 +1,9 @@
-import { dayOf, MIN_CUSTOM_DAY, mondayOf } from '../../domain/calendar';
+import { mondayOf } from '../../domain/calendar';
 import type { Messages } from '../i18n';
-import { browserTimeZone } from '../lib/instant';
-import { readBook, writeNote } from './book';
+import { availableWeek, readBook, writeNote } from './book';
 import { type Contribution, isSourceKind, type Note, type NoteContext, type NoteProject, sourceKeys, sourceOf, visible } from './notes';
+
+export { availableWeek } from './book';
 
 export type ContributionDraft = Pick<Contribution, 'day' | 'observation' | 'reference'> & {
   context: Contribution['context'] | null;
@@ -29,11 +30,6 @@ export function contributionDraft(note: Note, projects: NoteProject[]): Contribu
     day: previous?.day ?? note.day, context: project ? targetFor(note, project) : null,
     observation: previous?.observation ?? note.learned, sourceKind: previous?.sourceKind ?? '', reference: previous?.reference ?? '',
   };
-}
-
-export function availableWeek(day: string, today = dayOf(Date.now(), browserTimeZone())) {
-  const monday = mondayOf(day);
-  return monday >= MIN_CUSTOM_DAY && monday <= mondayOf(today);
 }
 
 export function ready(note: Note, draft: ContributionDraft, projects: NoteProject[]) {

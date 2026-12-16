@@ -7,7 +7,10 @@ import { useLanguage, useT } from '../i18n';
 import { SectionTitle } from '../pages/Page';
 import { type Scope, useContributions } from './Contributions';
 
-type Result = { state: 'copying' | 'failed'; anonymous: boolean } | { state: 'copied'; anonymous: boolean; text: string };
+type Result =
+  | { state: 'copying' }
+  | { state: 'failed'; anonymous: boolean; scope: string }
+  | { state: 'copied'; anonymous: boolean; scope: string; text: string };
 
 function Copy({ text, anonymous = false, state, copy }: {
   text: string; anonymous?: boolean; state?: Result['state']; copy: (anonymous: boolean) => void;
@@ -77,9 +80,12 @@ export function ReviewCopies({ project, week, learningOrigin, full, anonymous }:
   const { language, t } = useLanguage();
   const words = t.metrics.weekly;
   // Les faits et la liste des Projets peuvent se rafraîchir séparément, y compris à la reconnexion.
-  const origin = learningOrigin === projectOrigin(project) ? learningOrigin : undefined;
+  const listedOrigin = projectOrigin(project);
+  const origin = learningOrigin === listedOrigin ? learningOrigin : undefined;
   const scope = { id: project.id, origin, monday: week.from, zone: week.timeZone };
+  const scopeKey = JSON.stringify([scope, language, listedOrigin, learningOrigin]);
   const [result, setResult] = useState<Result>();
+  const changed = result && result.state !== 'copying' && result.scope !== scopeKey;
   const writing = useRef(false);
 
   useEffect(() => {
@@ -92,12 +98,12 @@ export function ReviewCopies({ project, week, learningOrigin, full, anonymous }:
   async function copy(redacted: boolean, text: string) {
     if (writing.current) return;
     writing.current = true;
-    setResult({ anonymous: redacted, state: 'copying' });
+    setResult({ state: 'copying' });
     try {
       await navigator.clipboard.writeText(text);
-      setResult({ anonymous: redacted, state: 'copied', text });
+      setResult({ anonymous: redacted, state: 'copied', text, scope: scopeKey });
     } catch {
-      setResult({ anonymous: redacted, state: 'failed' });
+      setResult({ anonymous: redacted, state: 'failed', scope: scopeKey });
     } finally {
       writing.current = false;
     }
@@ -107,7 +113,8 @@ export function ReviewCopies({ project, week, learningOrigin, full, anonymous }:
     <section className="flex min-w-0 flex-col gap-3 wrap-anywhere" aria-labelledby="weekly-copy">
       <SectionTitle id="weekly-copy">{words.share}</SectionTitle>
       <p className="text-ink-2">{words.privacy}</p>
-      <Copies key={JSON.stringify([scope, language])} scope={scope} full={full} anonymous={anonymous} result={result} write={copy} />
+      {changed && result.state === 'failed' && <p role="alert" className="text-danger">{words.previousFailed}</p>}
+      <Copies key={scopeKey} scope={scope} full={full} anonymous={anonymous} result={changed ? undefined : result} write={copy} />
     </section>
   );
 }

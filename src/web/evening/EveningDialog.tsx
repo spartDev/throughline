@@ -50,8 +50,8 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
   const content = useRef<HTMLDivElement>(null);
   const note = panel.kind === 'read' ? book.notes.find(({ id }) => id === panel.id) : undefined;
   const draft = panel.kind === 'write' || panel.kind === 'prepare' ? panel : undefined;
-  // Tant que l'écriture reste incertaine, même le texte initial ressaisi peut différer de la note enregistrée.
-  const dirty = !!draft && (feedback === 'unverified' || JSON.stringify(draft.draft) !== JSON.stringify(draft.initial));
+  // Une tentative à réconcilier peut avoir abouti. Même en cas de conflit au réessai, le texte initial ressaisi reste à protéger.
+  const dirty = !!draft && (!!draft.pending || JSON.stringify(draft.draft) !== JSON.stringify(draft.initial));
   const source = draft?.pending ?? draft?.base;
   const stored = source && book.notes.find(({ id }) => id === source.id);
   const conflict = source && book.problem !== 'blocked' && JSON.stringify(stored) !== JSON.stringify(draft?.base)
@@ -124,6 +124,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
     let result = await writeNote(before, after, pending);
     const latest = refresh();
     setBusy(false);
+    if (result === 'failed' && draft?.kind === 'prepare' && !availableWeek(draft.draft.day)) return;
     if (result === 'failed' && feedback === 'unverified' && latest.problem === 'blocked') return;
     if (result === 'unverified') {
       const saved = latest.notes.find(({ id }) => id === (after ?? before)?.id);

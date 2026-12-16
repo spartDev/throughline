@@ -61,7 +61,7 @@ const fr = {
   sharing: {
     prepare: 'Préparer pour le bilan',
     hint: 'Choisissez une observation et sa preuve à proposer à l’équipe.',
-    local: (section: string) => `Cette contribution reste ici. Pour la partager, cochez-la dans la rubrique « ${section} » du bilan.`,
+    local: (section: string) => `Cette contribution reste ici. Le bilan la masque s’il ne peut pas identifier le Projet. Pour la partager, cochez-la dans « ${section} ».`,
     project: 'Projet',
     chooseProject: 'Choisir un Projet',
     unavailable: 'Aucun Projet disponible pour le bilan. Votre note reste accessible ici.',
@@ -156,7 +156,7 @@ const en: typeof fr = {
   sharing: {
     prepare: 'Prepare for the review',
     hint: 'Choose an observation and its evidence to share with the team.',
-    local: (section) => `This contribution stays here. To share it, select it under “${section}” in the review.`,
+    local: (section) => `This contribution stays here. The review hides it if it can’t identify the Project. To share it, select it under “${section}”.`,
     project: 'Project',
     chooseProject: 'Choose a Project',
     unavailable: 'No Project is available for the review. Your note is still available here.',

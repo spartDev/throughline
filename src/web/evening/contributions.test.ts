@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOGS } from '../i18n';
 import { EVENING_KEY, readBook, writeNote } from './book';
 import { contributionDraft, contributionsText, prepare, readContributions, withdraw } from './contributions';
@@ -49,6 +49,22 @@ describe('Une contribution du Brief du soir', () => {
     expect(contributionsText([], CATALOGS.fr)).toBe('');
     expect(await withdraw(project, week, entries[0]!)).toBe('ok');
     expect(readBook().notes).toEqual([{ ...note, day: edited.day, context: null, learned: edited.learned }]);
+  });
+
+  it('une semaine devenue future suspend la nouvelle révision, la note reste modifiable et le retrait possible', async () => {
+    await writeNote(null, saved);
+    const revision = prepare(saved, { ...form, reference: 'Relevé 11' }, [project])!;
+    const [entry] = readContributions(project, week);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-19T12:00:00Z') });
+    try {
+      expect(await writeNote(saved, revision)).toBe('failed');
+      const edited = { ...saved, learned: 'Correction privée' };
+      expect(await writeNote(saved, edited)).toBe('ok');
+      expect(await withdraw(project, week, entry!)).toBe('ok');
+      expect(readBook().notes).toEqual([{ ...note, learned: edited.learned }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('exige un nouveau choix après remplacement, même à texte identique', async () => {
