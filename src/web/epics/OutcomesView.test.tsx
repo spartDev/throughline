@@ -14,7 +14,8 @@ import { withTimeZone } from '../test/timeZone';
 const path = '/p/bdesk/epics';
 const tracking = path + '?outcomes=1';
 const api = '/api/projects/bdesk/outcomes';
-const detail = '/api/projects/bdesk/issues/lot-1/learning';
+const list = '/api/projects/bdesk/issues';
+const detail = list + '/lot-1/learning';
 const target = 'Préparer les colis en dix minutes.';
 const epic = issue({ id: 'lot-1', title: 'Expédition', type: 'epic', status: 'closed', targetOutcome: target, hasLearning: true });
 const pending = issue({ id: 'lot-2', title: 'Stock', type: 'epic', status: 'closed', targetOutcome: 'Réduire les pertes.' });
@@ -145,17 +146,90 @@ describe('suivi à la demande des objectifs des Epics', () => {
     await waitFor(() => expect(document.activeElement).toBe(link(/lot-1 Expédition/)));
   });
 
-  it('garde un repère sur une preuve inaccessible et la rejoint après un réessai', async () => {
+  it.each([
+    [list, 'Epic indisponible'], [detail, 'Apprentissage'],
+  ])('garde un repère après l’échec de %s et rejoint la preuve au réessai', async (request, heading) => {
     const { fetch } = serve();
-    const recover = failRequests(fetch, (url) => url === detail);
+    const recover = failRequests(fetch, (url) => url === request);
     const { user } = renderApp(tracking);
     await ready();
     await user.click(link(proof));
     const retry = await screen.findByRole('button', { name: 'Réessayer' });
-    expect(document.activeElement).toBe(main().getByRole('heading', { name: 'Apprentissage' }));
+    expect(document.activeElement).toBe(main().getByRole('heading', { name: heading }));
     recover();
     await user.click(retry);
     expect(await screen.findByRole('article', { name: 'Épisode tri' })).toBe(document.activeElement);
+  });
+
+  it('retrouve la ligne au réessai du retour au suivi', async () => {
+    const { fetch } = serve();
+    const recover = failRequests(fetch, (url) => url === api);
+    const { user } = renderApp(tracking + '&epic=lot-1&episode=tri');
+    await user.click(await screen.findByRole('link', { name: 'Retour au suivi des objectifs' }));
+    const retry = await screen.findByRole('button', { name: 'Réessayer' });
+    recover();
+    await user.click(retry);
+    await ready();
+    expect(document.activeElement).toBe(link(proof));
+  });
+
+  it.each([
+    ['avant', 'Epic introuvable'], ['pendant', 'Ce n’est pas une Epic'],
+  ])('retrouve le titre si l’Epic disparaît %s la consultation de la preuve', async (when, name) => {
+    const { issues } = serve();
+    const { user, queryClient } = renderApp(tracking);
+    await ready();
+    if (when === 'avant') issues.shift();
+    await user.click(link(proof));
+    if (when === 'pendant') {
+      await screen.findByRole('article', { name: 'Épisode tri' });
+      issues[0] = { ...epic, type: 'task' };
+      await act(() => refreshProject(queryClient, 'bdesk'));
+    }
+    expect(await screen.findByRole('heading', { name, level: 1 })).toBe(document.activeElement);
+    await user.click(link('Suivi des objectifs'));
+    await ready();
+    expect(document.activeElement).toBe(link(proof));
+  });
+
+  it('relit la liste antérieure au premier bilan et garde les réponses plus récentes que le suivi', async () => {
+    const { calls, issues } = serve();
+    issues[0] = { ...epic, hasLearning: undefined };
+    const { user } = renderApp(path);
+    await screen.findByText(epic.title);
+    issues[0] = epic;
+    await user.click(link('Suivre les objectifs'));
+    await ready();
+    link(proof).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('article', { name: 'Épisode tri' })).toBe(document.activeElement);
+    await user.click(link('Retour au suivi des objectifs'));
+    await ready();
+    await user.click(link(/lot-1 Expédition/));
+    expect((await screen.findByRole('region', { name: 'Outcome visé' })).textContent).toContain(followUp.observation);
+    expect([calls(list), calls(detail), calls(api)]).toEqual([2, 1, 1]);
+  });
+
+  it('écarte un ancien apprentissage en ouvrant l’Epic, sans reprendre le focus à l’arrivée du bilan', async () => {
+    const { fetch, calls } = serve();
+    const base = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url) => url === detail ? Response.json({ learning: null }) : base(url));
+    const { user } = renderApp(path + '?epic=lot-1');
+    await screen.findByText(/Impossible de vérifier le bilan/);
+    await user.click(link('Epics'));
+    await user.click(link('Suivre les objectifs'));
+    await ready();
+    let resolve!: (response: Response) => void;
+    const held = new Promise<Response>((done) => { resolve = done; });
+    fetch.mockImplementation((url) => url === detail ? held : base(url));
+    await user.click(link(/lot-1 Expédition/));
+    await screen.findByRole('status', { name: 'Chargement de l’apprentissage' });
+    const back = link('Suivi des objectifs');
+    back.focus();
+    resolve(await base(detail));
+    await screen.findByRole('article', { name: 'Épisode tri' });
+    expect(calls(detail)).toBe(2);
+    expect(document.activeElement).toBe(back);
   });
 
   it('évite une fausse attente si la cible a changé et que les épisodes ont été effacés', async () => {

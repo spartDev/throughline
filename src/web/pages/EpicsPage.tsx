@@ -1,4 +1,5 @@
 import { FolderSearch, SearchX } from 'lucide-react';
+import { useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ticketTitle } from '../data/helpers';
 import { useDeclaredStatuses, useIssues } from '../data/hooks';
@@ -12,6 +13,7 @@ import { OutcomesLink } from '../epics/OutcomesLink';
 import { OutcomesView } from '../epics/OutcomesView';
 import { EPIC_PARAM } from '../epics/view';
 import { useLanguage, useT } from '../i18n';
+import { focusContainer, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths, requestsOutcomes } from '../paths';
@@ -71,8 +73,21 @@ function EpicDetail({ project, epicId }: { project: Project; epicId: string }) {
   const retry = useRetryFocus(issues);
   const words = useT().epics.page;
 
+  const [params] = useSearchParams();
+  const tracking = requestsOutcomes(params);
+  const epic = issues.data?.find((issue) => issue.id === epicId);
+  // Depuis le suivi, garder le focus dans la page en attendant la preuve. Si l’Epic manque,
+  // disparaît ou change de type, son titre de remplacement donne un repère et le lien de retour reste juste au-dessus.
+  const waiting = issues.isPending || (!!params.get('episode') && epic?.type === 'epic' && !!epic.hasLearning);
+  useEffect(() => {
+    const main = document.querySelector('main');
+    if (!tracking || !main || (!focusIsAdrift() && document.activeElement !== main)) return;
+    const title = main.querySelector('h1');
+    if (waiting) focusContainer(main);
+    else if (title && focusContainer(title)) revealOnReturn(title, 'start');
+  }, [tracking, epicId, epic?.type, waiting]);
+
   if (issues.data) {
-    const epic = issues.data.find((issue) => issue.id === epicId);
     if (!epic) return <NoSuchEpic project={project} epicId={epicId} />;
     if (epic.type !== 'epic') return <NotAnEpic project={project} ticket={epic} />;
     return <EpicView project={project} epic={epic} issues={issues.data} declared={declared} />;

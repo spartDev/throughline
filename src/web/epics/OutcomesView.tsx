@@ -1,9 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, ChevronRight, Target } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type MouseEvent, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { summarizeOutcomes, type OutcomeRow } from '../../domain/outcomes';
 import { ticketTitle } from '../data/helpers';
-import { useOutcomes } from '../data/hooks';
+import { queryKeys, useOutcomes } from '../data/hooks';
 import type { Project, ProjectOutcomesResponse } from '../data/types';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
@@ -51,13 +52,27 @@ function Row({ row, projectId }: { row: OutcomeRow; projectId: string }) {
   const [params] = useSearchParams();
   const { t, language } = useLanguage();
   const { assessment, id } = row;
+  const client = useQueryClient();
+  // La liste peut encore ignorer le premier bilan, ou l’apprentissage contenir l’ancien.
+  // À l’ouverture dans cet onglet, écarter seulement ces réponses si elles précèdent le suivi.
+  function openEpic(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const report = client.getQueryState(queryKeys.outcomes(projectId));
+    if (!report) return;
+    for (const queryKey of [queryKeys.issues(projectId), queryKeys.learning(projectId, id)]) {
+      client.removeQueries({
+        queryKey, exact: true,
+        predicate: (query) => query.getObserversCount() === 0 && query.state.dataUpdatedAt < report.dataUpdatedAt,
+      });
+    }
+  }
   function link(episode?: string) {
     const search = new URLSearchParams(params);
     search.set('epic', id);
     if (episode) search.set('episode', episode);
     else search.delete('episode');
     const returnTarget = outcomeLink(id, episode);
-    return { to: { pathname: paths.epics(projectId), search: search.toString() }, state: { returnTarget }, 'data-outcome-link': returnTarget };
+    return { to: { pathname: paths.epics(projectId), search: search.toString() }, state: { returnTarget }, onClick: openEpic, 'data-outcome-link': returnTarget };
   }
   return (
     <li className="grid min-w-0 grid-cols-1 items-start gap-3 px-4 py-4 sm:px-5 md:grid-cols-2 md:gap-6">
@@ -134,17 +149,19 @@ function Results({ projectId, report }: { projectId: string; report: ProjectOutc
 }
 
 /** Précédent et lien de retour retrouvent le même contrôle, même après le chargement de la liste. */
-function useArrival(pending: boolean) {
+function useArrival(ready: boolean) {
   const { key, state } = useLocation();
   const visit = useVisits()?.get(key);
   const target = useNavigationType() === 'POP' && visit?.returnTarget !== undefined ? visit.returnTarget : state?.outcomeTarget;
   const served = useRef<string | null>(null);
   useEffect(() => {
-    if (served.current === key || (target && pending)) return;
-    served.current = key;
-    if (!focusIsAdrift() && document.activeElement !== document.querySelector('main')) return;
-    focusOutcome(target);
-  }, [key, target, pending]);
+    if (served.current === key) return;
+    // Un premier échec laisse la demande ouverte. Le titre du réessai cède la place à la ligne.
+    if (!target || ready) served.current = key;
+    const active = document.activeElement;
+    if (!focusIsAdrift() && active !== document.querySelector('main') && active !== document.querySelector('main h1')) return;
+    focusOutcome(ready ? target : null);
+  }, [key, target, ready]);
 }
 
 export function OutcomesView({ project }: { project: Project }) {
@@ -152,7 +169,7 @@ export function OutcomesView({ project }: { project: Project }) {
   const query = useOutcomes(project.id);
   const retry = useRetryFocus(query);
   useDocumentTitle(words.title, project.name);
-  useArrival(query.isPending);
+  useArrival(!!query.data);
   return (
     <Page
       title={words.title}

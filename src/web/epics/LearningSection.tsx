@@ -219,15 +219,17 @@ export function LearningSection({ projectId, epicId, query }: { projectId: strin
   const back = useT().shell.brief.actions.back;
   const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
-  // Sur un lien direct, l’article n’existe qu’après les deux lectures. Si la preuve manque,
-  // rester sur la section. Après « Réessayer », seul son titre peut céder la place à la preuve.
+  // Depuis le suivi, un réessai peut rendre le focus au titre de la fiche ou de la section.
+  // Si la preuve arrive ensuite, quitter ce repère sans reprendre le focus à un autre contrôle.
   const fromOutcome = !!tracking && !!requested;
   useEffect(() => {
     if (query.isPending || (!selected && !fromOutcome)) return;
     const title = document.getElementById('epic-learning');
     const active = document.activeElement;
-    if (!focusIsAdrift() && active !== document.querySelector('main') && !(fromOutcome && selected && active === title)) return;
-    const anchor = selected ? document.getElementById(`episode-${selected}`) : title ?? document.getElementById('epic-target-outcome');
+    const target = document.getElementById('epic-target-outcome');
+    const onHeading = fromOutcome && (active === document.querySelector('main h1') || active === target || active === title);
+    if (!focusIsAdrift() && active !== document.querySelector('main') && !onHeading) return;
+    const anchor = selected ? document.getElementById(`episode-${selected}`) : title ?? target;
     if (anchor && focusContainer(anchor)) revealOnReturn(anchor, 'start');
   }, [selected, epicId, query.isPending, fromOutcome]);
   if (data === null || (data && !data.invalid && data.episodes.length === 0)) return null;

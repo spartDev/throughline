@@ -8,11 +8,10 @@ import { statusLabel } from '../design/issue-palette';
 import { useLanguage, useT } from '../i18n';
 import { boardColumns } from '../kanban/columns';
 import { epicName } from '../kanban/epics';
-import { focusContainer, focusIsAdrift } from '../lib/focus';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useNow } from '../lib/useNow';
 import { Page, SectionTitle } from '../pages/Page';
-import { paths, requestsOutcomes } from '../paths';
+import { paths } from '../paths';
 import { PriorityBadge, TypeBadge } from '../ui/IssueBadges';
 import { BackToEpics } from './BackToEpics';
 import { ByColumn } from './ByColumn';
@@ -45,7 +44,6 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
   const { language } = useLanguage();
   const [params, setParams] = useSearchParams();
   const learning = useLearning(project.id, epic.id, !!epic.hasLearning);
-  const fromOutcome = requestsOutcomes(params) && (!params.has('episode') || !epic.hasLearning);
   const view = parseView(params.get(VIEW_PARAM));
   // Le titre de la page et celui de l'onglet disent le nom de l'Epic (`epicName`) : son identifiant quand elle n'a pas de titre, jamais un titre vide
   // (axe `empty-heading`) ni un onglet qui commence par « · ».
@@ -58,10 +56,7 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
     if (pane) pane.scrollTop = 0;
     // Sur téléphone, la page entière défile.
     (document.scrollingElement ?? document.documentElement).scrollTop = 0;
-    if (fromOutcome && (focusIsAdrift() || document.activeElement === document.querySelector('main'))) {
-      focusContainer(document.querySelector('main h1'));
-    }
-  }, [epic.id, fromOutcome]);
+  }, [epic.id]);
 
   const { children, epics: nestedEpics } = useMemo(() => epicChildren(epic.id, issues), [epic.id, issues]);
   const progress = useMemo(() => epicProgress(children), [children]);
