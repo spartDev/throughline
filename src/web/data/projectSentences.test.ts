@@ -298,7 +298,7 @@ describe('les phrases du code de l’interface', () => {
   });
 
   // Relecture finale, tour 2 : la barre latérale, le fil d'Ariane, la palette et la Vue globale écrivent le nom seul, dans un `<Link>` ou une ligne de la palette : ces lectures sont vues (le test ne passe pas faute de les lire), et ce sont des libellés.
-  it.each(['src/web/shell/Sidebar.tsx', 'src/web/shell/TopBar.tsx', 'src/web/palette/PaletteGroups.tsx', 'src/web/palette/usePaletteSections.ts', 'src/web/pages/GlobalPage.tsx'])('lit le nom de %s, seul, et l’accepte : un libellé', (file) => {
+  it.each(['src/web/shell/DesktopNavigation.tsx', 'src/web/shell/TopBar.tsx', 'src/web/palette/PaletteGroups.tsx', 'src/web/palette/usePaletteSections.ts', 'src/web/pages/GlobalPage.tsx'])('lit le nom de %s, seul, et l’accepte : un libellé', (file) => {
     const own = reads.filter((read) => read.file === file);
 
     expect(own.length).toBeGreaterThan(0);

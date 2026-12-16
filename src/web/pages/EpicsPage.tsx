@@ -6,10 +6,10 @@ import { projectInSentence } from '../data/projectNames';
 import type { Issue, Project } from '../data/types';
 import { typeMeta } from '../design/issue-palette';
 import { BackToEpics } from '../epics/BackToEpics';
-import { EpicList } from '../epics/EpicList';
+import { EpicList, EpicSummary } from '../epics/EpicList';
 import { EpicView } from '../epics/EpicView';
 import { EPIC_PARAM } from '../epics/view';
-import { useT } from '../i18n';
+import { useLanguage, useT } from '../i18n';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
@@ -35,11 +35,15 @@ function EpicsOverview({ project }: { project: Project }) {
   const issues = useIssues(project.id);
   const retry = useRetryFocus(issues);
   const words = useT().epics.page;
+  const { language } = useLanguage();
   useDocumentTitle(words.title, project.name);
 
   return (
-    <Page title={words.title} description={words.description(projectInSentence(project))}>
-      <WeeklyLink projectId={project.id} />
+    <Page title={words.title} description={words.description(projectInSentence(project, language))}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        {issues.data ? <EpicSummary issues={issues.data} /> : null}
+        <WeeklyLink projectId={project.id} />
+      </div>
       {issues.data ? (
         <EpicList projectId={project.id} issues={issues.data} />
       ) : issues.isError ? (
@@ -104,12 +108,13 @@ function EpicSkeleton() {
 
 function NoSuchEpic({ project, epicId }: { project: Project; epicId: string }) {
   const words = useT().epics.page;
+  const { language } = useLanguage();
   useDocumentTitle(words.notFound, project.name);
   return (
     <Page title={words.notFound} eyebrow={<BackToEpics projectId={project.id} />}>
       <Notice
         icon={SearchX}
-        title={words.notFoundTitle(epicId, projectInSentence(project))}
+        title={words.notFoundTitle(epicId, projectInSentence(project, language))}
         action={
           <Link to={paths.epics(project.id)} className="font-medium text-accent hover:underline">
             {words.seeProjectEpics}
@@ -126,12 +131,13 @@ function NoSuchEpic({ project, epicId }: { project: Project; epicId: string }) {
 function NotAnEpic({ project, ticket }: { project: Project; ticket: Issue }) {
   const t = useT();
   const words = t.epics.page;
+  const { language } = useLanguage();
   useDocumentTitle(ticket.id, project.name);
   return (
     <Page title={words.notAnEpic} eyebrow={<BackToEpics projectId={project.id} />}>
       <Notice
         icon={FolderSearch}
-        title={words.notAnEpicTitle(ticket.id, typeMeta(ticket.type).label)}
+        title={words.notAnEpicTitle(ticket.id, typeMeta(ticket.type, language).label)}
         action={
           <Link to={paths.issue(project.id, ticket.id)} className="font-medium text-accent hover:underline">
             {t.epics.epic.openTicket}

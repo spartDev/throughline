@@ -439,8 +439,8 @@ describe('les identifiants que la mise en page tronque (ellipse) disent leur tex
       expect(flexShrinkOf(seenBy(rules, span, [span]), ownRules(rules, span, ['flex', FLEX_SHRINK]), viewport), 'il garde sa largeur, quelle que soit la place que prennent ses voisins').toBe(0);
     });
 
-    // L'identifiant d'une ligne qui n'a rien à couper ne change pas sa hauteur : sa ligne de texte et ses marges tiennent dans les 36 px de la ligne.
-    it.each(KINDS)('%s : une ligne dont l’identifiant tient sur une ligne garde ses 36 px', async (_name, tag) => {
+    // L'identifiant d'une ligne qui n'a rien à couper ne change pas sa hauteur : sa ligne de texte et ses marges tiennent dans les 40 px de la ligne.
+    it.each(KINDS)('%s : une ligne dont l’identifiant tient sur une ligne garde ses 40 px', async (_name, tag) => {
       const { span, row, rules, alone } = await identifierOf(tag);
       const sheet = seenBy(rules, span, [span]);
       const fontSize = lengthOf(sheet, declared(alone, ['font-size'], 375) as string, ROOT);
@@ -450,15 +450,15 @@ describe('les identifiants que la mise en page tronque (ellipse) disent leur tex
       const rowMinimum = lengthOf(rowRules, declared(ownRules(rowRules, row, ['min-height', 'height']), ['min-height'], 375) as string, ROOT);
 
       expect(declared(ownRules(rowRules, row, ['min-height', 'height']), ['height'], 375), 'hauteur fixe de la ligne : elle ne grandirait pas').toBeUndefined();
-      expect(rowMinimum).toBe(36);
+      expect(rowMinimum).toBe(40);
       expect(line + 2 * margin, 'hauteur de l’identifiant sur une ligne, marges comprises').toBeLessThanOrEqual(rowMinimum);
     });
 
     it('la ligne grandit avec l’identifiant : `min-height`, non `height`, et rien ne rogne son contenu', async () => {
       const { row } = await identifierOf('c1');
 
-      expect(classesOf(row)).toContain('min-h-9');
-      expect(classesOf(row)).not.toContain('h-9');
+      expect(classesOf(row)).toContain('min-h-10');
+      expect(classesOf(row)).not.toContain('h-10');
       expect(classesOf(row)).not.toContain('overflow-hidden');
     });
   });

@@ -284,7 +284,7 @@ describe('le focus que l’utilisateur a mis ailleurs reste où il est quand une
   it('un lien de la barre latérale a le focus (l’utilisateur a quitté le tableau) : la carte qu’il avait quittée ne le lui prend pas', async () => {
     const { queryClient } = await openBoard();
     const link = cardLink('bdesk-c1');
-    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Métriques/ });
+    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Analyses/ });
     act(() => link.focus());
     act(() => sidebarLink.focus());
 

@@ -89,8 +89,8 @@ export function useEvening(known?: Project[], response?: SignalsResponse) {
   return {
     trigger: () => (
       <button ref={triggerRef} type="button" data-evening="" aria-haspopup="dialog" onClick={() => open()}
-        className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-full border border-side-line bg-side px-3 py-1.5 wrap-anywhere text-ui font-semibold text-side-ink shadow-panel hover:underline focus-visible:ring-2 focus-visible:ring-panel">
-        <Moon size={16} aria-hidden="true" className="shrink-0 fill-mark text-mark" />
+        className="inline-flex min-h-10 w-fit max-w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 py-1.5 wrap-anywhere text-xs font-semibold text-accent shadow-panel hover:bg-accent-soft focus-visible:ring-2 focus-visible:ring-panel pointer-coarse:min-h-11">
+        <Moon size={16} aria-hidden="true" className="shrink-0 text-(--violet)" />
         {words.title}
       </button>
     ),
@@ -140,7 +140,7 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
           buttons.current.delete(key);
         };
       }}
-      className="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-left wrap-anywhere hover:bg-hover">
+      className="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl px-4 py-2.5 text-left wrap-anywhere hover:bg-hover">
       <span className="sr-only">{evening.source}</span>
       <span className="line-clamp-2 min-w-0 flex-1 font-medium text-ink group-hover:underline">{note.questions[index]!.text}</span>
       <time className="text-xs text-ink-2" dateTime={note.day}>{formatDay(note.day)}</time>
@@ -148,11 +148,11 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
     </button>
   );
   return (
-    <section aria-labelledby={heading} className="min-w-0 rounded-xl border border-line bg-panel pt-2">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 wrap-anywhere">
+    <section aria-labelledby={heading} className="min-w-0 rounded-2xl border border-line bg-panel pt-3 shadow-panel">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 wrap-anywhere">
         <MessageCircleQuestion size={16} aria-hidden="true" className="shrink-0 text-accent" />
-        <h2 id={heading} className="font-bold text-ink">{evening.resume}</h2>
-        <span className="tnum text-xs text-ink-2">{evening.count(formatCount(items.length), items.length)}</span>
+        <h2 id={heading} className="text-base font-semibold tracking-tight text-ink">{evening.resume}</h2>
+        <span className="tnum rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">{evening.count(formatCount(items.length), items.length)}</span>
       </div>
       {row(first)}
       {rest.length > 0 && (
@@ -160,7 +160,7 @@ function Reminder({ items, show }: { items: ReturnType<typeof toResume>; show: (
           <summary ref={(summary) => {
             if (!summary) return;
             return () => { if (document.activeElement === summary) leaving.current = null; };
-          }} className="min-h-11 cursor-pointer px-3 py-3 font-medium text-accent hover:underline">{evening.more}</summary>
+          }} className="min-h-11 cursor-pointer px-4 py-3 font-medium text-accent hover:underline">{evening.more}</summary>
           <ol className="divide-y divide-line">
             {rest.map((item) => <li key={item.key}>{row(item)}</li>)}
           </ol>

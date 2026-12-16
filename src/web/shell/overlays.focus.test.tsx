@@ -174,7 +174,7 @@ describe.each(MODES)('la palette ⌘K rend le focus à ce qui l’avait avant so
     const card = await focusBoardCard();
     const dialog = await openPalette(user);
     await user.keyboard('metriques');
-    const option = await within(dialog).findByRole('option', { name: /Métriques/ });
+    const option = await within(dialog).findByRole('option', { name: /Analyses/ });
 
     if (how === 'keyboard') await user.keyboard('{Enter}');
     else await user.click(option);
@@ -531,7 +531,7 @@ describe.each(MODES)('sur mobile, le panneau modal garde le focus et le clavier 
     await ticketPanel();
     const dialog = await openPalette(user);
     await user.keyboard('metriques');
-    await within(dialog).findByRole('option', { name: /Métriques/ });
+    await within(dialog).findByRole('option', { name: /Analyses/ });
 
     await user.keyboard('{Enter}');
     await waitFor(() => expect(pathname(router)).toBe(METRICS));

@@ -11,9 +11,9 @@ import { childColumnWidth } from './ChildRow';
 
 /**
  * La colonne écrite sur une ligne de l'arborescence d'une Epic (`ChildRow`) a, dès `sm`, une largeur fixe : les noms s'alignent d'une ligne à l'autre,
- * et la priorité et l'âge qui suivent aussi. En français, un Projet sans colonne de relais garde celle d'avant (`sm:w-14`, 63 px), telle quelle : ses
+ * et la priorité et l'âge qui suivent aussi. En français, un Projet sans colonne de relais garde celle d'avant (`sm:w-14`, 56 px), telle quelle : ses
  * titres gardent leur place. Sinon, la case prend la largeur du plus long nom des colonnes du Projet et d'« En pause », dans la langue de l'interface :
- * ce test les mesure dans la police de l'application, à la taille de la ligne (`text-xs`, lue dans la feuille, à 18 px le rem), crénage compris,
+ * ce test les mesure dans la police de l'application, à la taille de la ligne (`text-xs`, lue dans la feuille, à 16 px le rem), crénage compris,
  * pour chacun des huit jeux de colonnes de relais possibles (aucune comprise), dans les deux langues.
  */
 
@@ -42,7 +42,7 @@ describe('la colonne d’une ligne de l’arborescence d’une Epic', () => {
     expect(childColumnWidth(columnsOf([]), 'fr')).toBe('sm:w-14');
   });
 
-  it('s’élargit en anglais, même sans colonne de relais : « In progress » (69,5 px) ne tient pas dans 63 px', () => {
+  it('s’élargit en anglais, même sans colonne de relais : « In progress » (62 px) ne tient pas dans 56 px', () => {
     expect(childColumnWidth(columnsOf([]), 'en')).toBe('sm:w-16');
   });
 
@@ -62,12 +62,12 @@ describe('la colonne d’une ligne de l’arborescence d’une Epic', () => {
       const sans = textMeasurer(SANS_FILE);
 
       expect(at(width, 'min-width')).toBeUndefined();
-      expect(size).toBe(13.5);
+      expect(size).toBe(12);
       const labels = [...columns.map((id) => columnMeta(language)[id].label), CATALOGS[language].epics.children.paused];
       const widest = Math.max(...labels.map((label) => sans(label, { size }) + KERNING_ALLOWANCE));
       expect(widest).toBeLessThanOrEqual(available);
       // Pas plus large qu'il ne faut : moins d'un demi-rem de marge, pour ne pas prendre aux titres plus que les noms n'en demandent. La case d'avant
-      // (63 px), elle, reste telle quelle : « En pause » (55,5 px) lui laisse 7,5 px.
+      // (56 px), elle, reste telle quelle : « En pause » (49,6 px) lui laisse 6,4 px.
       expect(available - widest).toBeLessThan(root / 2);
     },
   );

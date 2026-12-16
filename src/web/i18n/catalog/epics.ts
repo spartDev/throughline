@@ -37,7 +37,7 @@ const fr = {
     /** Titre de la page, de l'onglet, et lien de retour en tête d'une page Epic. */
     title: 'Epics',
     /** `project` : le Projet dans une phrase (`projectInSentence`). */
-    description: (project: string) => `L’avancement de chaque Epic de ${project} : les Livraisons parmi ses Enfants.`,
+    description: (project: string) => `Suivez les Livraisons pour chaque Epic dans ${project}.`,
     loadFailed: 'Impossible de charger les tickets',
     loadingList: 'Chargement des Epics',
     loadingEpic: 'Chargement de l’Epic',
@@ -171,7 +171,7 @@ const fr = {
     pace: (deliveries: string, days: string) => `Au rythme de ${deliveries} en ${days} jours`,
     /** `n` : les Enfants restants, `children` : eux comptés. */
     paceEnd: (n: number, children: string) => `, pour ${children} ${n >= 2 ? 'restants' : 'restant'}.`,
-    methodTitle: 'Méthode.',
+    methodTitle: 'Comment la prévision est-elle calculée ?',
     /** Suit le titre `methodTitle`. Les nombres : les jours du Débit récent, sa fenêtre minimale, les Livraisons qu'il faut au moins. */
     method: (recentDays: string, minWindowDays: string, minDeliveries: string) =>
       `Le Débit récent de l’Epic (ses Livraisons des ${recentDays} derniers jours, ou depuis sa création si elle est plus récente, mais jamais sur moins de ${minWindowDays} jours : la mesure d’une Epic de moins de ${minWindowDays} jours remonte donc avant sa création) donne un rythme, appliqué aux Enfants qui restent à livrer : ceux en pause comptent, les Abandons et les Renoncements non. La fourchette tient compte du hasard d’un petit nombre de Livraisons (plus ou moins la racine de leur nombre). Elle suppose que le rythme se maintient et qu’aucun Enfant n’est ajouté ; ce n’est pas un engagement. Sous ${minDeliveries} Livraisons récentes, elle est masquée.`,
@@ -210,7 +210,7 @@ const en: typeof fr = {
   },
   page: {
     title: 'Epics',
-    description: (project: string) => `The Progress of each Epic in ${project}: the Deliveries among its Children.`,
+    description: (project: string) => `Track Deliveries for each Epic in ${project}.`,
     loadFailed: 'Couldn’t load the tickets',
     loadingList: 'Loading Epics',
     loadingEpic: 'Loading Epic',
@@ -303,7 +303,7 @@ const en: typeof fr = {
     estimatedEnd: (window: string) => `Estimated end ${window}`,
     pace: (deliveries: string, days: string) => `At a pace of ${deliveries} in ${days} days`,
     paceEnd: (_n: number, children: string) => `, for ${children} remaining.`,
-    methodTitle: 'Method.',
+    methodTitle: 'How is the forecast calculated?',
     method: (recentDays: string, minWindowDays: string, minDeliveries: string) =>
       `The Epic’s Recent throughput (its Deliveries over the last ${recentDays} days, or since its creation if it is more recent, but never over fewer than ${minWindowDays} days: for an Epic under ${minWindowDays} days old, the measurement therefore reaches back before its creation) gives a pace, applied to the Children left to deliver: paused ones count, Dropped and Declined ones don’t. The range accounts for the randomness of a small number of Deliveries (plus or minus the square root of their number). It assumes the pace holds and no Child is added; it isn’t a commitment. Below ${minDeliveries} recent Deliveries, it is hidden.`,
   },

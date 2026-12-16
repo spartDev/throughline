@@ -60,7 +60,7 @@ export interface JourneyView {
  * Les tickets du tronçon En cours au relevé : tous ceux en statut de travail, En cours, dans une colonne de relais (absente quand aucun Projet mesuré n'en a)
  * ou Bloqué. Le tronçon couvre tout le Cycle Time, et le temps des Statuts de relais en fait partie.
  */
-const workStock = ({ inProgress, inReview = 0, inIntegration = 0, awaitingHuman = 0, blocked }: MetricsCfdPoint): number =>
+export const workStock = ({ inProgress, inReview = 0, inIntegration = 0, awaitingHuman = 0, blocked }: MetricsCfdPoint): number =>
   inProgress + inReview + inIntegration + awaitingHuman + blocked;
 
 export function describeJourney(

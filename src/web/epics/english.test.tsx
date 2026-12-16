@@ -100,6 +100,7 @@ describe('the Epic page, in English', () => {
 
     const terms = [...document.querySelectorAll('dt')].map((term) => term.textContent);
     expect(terms).toEqual(expect.arrayContaining(['Type', 'ID', 'Priority', 'Status']));
+    expect(screen.getByText('open', { selector: 'dd' })).toBeTruthy();
 
     expect(screen.getByRole('link', { name: 'Open the ticket' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'See on the kanban' })).toBeTruthy();
@@ -132,6 +133,7 @@ describe('the Epic page, in English', () => {
     expect(children.textContent).toContain('including 1 Dropped');
     expect(row('bdesk-w').textContent).toContain('Waiting on bdesk-x, bdesk-y +1');
     expect(row('bdesk-s').textContent).toContain('Blocked status');
+    expect(within(row('bdesk-s')).getByText('Task')).toBeTruthy();
     expect(row('bdesk-a').textContent).toMatch(/Closed 3 days ago/);
     expect(row('bdesk-a').querySelector('time')?.getAttribute('title')).toMatch(/^November 2, 2026/);
     expect(row('epic=bdesk-n').textContent).toContain('1 of 2 delivered');
@@ -179,7 +181,7 @@ describe('the Epic page, in English', () => {
 
       expect(forecast().textContent).toContain('Hidden');
       expect(forecast().textContent).toContain('Not enough Throughput: 3 Deliveries over the last 28 days; at least 4 are needed.');
-      const method = within(section('Lead Time and forecast')).getByText('Method.').closest('p')?.textContent ?? '';
+      const method = within(section('Lead Time and forecast')).getByText('How is the forecast calculated?').closest('details')?.textContent ?? '';
       expect(method).toContain('Recent throughput');
       expect(method).toContain('never over fewer than 7 days');
       expect(method).toContain('Below 4 recent Deliveries, it is hidden.');
@@ -251,6 +253,7 @@ describe('the Epics list, in English', () => {
     await open('/p/bdesk/epics?epic=bdesk-a', [EPIC, child('bdesk-a')]);
 
     expect(screen.getByRole('heading', { level: 1, name: 'This isn’t an Epic' })).toBeTruthy();
+    expect(screen.getByText('“bdesk-a” is of type Task')).toBeTruthy();
     expect(screen.getByText('Only a ticket of type epic groups Children and has a Progress page.')).toBeTruthy();
   });
 

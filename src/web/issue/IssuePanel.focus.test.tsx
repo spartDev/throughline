@@ -621,7 +621,7 @@ describe.each(SCREENS)('un lien du panneau qui a le focus disparaît sans que le
   it.skipIf(narrow)('l’utilisateur est passé à la barre latérale : le lien qui part ensuite ne le lui reprend pas', async () => {
     const { dialog, queryClient } = await openLinked();
     const link = within(dialog).getByRole('link', { name: /^Parent bdesk-38k\.7 / });
-    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Métriques/ });
+    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Analyses/ });
     act(() => link.focus());
     act(() => sidebarLink.focus());
 
@@ -708,7 +708,7 @@ describe('le panneau d’un ticket qui se ferme laisse le focus là où l’util
     stubDefaultApi();
     const { user, router } = renderApp(TICKET);
     await screen.findByRole('dialog', { name: TITLE });
-    const link = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Métriques/ });
+    const link = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Analyses/ });
 
     await user.click(link);
 
@@ -1016,7 +1016,7 @@ describe.each(SCREENS)('le panneau ouvert depuis une carte que le commit change 
 
   it.skipIf(narrow)('un lien de la barre latérale a le focus : la carte déplacée ne le lui prend pas', async () => {
     const { user, card, queryClient } = await openFromCard();
-    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Métriques/ });
+    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Analyses/ });
     act(() => sidebarLink.focus());
     await moveCard(queryClient, card, closedNow());
 

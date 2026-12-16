@@ -81,20 +81,18 @@ describe('l’accueil : la page « À regarder » de tous les Projets', () => {
     expect(screen.queryByRole('region', { name: 'Dérive' })).toBeNull();
   });
 
-  it('est la première entrée de la barre latérale, avant la Vue globale, qui a désormais sa propre adresse', async () => {
+  it('est accessible depuis un Projet et mène directement aux analyses globales', async () => {
     stubSignals();
     const { user, router } = renderApp('/p/bdesk/kanban');
 
     const nav = await screen.findByRole('navigation', { name: 'Navigation principale' });
-    const [home, overview] = within(nav).getAllByRole('link').slice(0, 2);
-    expect(home?.textContent).toMatch(/^À regarder/);
-    expect(overview?.textContent).toMatch(/^Vue globale/);
-    await user.click(home!);
+    const home = within(nav).getByRole('link', { name: 'Aujourd’hui' });
+    await user.click(home);
     expect(router.state.location.pathname).toBe('/');
-    expect(home?.getAttribute('aria-current')).toBe('page');
-    await user.click(overview!);
+    expect(home.getAttribute('aria-current')).toBe('page');
+    await user.click(within(nav).getByRole('link', { name: 'Analyses' }));
     expect(router.state.location.pathname).toBe('/overview');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Vue globale' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Analyses' })).toBeTruthy();
   });
 
   it('l’ancienne adresse, /signals, mène à l’accueil sans rester dans l’historique', async () => {
@@ -114,7 +112,7 @@ describe('l’accueil : la page « À regarder » de tous les Projets', () => {
 
       await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe(`/overview${search}`));
       expect(router.state.historyAction).toBe('REPLACE');
-      expect(await screen.findByRole('heading', { level: 1, name: 'Vue globale' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Analyses' })).toBeTruthy();
     },
   );
 
@@ -201,8 +199,8 @@ describe('« À regarder » : les Signaux de relais', () => {
     expect(screen.queryByRole('region', { name: 'Validation qui attend' })).toBeNull();
     expect(screen.queryByText(/Rien à regarder/)).toBeNull();
     expect(within(queue).getByRole('link', { name: 'Titre de bdesk-v' }).getAttribute('href')).toBe('/p/bdesk/t/bdesk-v');
-    expect(text(queue)).toContain('À valider depuis 3 j');
-    expect(text(queue)).toContain('À valider depuis plus de 24 h');
+    expect(text(queue)).toContain('À valider depuis 3 j, soit plus de 24 h');
+    expect(within(queue).getByTitle(/^À valider depuis plus de 24 h/).tagName).toBe('TIME');
   });
 
   it('montre le Flux à l’arrêt après le WIP inhabituel : le Projet mène à son kanban, la ligne dit ses Prêts et depuis quand rien n’avance, avec son aide', async () => {
@@ -274,8 +272,8 @@ describe('la page « À regarder » d’un Projet', () => {
     renderApp('/p/bdesk/signals');
 
     const nav = await screen.findByRole('navigation', { name: 'Navigation principale' });
-    // La liste des onglets du Projet, sous son nom (le lien du nom mène à l'onglet courant : il n'en fait pas partie).
-    const list = (await within(nav).findByRole('link', { name: /^Kanban/ })).closest('ul') as HTMLElement;
+    // Les onglets sont regroupés à côté du sélecteur de projet.
+    const list = (await within(nav).findByRole('link', { name: /^Kanban/ })).parentElement!;
     const sections = ['/p/bdesk/kanban', '/p/bdesk/signals', '/p/bdesk/epics', '/p/bdesk/metrics'];
     const tabs = within(list)
       .getAllByRole('link')

@@ -1,4 +1,4 @@
-import { ArrowRight, Clock, FileText, GitMerge, MessageSquareText, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, Clock, ClockAlert, FileText, GitMerge, Hourglass, MessageSquareText, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { type MouseEvent, useEffect, useId, useRef } from 'react';
 import { Link, type LinkProps, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { ticketTitle } from '../data/helpers';
@@ -106,7 +106,11 @@ const rowKey = ({ project, ticket }: Pick<DecisionQueueItem, 'project' | 'ticket
 /** Le lien de la carte ou de la ligne rend le focus à la demande entière, même quand elle a changé de place. */
 function focusRequest(slot: HTMLElement | null, row: string) {
   const request = slot?.querySelector(`[data-queue-row="${CSS.escape(row)}"]`);
-  if (!request || !focusElement(request.querySelector('a'))) return false;
+  if (!request) return false;
+  // Un retour vers les demandes suivantes doit rouvrir la liste avant d'y déplacer le focus.
+  const list = request.closest('details');
+  if (list) list.open = true;
+  if (!focusElement(request.querySelector('a'))) return false;
   revealOnReturn(request, 'nearest');
   return true;
 }
@@ -184,10 +188,10 @@ export function DecisionQueueSection({
   const title = local ? text.title : brief.title;
 
   return (
-    <div ref={slotRef} className="contents">
-      <section aria-labelledby={titleId} data-decision-queue="" className="flex flex-col gap-3">
+    <div ref={slotRef} className={local ? 'contents' : 'brief-pair'}>
+      <section aria-labelledby={titleId} data-decision-queue="" className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <div ref={titleRef} className="flex min-w-0 items-center gap-0.5">
+          <div ref={titleRef} className="flex min-h-6 min-w-0 flex-wrap items-center gap-1">
             <SectionTitle id={titleId}>{title}</SectionTitle>
             {!local ? (
               <span className="ml-2 wrap-anywhere rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
@@ -212,6 +216,7 @@ export function DecisionQueueSection({
         </div>
         {shown === 'shown' ? <Requests queue={queue} projects={projects} local={local} /> : null}
       </section>
+      {!local && <QueueInsight queue={queue} />}
     </div>
   );
 }
@@ -259,8 +264,8 @@ export function LoadBadge({ state }: { state: DecisionLoad['state'] }) {
   const { t } = useLanguage();
   return (
     <span data-decision-load={state} className={cx(
-      'inline-flex items-center gap-1 rounded-full border px-2 text-xs font-medium',
-      state === 'over' ? 'border-danger/40 text-danger' : 'border-line-strong text-ink-2',
+      'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium',
+      state === 'over' ? 'bg-(--peach) text-(--warn)' : 'bg-accent-soft text-accent',
     )}>
       {state === 'over' ? <TriangleAlert size={12} aria-hidden="true" /> : null}
       {t.shell.decisionQueue.states[state]}
@@ -286,45 +291,107 @@ export function Freshness({ generatedAt, refresh, computed }: { generatedAt: str
         </p>
       ) : null}
       {/* Pendant une relecture, le bouton ne la relance pas : il l'annulerait pour en lancer une autre. */}
-      <Button variant="ghost" onClick={() => (refresh.isFetching ? undefined : void refresh.refetch())} aria-disabled={refresh.isFetching ? true : undefined} className="-ml-2 h-11 px-2 text-xs sm:h-8">
-        <RefreshCw size={12} aria-hidden="true" className={cx(refresh.isFetching && 'motion-safe:animate-spin')} />
-        {text.refresh}
+      <Button variant="ghost" onClick={() => (refresh.isFetching ? undefined : void refresh.refetch())} aria-disabled={refresh.isFetching ? true : undefined} title={computed ? text.refresh : undefined} className="-ml-2 h-11 px-2 text-xs sm:h-8">
+        <RefreshCw size={14} aria-hidden="true" className={cx(refresh.isFetching && 'motion-safe:animate-spin')} />
+        <span className={computed ? 'sr-only' : undefined}>{text.refresh}</span>
       </Button>
     </div>
   );
 }
 
+/** Seules les demandes détaillées disent combien de temps elles attendent. Le total global peut en compter davantage. */
+function QueueInsight({ queue }: { queue: DecisionQueue }) {
+  const { t } = useLanguage();
+  const words = t.shell.brief.attention;
+  const { formatCount, formatPercent, formatDuration, spokenDuration } = useFormat();
+  const heading = useId();
+  const total = queue.items.length;
+  const first = queue.items[0];
+  if (!first) return null;
+  const late = queue.items.filter((item) => item.waitingValidation).length;
+  const share = late / total;
+  const partial = queue.undetailed > 0 || queue.global.unreadable > 0;
+  return (
+    <section aria-labelledby={heading} className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-h-6 items-center">
+        <SectionTitle id={heading}>{words.title}</SectionTitle>
+      </div>
+      <article className="brief-insight">
+        <div>
+          <p className="flex items-center gap-2 text-xs font-medium text-(--seed)">
+            <Hourglass size={15} aria-hidden="true" />
+            {words.source}
+          </p>
+          <h3>{words.question}</h3>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-4">
+          <div className="brief-ring tnum">
+            <svg aria-hidden="true" viewBox="0 0 110 110" fill="none" stroke="currentColor" strokeWidth="8" className="absolute inset-0 size-full -rotate-90">
+              <circle cx="55" cy="55" r="49" opacity=".18" />
+              {late > 0 && <circle cx="55" cy="55" r="49" strokeLinecap="round" pathLength="100" strokeDasharray={`${share * 100} 100`} />}
+            </svg>
+            {formatPercent(share, { precise: share > 0 && share < 1 })}
+          </div>
+          <p className="min-w-0 flex-1 basis-28 text-ui leading-relaxed text-(--faint)">
+            <strong className="block font-semibold text-(--seed)">{words.count(formatCount(late), formatCount(total), late)}</strong>
+            <SpokenText written={words.oldest(formatDuration(first.duration))} spoken={words.oldest(spokenDuration(first.duration))} />
+            {partial && <span className="mt-1 block text-xs">{words.scope}</span>}
+          </p>
+        </div>
+        <SignalsLink to={paths.global()} className="flex min-h-11 items-center justify-between gap-2 border-t border-white/20 pt-2 text-ui font-semibold text-(--seed) hover:underline">
+          {words.explore}
+          <ArrowUpRight size={17} aria-hidden="true" />
+        </SignalsLink>
+      </article>
+    </section>
+  );
+}
+
 function Requests({ queue, projects, local }: { queue: DecisionQueue; projects: NamedProject[]; local: boolean }) {
   const { t } = useLanguage();
-  const text = t.shell.decisionQueue;
+  const { formatCount } = useFormat();
+  const { brief, decisionQueue: text } = t.shell;
   const only = !local && queue.items.length === 1;
   const Wrapper = only ? 'div' : 'ol';
   const Row = only ? 'article' : 'li';
   if (!queue.items.length) return null;
+  const initial = local ? queue.items : queue.items.slice(0, 2);
+  const rest = local ? [] : queue.items.slice(2);
+
+  function row(item: DecisionQueueItem, index: number) {
+    const featured = !local && index === 0;
+    return (
+      <Row
+        key={featured ? `featured:${rowKey(item)}` : rowKey(item)}
+        data-queue-row={rowKey(item)}
+        data-featured={featured ? '' : undefined}
+        className={cx(
+          'flex min-w-0 scroll-mt-20 scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] flex-col md:scroll-mb-2',
+          featured ? 'flex-1 justify-center gap-3 p-4 sm:p-5' : 'gap-1 px-4 py-3 sm:px-5',
+        )}
+      >
+        <Request item={item} projects={projects} featured={featured} />
+      </Row>
+    );
+  }
 
   return (
-    <Wrapper
-      aria-label={only ? undefined : text.list}
-      className={cx('flex min-w-0 flex-col divide-y divide-line border border-line bg-panel', local ? 'rounded-lg border-l-4 border-l-accent' : 'rounded-xl')}
-    >
-      {queue.items.map((item, index) => {
-        const featured = !local && index === 0;
-        return (
-          <Row
-            key={featured ? `featured:${rowKey(item)}` : rowKey(item)}
-            data-queue-row={rowKey(item)}
-            data-featured={featured ? '' : undefined}
-            className={cx(
-              // Au retour, garder la demande au-dessous du bandeau collant et, sur téléphone, au-dessus de la barre des onglets.
-              'flex min-w-0 scroll-mt-14 scroll-mb-[calc(4rem+env(safe-area-inset-bottom))] flex-col md:scroll-mb-2',
-              featured ? 'gap-2 p-3 sm:gap-3 sm:p-5' : 'gap-1 px-3 py-2.5',
-            )}
-          >
-            <Request item={item} projects={projects} featured={featured} />
-          </Row>
-        );
-      })}
-    </Wrapper>
+    <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-panel shadow-panel">
+      <Wrapper aria-label={only ? undefined : text.list} className="flex min-w-0 flex-1 flex-col divide-y divide-line">
+        {initial.map(row)}
+      </Wrapper>
+      {rest.length > 0 && (
+        <details className="group border-t border-line">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-ui font-medium text-accent hover:underline sm:px-5">
+            {brief.more(formatCount(rest.length), rest.length)}
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
+          </summary>
+          <ol start={initial.length + 1} className="divide-y divide-line border-t border-line">
+            {rest.map((item, index) => row(item, index + initial.length))}
+          </ol>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -356,93 +423,103 @@ function Request({ item, projects, featured }: RequestProps) {
       {states.join(', ')}
     </span>
   ) : null;
-  const waiting = featured && item.waitingValidation ? brief.overdue : text.waiting;
-  const age = <SpokenText written={waiting(format.formatDuration(item.duration))} spoken={waiting(format.spokenDuration(item.duration))} />;
+  // Une seule étiquette pour l'âge et le dépassement, distingué aussi par le pictogramme et l'intitulé.
+  const AgeIcon = item.waitingValidation ? ClockAlert : Clock;
+  const instant = format.formatDateTime(item.since);
+  const age = (
+    <time
+      dateTime={item.since}
+      title={item.waitingValidation ? `${text.overdue} · ${instant}` : instant}
+      className={cx(
+        // Dans une ligne, l'âge et la priorité gardent leur infobulle au-dessus du lien étendu.
+        'relative z-1 inline-flex min-w-0 items-center gap-1 rounded-md wrap-anywhere',
+        item.waitingValidation && 'bg-(--peach) text-(--warn)',
+        featured ? 'px-2 py-1' : item.waitingValidation && 'px-2 py-0.5',
+      )}
+    >
+      <AgeIcon size={featured ? 14 : 12} aria-hidden="true" className="shrink-0" />
+      <span>
+        <SpokenText written={text.waiting(format.formatDuration(item.duration))} spoken={text.waiting(format.spokenDuration(item.duration))} />
+        {item.waitingValidation && <span className="sr-only">{brief.overdueSuffix}</span>}
+      </span>
+    </time>
+  );
   if (featured) {
     const icons = [FileText, MessageSquareText, RotateCcw, GitMerge];
     return (
       <>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs font-medium text-ink-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <TypeGlyph type={ticket.type} size={16} />
-            <span className="min-w-0 wrap-anywhere font-bold text-accent">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft">
+              <TypeGlyph type={ticket.type} size={16} />
+            </span>
+            <span className="min-w-0 wrap-anywhere text-ui font-semibold text-ink-2">
               <ProjectName id={item.project} projects={projects} />
             </span>
             <span className="min-w-0 wrap-anywhere font-mono">{ticket.id}</span>
             <PriorityBadge priority={ticket.priority} className="text-xs" />
           </div>
-          <time
-            dateTime={item.since}
-            title={format.formatDateTime(item.since)}
-            className={cx('inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-1 wrap-anywhere', item.waitingValidation ? 'bg-danger-soft text-danger' : 'bg-well')}
-          >
-            <Clock size={14} aria-hidden="true" className="shrink-0" />
-            {age}
-          </time>
+          {age}
         </div>
         <div>
-          <h3 id={titleId} className="wrap-anywhere text-lg font-bold leading-tight tracking-tight text-ink sm:text-xl">
+          <h3 id={titleId} className="max-w-[36ch] text-balance wrap-anywhere text-[clamp(1.125rem,2.23vw,1.4375rem)] font-semibold leading-tight tracking-[-.035em] text-ink">
             <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
             {ticketTitle(ticket, language)}
           </h3>
-          <p className="mt-1 text-ui text-ink-2">{brief.questionMissing}</p>
         </div>
         <ul aria-label={brief.evidence} className="order-last flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2 sm:order-none">
           {evidence.map((piece, i) => {
             const Icon = icons[i]!;
             return (
               <li key={i} className="inline-flex min-w-0 items-start gap-1.5 wrap-anywhere">
-                <Icon size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-3" />
+                <Icon size={14} aria-hidden="true" className={cx('mt-0.5 shrink-0', i === 0 && item.writtenIntent === 'present' ? 'text-(--green)' : 'text-ink-2')} />
                 {piece}
               </li>
             );
           })}
         </ul>
         {other ? <p className="order-last wrap-anywhere text-xs sm:order-none">{other}</p> : null}
-        <SignalsLink
-          {...link}
-          aria-describedby={titleId}
-          className="inline-flex min-h-11 max-w-full items-center gap-2 self-start rounded-lg bg-accent px-4 py-2 text-ui font-semibold text-accent-ink hover:underline sm:min-h-9"
-        >
-          {brief.open}
-          <ArrowRight size={16} aria-hidden="true" />
-        </SignalsLink>
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SignalsLink
+            {...link}
+            aria-describedby={titleId}
+            className="inline-flex min-h-11 max-w-full items-center gap-2.5 self-start rounded-[.5625rem] bg-accent px-4 py-2 text-ui font-semibold text-accent-ink hover:underline sm:min-h-10"
+          >
+            {brief.open}
+            <ArrowRight size={16} aria-hidden="true" />
+          </SignalsLink>
+          <p className="text-xs text-ink-2">{brief.questionMissing}</p>
+        </div>
       </>
     );
   }
   return (
-    <>
-      {/* Le pictogramme hors du flux du texte, dans le retrait du paragraphe, en face de sa première ligne : il y reste quelle que soit la longueur du titre, même
-          quand celui-ci commence par un mot plus long que la ligne (un chemin, une adresse), qu'un pictogramme dans le flux laissait seul sur la sienne. */}
-      <p className="relative min-w-0 wrap-anywhere pl-[22px]">
-        <TypeGlyph type={ticket.type} size={14} className="absolute left-0 top-[calc(0.5lh-7px)]" />
-        <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
-        <SignalsLink {...link} className="mr-2 font-medium text-ink hover:underline">
-          {ticketTitle(ticket, language)}
-        </SignalsLink>
-        <span className="mr-2 font-mono text-xs text-ink-3">{ticket.id}</span>
-        <PriorityBadge priority={ticket.priority} className="text-xs" />
-      </p>
-      <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
-        <span className="wrap-anywhere">
-          <ProjectName id={item.project} projects={projects} />
-        </span>
-        <span aria-hidden="true">·</span>
-        <time dateTime={item.since} title={format.formatDateTime(item.since)} className="inline-flex items-center gap-1">
-          <Clock size={12} aria-hidden="true" className="shrink-0" />
-          {age}
-        </time>
-        {item.waitingValidation ? (
-          <span className="inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 font-medium text-danger">
-            <TriangleAlert size={12} aria-hidden="true" />
-            {text.overdue}
+    <div className="relative flex min-w-0 items-center gap-3">
+      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-(--lavender)">
+        <TypeGlyph type={ticket.type} size={15} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
+          <span className="wrap-anywhere">
+            <ProjectName id={item.project} projects={projects} />
           </span>
-        ) : null}
-      </p>
-      <p className="wrap-anywhere text-xs text-ink-2">
-        {evidence.join(' · ')}
-        {other ? <> · {other}</> : null}
-      </p>
-    </>
+          <span aria-hidden="true">·</span>
+          {age}
+        </p>
+        <p className="min-w-0 wrap-anywhere">
+          <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
+          <SignalsLink {...link} className="mr-2 text-sm font-semibold tracking-[-.02em] text-ink after:absolute after:inset-0 hover:underline">
+            {ticketTitle(ticket, language)}
+          </SignalsLink>
+          <span className="mr-2 inline-block max-w-full align-baseline font-mono text-xs text-ink-3">{ticket.id}</span>
+          <PriorityBadge priority={ticket.priority} className="relative z-1 text-xs" />
+        </p>
+        <p className="wrap-anywhere text-xs text-ink-2">
+          {evidence.join(' · ')}
+          {other ? <> · {other}</> : null}
+        </p>
+      </div>
+      <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-ink-2" />
+    </div>
   );
 }

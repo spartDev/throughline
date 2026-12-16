@@ -1,5 +1,5 @@
-import { FolderSearch } from 'lucide-react';
-import { useCallback, useId, useMemo } from 'react';
+import { ChartNoAxesColumn, ChevronDown, FolderSearch } from 'lucide-react';
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { isKnownTimeZone } from '../../domain/time-zone';
 import type { MetricsResponse } from '../../shared/api';
@@ -23,6 +23,7 @@ import { SectionHeading } from './ChartParts';
 import { describeComparison, type Comparison } from './comparison';
 import { CycleTimePanel } from './CycleTimeChart';
 import { dayInZone } from './format';
+import { Overview, selectedTopic, tabFor, TopicPicker } from './Explorer';
 import { HealthTiles } from './HealthTiles';
 import { JourneyPanel } from './JourneyPanel';
 import { LongTrendPanel } from './LongTrendPanel';
@@ -38,11 +39,12 @@ import { SliceTable } from './SliceTable';
 import { describeSlices } from './slices';
 import { ThroughputPanel } from './ThroughputChart';
 import { MetricTiles } from './Tiles';
-import { MetricsToolbar } from './Toolbar';
+import { DimensionPicker, MetricsToolbar } from './Toolbar';
 import { TypeMixPanel } from './TypeMixChart';
 import { useKeptPlace } from './useKeptPlace';
 import { useSeriesContext } from './useSeriesContext';
 import './metrics.css';
+import './explorer.css';
 
 /** Ce que la page mesure : un Projet, ou tous (Vue globale). */
 export type MetricsScope = { kind: 'global' } | { kind: 'project'; project: { id: string; name: string } };
@@ -120,83 +122,113 @@ export function MetricsView({ scope }: { scope: MetricsScope }) {
 
   const changePeriod = useCallback((next: PeriodChoice) => setSearchParams((current) => withPeriod(current, next), { replace: true }), [setSearchParams]);
   const changeDimension = useCallback((next: Dimension) => setSearchParams((current) => withDimension(current, next, kind), { replace: true }), [setSearchParams, kind]);
-  const changeTab = useCallback((next: MetricsTab) => setSearchParams((current) => withTab(current, next), { replace: true }), [setSearchParams]);
+  const changeTab = useCallback((next: MetricsTab) => setSearchParams((current) => {
+    const nextParams = withTab(current, next);
+    nextParams.delete('topic');
+    return nextParams;
+  }, { replace: true }), [setSearchParams]);
+
+  const deck = useRef<HTMLDivElement>(null);
+  const withTabs = !!data && hasTabs(data);
+  const requestedTab = searchParams.has('tab') ? tab : undefined;
+  const topic = selectedTopic(searchParams.get('topic'), withTabs, requestedTab);
+  const detailTab = topic === 'all' ? tab : tabFor(topic);
+  const choose = (next: typeof topic) => {
+    const params = withTabs && next !== 'all' ? withTab(searchParams, tabFor(next)) : new URLSearchParams(searchParams);
+    if (!withTabs) params.delete('tab');
+    params.set('topic', next);
+    setSearchParams(params, { replace: true });
+    const overview = deck.current?.querySelector<HTMLElement>('.analysis-question');
+    // Le bouton de l'index disparaît sur sélection. Le titre, lui, conserve son nœud.
+    if (overview?.closest('section')?.contains(document.activeElement)) overview.focus({ preventScroll: true });
+    overview?.scrollIntoView?.({ block: 'nearest' });
+  };
+  const choice = { topic, withTabs, choose };
 
   const projectHref = useCallback(
     (id: string) => {
-      const search = withPeriod(new URLSearchParams(), period).toString();
+      const params = withPeriod(new URLSearchParams(), period);
+      if (searchParams.has('topic')) params.set('topic', topic);
+      if (requestedTab && !tabNotice) params.set('tab', requestedTab);
+      const search = params.toString();
       return `${paths.metrics(id)}${search ? `?${search}` : ''}`;
     },
-    [period],
+    [period, searchParams, topic, requestedTab, tabNotice],
   );
 
   return (
-    <div className="@container flex min-w-0 flex-col gap-6">
+    <div className="analysis-layout">
       <MetricsToolbar
-        scope={kind}
         period={period}
-        by={by}
         today={today}
         displayed={data ? { from: data.period.from, to: data.period.to } : undefined}
         computed={data ? { at: data.generatedAt, timeZone: data.timeZone } : undefined}
         provisional={waiting}
         fetching={query.isFetching}
         onPeriodChange={changePeriod}
-        onDimensionChange={changeDimension}
         onRefresh={() => void query.refetch()}
-        report={<CopyRetrospectiveButton build={report} disabled={!data || query.isPlaceholderData || data.projects.length === 0} />}
+        picker={<>
+          {data && data.projects.length > 0 ? <TopicPicker {...choice} /> : null}
+          {scope.kind === 'project' ? (
+            <div className="analysis-links">
+              <WeeklyLink projectId={scope.project.id} />
+              <VelocityLink projectId={scope.project.id} />
+            </div>
+          ) : null}
+        </>}
       />
 
-      {scope.kind === 'project' ? (
-        <div className="flex min-w-0 flex-wrap gap-2">
-          <WeeklyLink projectId={scope.project.id} />
-          <VelocityLink projectId={scope.project.id} />
-        </div>
-      ) : null}
-      {data && data.projects.length > 0 && !query.isPlaceholderData ? <RetrospectivePreview build={report} /> : null}
+      <div ref={deck} className="@container flex min-w-0 flex-col gap-4">
+        {/* Un recalcul qui garde les chiffres à l'écran n'a pas d'autre signal pour un lecteur d'écran. */}
+        <p aria-live="polite" className="sr-only">
+          {query.isFetching && data ? texts.computing : ''}
+        </p>
 
-      {/* Un recalcul qui garde les chiffres à l'écran n'a pas d'autre signal pour un lecteur d'écran. */}
-      <p aria-live="polite" className="sr-only">
-        {query.isFetching && data ? texts.computing : ''}
-      </p>
+        {/* L'avis suit la dernière réponse du serveur, pas les chiffres affichés : pendant que la période suivante se calcule, les chiffres gardés sont encore ceux de la
+            précédente, comptés dans le même fuseau du serveur (jamais ceux d'un autre fuseau demandé : bdesk-38k.79). Retiré puis remis avec la réponse, il faisait sauter la page (bdesk-38k.71). */}
+        {elsewhere !== undefined ? <ZoneNotice asked={asked} counted={elsewhere.counted} /> : null}
 
-      {/* L'avis suit la dernière réponse du serveur, pas les chiffres affichés : pendant que la période suivante se calcule, les chiffres gardés sont encore ceux de la
-          précédente, comptés dans le même fuseau du serveur (jamais ceux d'un autre fuseau demandé : bdesk-38k.79). Retiré puis remis avec la réponse, il faisait sauter la page (bdesk-38k.71). */}
-      {elsewhere !== undefined ? <ZoneNotice asked={asked} counted={elsewhere.counted} /> : null}
+        {shownNotices.length > 0 ? <AddressNotices notices={shownNotices} /> : null}
 
-      {shownNotices.length > 0 ? <AddressNotices notices={shownNotices} /> : null}
-
-      {data ? (
-        // Les chiffres partent, et le squelette les remplace, quand le fuseau du navigateur change (`useMetrics` ne garde pas ceux de l'ancien) ; le focus qu'ils tenaient (une puce de tendance,
-        // un lien, un résumé) revient alors au contenu principal, au lieu de tomber sur le corps de la page (`keepFocusInZone`, comme pour l'avis d'erreur que le squelette remplace). Le
-        // changement de fuseau n'est vu qu'à un rendu que rien dans les chiffres n'a demandé (un autre réglage de l'adresse, la liste des Projets relue au retour sur l'onglet).
-        // Gardés pour une autre période, ils ne sont ni atténués ni voilés (bdesk-38k.80) : `aria-busy`, et une barre de progression d'accent juste avant eux (`.metrics-busy`, metrics.css), que le
-        // défilement épingle sous la barre du haut : on la voit où que l'on lise. Elle est posée à côté des chiffres, dans le même parent, et non dedans : leur conteneur a un écart (`gap-6`) qu'un
-        // enfant de plus, même de hauteur nulle, augmenterait de 24 px.
-        <div ref={place.ref} style={place.settling ? NO_SCROLL_ANCHORING : undefined} className="min-w-0">
-          {waiting ? <div aria-hidden="true" className="metrics-busy" /> : null}
-          <div ref={keepFocusInZone} aria-busy={query.isPlaceholderData} className="flex min-w-0 flex-col gap-6">
-            <Content
-              data={data}
-              by={by}
-              tab={tab}
-              onTabChange={changeTab}
-              ctx={ctx}
-              projectHref={projectHref}
-              signalsHref={paths.signals(scope.kind === 'project' ? scope.project.id : undefined)}
-            />
+        {data ? (
+          // Les chiffres partent, et le squelette les remplace, quand le fuseau du navigateur change (`useMetrics` ne garde pas ceux de l'ancien) ; le focus qu'ils tenaient (une puce de tendance,
+          // un lien, un résumé) revient alors au contenu principal, au lieu de tomber sur le corps de la page (`keepFocusInZone`, comme pour l'avis d'erreur que le squelette remplace). Le
+          // changement de fuseau n'est vu qu'à un rendu que rien dans les chiffres n'a demandé (un autre réglage de l'adresse, la liste des Projets relue au retour sur l'onglet).
+          // Gardés pour une autre période, ils ne sont ni atténués ni voilés (bdesk-38k.80) : `aria-busy`, et une barre de progression d'accent juste avant eux (`.metrics-busy`, metrics.css), que le
+          // défilement épingle sous la barre du haut : on la voit où que l'on lise. Elle est posée à côté des chiffres, dans le même parent, et non dedans : leur conteneur a un écart (`gap-6`) qu'un
+          // enfant de plus, même de hauteur nulle, augmenterait de 24 px.
+          <div ref={place.ref} style={place.settling ? NO_SCROLL_ANCHORING : undefined} className="min-w-0">
+            {waiting ? <div aria-hidden="true" className="metrics-busy" /> : null}
+            <div ref={keepFocusInZone} aria-busy={query.isPlaceholderData} className="flex min-w-0 flex-col gap-6">
+              {data.unreadable.length > 0 ? <UnreadableProjects projects={data.unreadable} /> : null}
+              {data.projects.length > 0 ? (
+                <Overview {...choice} data={data} action={<CopyRetrospectiveButton build={report} disabled={query.isPlaceholderData} />} />
+              ) : null}
+              {data.projects.length > 0 && !query.isPlaceholderData ? <RetrospectivePreview build={report} /> : null}
+              <Content
+                dimensions={<DimensionPicker scope={kind} by={by} onChange={changeDimension} />}
+                data={data}
+                by={by}
+                tab={detailTab}
+                onTabChange={changeTab}
+                ctx={ctx}
+                projectHref={projectHref}
+                signalsHref={paths.signals(scope.kind === 'project' ? scope.project.id : undefined)}
+              />
+            </div>
           </div>
-        </div>
-      ) : query.isError ? (
-        <ErrorNotice error={query.error} title={texts.errorTitle} onRetry={retry} />
-      ) : (
-        <MetricsSkeleton minHeight={place.height} />
-      )}
+        ) : query.isError ? (
+          <ErrorNotice error={query.error} title={texts.errorTitle} onRetry={retry} />
+        ) : (
+          <MetricsSkeleton minHeight={place.height} />
+        )}
+      </div>
     </div>
   );
 }
 
 function Content({
+  dimensions,
   data,
   by,
   tab,
@@ -205,6 +237,7 @@ function Content({
   projectHref,
   signalsHref,
 }: {
+  dimensions: ReactNode;
   data: MetricsResponse;
   by: Dimension;
   tab: MetricsTab;
@@ -217,31 +250,36 @@ function Content({
   const { language } = useLanguage();
   const comparison = useMemo(() => describeComparison(data, language), [data, language]);
   const showProject = data.projects.length > 1;
-  const flow = <FlowContent data={data} by={by} ctx={ctx} projectHref={projectHref} comparison={comparison} />;
+  const flow = <FlowContent dimensions={dimensions} data={data} by={by} ctx={ctx} projectHref={projectHref} comparison={comparison} />;
+  const [params] = useSearchParams();
+  const words = useT().metrics.explorer;
+  // Un ancien lien vers un onglet ou un découpage ouvre le détail dès l’arrivée.
+  const [open, setOpen] = useState(() => !params.has('topic') && (params.has('tab') || params.has('by')));
+
+  if (data.projects.length === 0) return (
+    <Notice icon={FolderSearch} title={texts.noProjectTitle}>
+      {texts.noProjectBody}
+    </Notice>
+  );
 
   return (
-    <>
-      {data.unreadable.length > 0 ? <UnreadableProjects projects={data.unreadable} /> : null}
-
-      {data.projects.length === 0 ? (
-        <Notice icon={FolderSearch} title={texts.noProjectTitle}>
-          {texts.noProjectBody}
-        </Notice>
-      ) : (
-        <>
-          <JourneyPanel tiles={data.tiles} health={data.health} cfd={data.cfd} comparison={comparison} signalsHref={signalsHref} />
-
-          {/* Les onglets (bdesk-3e9.7) : seulement si un Projet de la vue a les Statuts de relais, déclarés ou portés, quelle que soit la période. Sans eux, la page est celle d'avant. */}
-          {!hasTabs(data) ? (
-            flow
-          ) : (
-            <MetricsTabs tab={tab} onChange={onTabChange}>
-              {tab === 'decisions' ? <DecisionsTab data={data} comparison={comparison} ctx={ctx} showProject={showProject} /> : flow}
-            </MetricsTabs>
-          )}
-        </>
-      )}
-    </>
+    <details className="group/detail" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl border border-line bg-panel px-4 py-2 font-semibold text-accent shadow-panel hover:bg-accent-soft [&::-webkit-details-marker]:hidden">
+        <ChartNoAxesColumn size={18} className="shrink-0" aria-hidden="true" />
+        {words.details}
+        <ChevronDown size={16} className="ml-auto shrink-0 group-open/detail:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="mt-4 flex min-w-0 flex-col gap-6">
+        <JourneyPanel tiles={data.tiles} health={data.health} cfd={data.cfd} comparison={comparison} signalsHref={signalsHref} />
+        {!hasTabs(data) ? (
+          flow
+        ) : (
+          <MetricsTabs tab={tab} onChange={onTabChange}>
+            {tab === 'decisions' ? <DecisionsTab data={data} comparison={comparison} ctx={ctx} showProject={showProject} /> : flow}
+          </MetricsTabs>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -250,12 +288,14 @@ function Content({
  * quand elle n'a pas d'onglets, son onglet Flux sinon.
  */
 function FlowContent({
+  dimensions,
   data,
   by,
   ctx,
   projectHref,
   comparison,
 }: {
+  dimensions: ReactNode;
   data: MetricsResponse;
   by: Dimension;
   ctx: ReturnType<typeof useSeriesContext>;
@@ -284,8 +324,11 @@ function FlowContent({
 
       <LongTrendPanel trend={data.longTrend} />
 
-      <section aria-labelledby={chartsId} className="flex min-w-0 flex-col gap-3">
-        <SectionHeading id={chartsId}>{texts.chartsHeading}</SectionHeading>
+      <section tabIndex={-1} data-analysis-detail="flow" aria-labelledby={chartsId} className="flex min-w-0 flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <SectionHeading id={chartsId}>{texts.chartsHeading}</SectionHeading>
+          {dimensions}
+        </div>
         <div className="grid min-w-0 gap-3 @min-[56rem]:grid-cols-2">
           <div className="min-w-0 @min-[56rem]:col-span-2">
             <CfdPanel points={data.cfd} />

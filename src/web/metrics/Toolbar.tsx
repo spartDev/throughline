@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react';
+import { CalendarDays, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { cx } from '../lib/cx';
@@ -26,16 +26,18 @@ interface Option<T extends string> {
  */
 function Segmented<T extends string>({ legend, name, options, value, onChange }: { legend: string; name: string; options: readonly Option<T>[]; value: T; onChange: (value: T) => void }) {
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1">
-      <legend className="mb-1 text-micro text-ink-3">{legend}</legend>
-      <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-xl border border-line bg-panel p-1">
+    <fieldset className="min-w-0">
+      <legend className="analysis-caption">{legend}</legend>
+      <div className="analysis-options">
         {options.map((option) => (
           <label
             key={option.value}
-            className="inline-flex h-8 cursor-default items-center rounded-lg px-3 text-ui font-semibold text-ink-2 transition-colors hover:text-ink has-[:checked]:bg-mark has-[:checked]:text-mark-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-accent"
+            title={option.label}
           >
             <input type="radio" name={name} value={option.value} checked={option.value === value} onChange={() => onChange(option.value)} className="sr-only" />
-            {option.label}
+            {option.value === 'custom' ? (
+              <><CalendarDays size={16} aria-hidden="true" /><span className="sr-only">{option.label}</span></>
+            ) : option.label}
           </label>
         ))}
       </div>
@@ -43,10 +45,24 @@ function Segmented<T extends string>({ legend, name, options, value, onChange }:
   );
 }
 
+/** Le découpage agit sur les graphiques et le tableau du Flux. Il les accompagne dans les mesures détaillées. */
+export function DimensionPicker({ scope, by, onChange }: { scope: Scope; by: Dimension; onChange: (by: Dimension) => void }) {
+  const { metricsToolbar, chartSeries } = useT().metrics;
+  return (
+    <div className="w-60 max-w-full">
+      <Segmented
+        legend={metricsToolbar.splitBy}
+        name="metrics-by"
+        options={dimensionsOf(scope).map((value) => ({ value, label: chartSeries.dimensions[value] }))}
+        value={by}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+
 export interface MetricsToolbarProps {
-  scope: Scope;
   period: PeriodChoice;
-  by: Dimension;
   /** Aujourd'hui (AAAA-MM-JJ), dans le fuseau de l'utilisateur : la plage ne peut pas le dépasser. */
   today: string;
   /** La période que la réponse affichée couvre : point de départ de « Personnalisée ». */
@@ -60,10 +76,9 @@ export interface MetricsToolbarProps {
   provisional?: boolean;
   fetching: boolean;
   onPeriodChange: (period: PeriodChoice) => void;
-  onDimensionChange: (by: Dimension) => void;
   onRefresh: () => void;
-  /** Ce que la barre offre à côté d'« Actualiser » : le bouton qui copie le rapport de rétrospective. */
-  report?: ReactNode;
+  /** Les questions et les accès au Bilan et à la Learning Velocity, même si le calcul échoue. */
+  picker?: ReactNode;
 }
 
 /**
@@ -89,7 +104,7 @@ function ComputedAt({ computed, provisional }: { computed: { at: string; timeZon
 }
 
 /** Les réglages de la page : période, découpage, et le bouton qui recalcule (les métriques ne sont pas en direct). */
-export function MetricsToolbar({ scope, period, by, today, displayed, computed, provisional, fetching, onPeriodChange, onDimensionChange, onRefresh, report }: MetricsToolbarProps) {
+export function MetricsToolbar({ period, today, displayed, computed, provisional, fetching, onPeriodChange, onRefresh, picker }: MetricsToolbarProps) {
   const t = useT();
   const texts = t.metrics.metricsToolbar;
   const format = useFormat();
@@ -111,37 +126,33 @@ export function MetricsToolbar({ scope, period, by, today, displayed, computed, 
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
+    <div className="analysis-shelf">
+      <div className="analysis-period">
         <Segmented legend={texts.period} name="metrics-period" options={periodOptions} value={periodValue} onChange={choosePeriod} />
-        <Segmented
-          legend={texts.splitBy}
-          name="metrics-by"
-          options={dimensionsOf(scope).map((value) => ({ value, label: t.metrics.chartSeries.dimensions[value] }))}
-          value={by}
-          onChange={onDimensionChange}
-        />
-        <div className="ml-auto flex items-center gap-2 text-micro text-ink-3">
-          {computed ? <ComputedAt computed={computed} provisional={provisional === true} /> : null}
-          {report}
-          <button
-            type="button"
-            onClick={onRefresh}
-            aria-label={texts.refresh}
-            title={texts.refresh}
-            className="grid size-9 place-items-center rounded-xl border border-line bg-panel text-ink-2 transition-colors hover:text-ink"
-          >
-            <RefreshCw size={14} aria-hidden="true" className={cx(fetching && 'animate-spin motion-reduce:animate-none')} />
-          </button>
-        </div>
+        {period.kind === 'custom' ? <CustomRange from={period.from} to={period.to} today={today} onApply={onPeriodChange} /> : null}
       </div>
-      {period.kind === 'custom' ? <CustomRange from={period.from} to={period.to} today={today} onApply={onPeriodChange} /> : null}
+      {picker}
+      <div className="analysis-source">
+        <div>
+          {displayed && <p>{format.formatDayRange(displayed.from, displayed.to)}</p>}
+          {computed ? <ComputedAt computed={computed} provisional={provisional === true} /> : null}
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          aria-label={texts.refresh}
+          title={texts.refresh}
+          className="grid size-9 place-items-center rounded-xl border border-line bg-panel text-ink-2 transition-colors hover:text-ink"
+        >
+          <RefreshCw size={14} aria-hidden="true" className={cx(fetching && 'animate-spin motion-reduce:animate-none')} />
+        </button>
+      </div>
     </div>
   );
 }
 
 const DATE_INPUT =
-  'h-9 rounded-lg border border-line-strong bg-panel px-2.5 text-ui text-ink aria-[invalid=true]:border-danger';
+  'h-10 min-w-0 max-w-full rounded-lg border border-line-strong bg-panel px-2.5 text-ui text-ink aria-[invalid=true]:border-danger';
 
 /**
  * Le silence, après le dernier chiffre tapé, au bout duquel une plage refusée est dite. Un champ de date tapé au clavier émet
@@ -215,7 +226,7 @@ function CustomRange({ from, to, today, onApply }: { from: string; to: string; t
   return (
     <div role="group" aria-label={texts.customRange} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-micro text-ink-3">
+        <label className="flex min-w-0 flex-[1_0_8rem] flex-col gap-1 text-micro text-ink-3">
           {texts.from}
           <input
             type="date"
@@ -230,7 +241,7 @@ function CustomRange({ from, to, today, onApply }: { from: string; to: string; t
             className={DATE_INPUT}
           />
         </label>
-        <label className="flex flex-col gap-1 text-micro text-ink-3">
+        <label className="flex min-w-0 flex-[1_0_8rem] flex-col gap-1 text-micro text-ink-3">
           {texts.to}
           <input
             type="date"

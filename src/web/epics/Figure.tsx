@@ -34,9 +34,9 @@ export function Elapsed({ ms }: { ms: number }) {
  */
 export function Figure({ label, value, children }: { label: string; value: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-line bg-well px-3 py-2">
-      <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="tnum wrap-anywhere text-base font-bold leading-6 text-ink">{value}</dd>
+    <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-well px-3.5 py-3.5">
+      <dt className="text-xs font-medium text-ink-2">{label}</dt>
+      <dd className="tnum wrap-anywhere text-xl leading-tight font-semibold tracking-[-0.035em] text-ink">{value}</dd>
       {children}
     </div>
   );
@@ -44,5 +44,5 @@ export function Figure({ label, value, children }: { label: string; value: React
 
 /** Une ligne sous la valeur d'une case. */
 export function FigureNote({ children }: { children: ReactNode }) {
-  return <dd className="wrap-anywhere text-xs leading-4 text-ink-3">{children}</dd>;
+  return <dd className="wrap-anywhere text-xs leading-relaxed text-ink-2">{children}</dd>;
 }

@@ -6,21 +6,12 @@ import { issue, projectsResponse } from '../test/fixtures';
 import { renderApp, stubApi } from '../test/render';
 
 /**
- * Les liens du haut de la page d'une Epic : « Epics » (le retour à la liste), « Ouvrir le ticket » et « Voir au kanban » (bdesk-38k.85). La barre du haut est collante : quand on défile, ils passent dessous, et ses boutons les recouvrent en
- * partie (sur mobile, le bouton du Projet, qui couvre toute la largeur d'un lien aussi étroit que son texte ; à 1280 px, le fil d'Ariane, selon la longueur du nom du Projet). `target-size` d'axe (WCAG 2.5.8, « Taille de la cible (minimum) »)
- * veut alors 24 px sur 24 de lien que rien ne recouvre, et un lien de 20 px de haut n'en a nulle part : quelques positions de défilement d'un pixel en violation, 14 chacun à 375 px avec un nom de Projet long. Chacun fait donc 24 px de haut,
- * à toute largeur, et « Epics », seul sur sa ligne, la prend en entier, au bureau comme sur mobile (à la largeur de son texte il échoue à 1280 px pour certains noms de Projet : le fil d'Ariane le recouvre par le milieu) : la zone que la barre laisse à côté de ses
- * boutons (TopBar.tsx) tombe dans le lien, comme dans le résumé « Données du graphique » (ChartParts.tsx). Sur mobile, les deux liens de la phrase passent l'un sous l'autre pour avoir, chacun, toute la ligne ; sous 11 rem de large, où la barre n'a plus cette zone, ils s'écartent de 12 px (axe les prendrait sinon pour voisins). Une
- * marge négative reprend les 2 px de chaque côté : la page ne bouge pas.
+ * Le lien de retour aux Epics occupe sa ligne dans l’en-tête. Les deux actions sous le titre sont côte à côte au bureau
+ * et empilées sur mobile. La cible des trois liens dépasse le minimum de 24 px (WCAG 2.5.8, bdesk-38k.85), même sur mobile.
  *
- * jsdom ne met rien en page et ne mesure rien. Ce test lit donc ce que les classes des liens déclarent dans la feuille de style de l'application, compilée par Tailwind (la vraie, `styles.css`, non recopiée ici : test/compiledCss.ts), à 375 et à 1280 px,
- * et non leurs noms : une classe qui annulerait l'effet d'une autre à une largeur (un reste à zéro dès `md`, une largeur rendue à l'auto) le fait échouer, une écriture équivalente ne le fait pas. Il lit la hauteur minimale, la marge et le
- * rembourrage verticaux, la largeur et l'alignement de « Epics », le sens de la phrase et l'écart entre ses deux liens. Il refuse, au lieu de les ignorer, les règles d'une classe de l'élément qui déclarent l'une de ces propriétés sous une
- * forme qu'il ne sait pas lire (raccourcis `margin`, `padding`, `gap`, un côté seul, un sélecteur composé) et toute condition autre qu'une largeur de fenêtre.
- *
- * Ce qu'il ne voit pas : les règles de `styles.css` écrites par nom d'élément, celles des ancêtres (`header a`), un `style` en ligne, la hauteur de ligne du texte (la page « ne bouge pas » à 20 px de texte), la mise en page réelle (le texte
- * qui passerait sur deux lignes, la barre du haut) et ce que dit axe : le sens du fil d'Ariane et la zone libre de la barre se mesurent en vrai navigateur (voir la preuve de bdesk-38k.85). Les deux liens de la phrase restent étroits et côte à côte
- * au bureau ; pour certains noms de Projet et certaines largeurs, ils y gardent quelques positions en violation (la preuve les chiffre), ce que ce test ne dit pas non plus.
+ * jsdom ne calcule pas la mise en page. On lit les déclarations des classes dans la vraie feuille compilée par Tailwind et
+ * on refuse les formes qu’on ne sait pas interpréter, par exemple un raccourci de marge ou une condition autre que la largeur.
+ * Les ancêtres, le retour à la ligne et le recouvrement lors du défilement restent à vérifier dans un navigateur.
  */
 
 withAsyncTimeout(5_000);
@@ -60,7 +51,7 @@ const VIEWPORTS = [375, 1280];
 
 const EPIC = issue({ id: 'bdesk-e1', title: 'Une Epic', type: 'epic', priority: 1 });
 
-/** Ouvre la page `path`, et rend le cadre de la page (celui qui porte « Epics », le titre et les liens) : la barre latérale et le fil d'Ariane ont aussi un lien « Epics ». */
+/** Se limiter à l’en-tête de page et son contenu, la navigation du projet contient aussi un lien « Epics ». */
 async function openPage(path: string, title: string) {
   stubApi({ projects: projectsResponse, issues: { bdesk: [EPIC, issue({ id: 'bdesk-a', title: 'Un Enfant', parentId: EPIC.id })] } });
   renderApp(path);
@@ -69,12 +60,12 @@ async function openPage(path: string, title: string) {
 }
 
 describe('la page Epic : les liens du haut, lus dans la feuille de style', () => {
-  it.each(VIEWPORTS.flatMap((viewport) => LINKS.map((name) => [viewport, name] as const)))('à %i px, « %s » fait 24 px de haut au moins, et sa marge négative reprend les 2 px de chaque côté', async (viewport, name) => {
+  it.each(VIEWPORTS.flatMap((viewport) => LINKS.map((name) => [viewport, name] as const)))('à %i px, « %s » garde une cible confortable en compensant les marges de 2 px', async (viewport, name) => {
     const page = await openPage('/p/bdesk/epics?epic=bdesk-e1', 'Une Epic');
 
     const { length } = await declarationsOf(page.getByRole('link', { name }));
 
-    expect(length('min-height', viewport), `hauteur minimale à ${viewport} px`).toBeGreaterThanOrEqual(24);
+    expect(length('min-height', viewport), `hauteur minimale à ${viewport} px`).toBeGreaterThanOrEqual(name === 'Epics' ? 32 : 40);
     expect(length('margin-block', viewport), `marge verticale à ${viewport} px`).toBe(-2);
   });
 
@@ -109,7 +100,7 @@ describe('la page Epic : les liens du haut, lus dans la feuille de style', () =>
     for (const viewport of [768, 1280]) expect(value('flex-direction', viewport) ?? 'row', `sens à ${viewport} px`).toBe('row');
   });
 
-  it('écarte les deux liens empilés de 12 px sous 11 rem, et pas dès 11 rem : en dessous, la barre mobile n’a plus de zone libre à côté du bouton du Projet', async () => {
+  it('écarte les deux liens empilés de 12 px sous 11 rem, puis de 8 px dès 11 rem', async () => {
     const page = await openPage('/p/bdesk/epics?epic=bdesk-e1', 'Une Epic');
     const phrase = page.getByRole('link', { name: 'Ouvrir le ticket' }).parentElement as HTMLElement;
     const { length } = await declarationsOf(phrase, UNREAD_PHRASE);
@@ -119,19 +110,19 @@ describe('la page Epic : les liens du haut, lus dans la feuille de style', () =>
     const between = (viewport: number) => length('row-gap', viewport) + 2 * margin('margin-block', viewport);
 
     expect(between(175), 'écart entre les boîtes à 175 px').toBeGreaterThanOrEqual(12);
-    for (const viewport of [176, 375, 767]) expect(between(viewport), `écart entre les boîtes à ${viewport} px`).toBe(0);
+    for (const viewport of [176, 375, 767]) expect(between(viewport), `écart entre les boîtes à ${viewport} px`).toBe(8);
   });
 
   it.each([
     ['d’une Epic introuvable', '/p/bdesk/epics?epic=bdesk-zzz', 'Epic introuvable'],
     ['d’un ticket qui n’est pas une Epic', '/p/bdesk/epics?epic=bdesk-a', 'Ce n’est pas une Epic'],
-  ])('« Epics » est le même lien, de 24 px et sur toute la ligne, à 375 et à 1280 px, sur la page %s', async (_page, path, title) => {
+  ])('« Epics » est le même lien, de 32 px et sur toute la ligne, à 375 et à 1280 px, sur la page %s', async (_page, path, title) => {
     const page = await openPage(path, title);
 
     const { value, length } = await declarationsOf(page.getByRole('link', { name: 'Epics' }));
 
     for (const viewport of VIEWPORTS) {
-      expect(length('min-height', viewport), `hauteur minimale à ${viewport} px`).toBeGreaterThanOrEqual(24);
+      expect(length('min-height', viewport), `hauteur minimale à ${viewport} px`).toBeGreaterThanOrEqual(32);
       expect(length('margin-block', viewport), `marge verticale à ${viewport} px`).toBe(-2);
       expect(value('width', viewport), `largeur à ${viewport} px`).toBe('100%');
       expect(value('max-width', viewport) ?? 'none', `largeur maximale à ${viewport} px`).toBe('none');

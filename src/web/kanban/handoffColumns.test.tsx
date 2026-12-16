@@ -118,9 +118,23 @@ describe('les colonnes de relais', () => {
     await openBoard(TICKETS);
 
     const hint = (name: string, text: string) => within(screen.getByRole('region', { name })).getByText(text).getAttribute('title');
-    expect(hint('En relecture', 'Agent relecteur, hors Blocage')).toBe('Ticket qu’un agent relecteur examine, sans dépendance en suspens.');
-    expect(hint('En intégration', 'Fusion demandée, hors Blocage')).toContain('la demande de fusion est ouverte');
-    expect(hint('À valider', 'Vous attend, hors Blocage')).toContain('un test à la main, une décision ou votre feu vert');
+    expect(hint('En relecture', 'Un agent vérifie')).toBe('Ticket qu’un agent relecteur examine, sans dépendance en suspens.');
+    expect(hint('En intégration', 'Fusion demandée')).toContain('la demande de fusion est ouverte');
+    expect(hint('À valider', 'Attend votre avis')).toContain('un test à la main, une décision ou votre feu vert');
+  });
+
+  it('permet de lire toutes les règles du tableau au clavier ou au toucher, sans survol', async () => {
+    const { user } = await openBoard(TICKETS);
+    const toggle = screen.getByRole('button', { name: 'Comprendre les colonnes' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    const guide = screen.getByLabelText('Comprendre les colonnes');
+    expect(within(guide).getAllByRole('term').map((term) => term.textContent)).toEqual(headings());
+    expect(guide.textContent).toContain('un test à la main, une décision ou votre feu vert');
+    expect(guide.textContent).toContain('14 derniers jours');
+    await user.click(toggle);
+    expect(screen.queryByLabelText('Comprendre les colonnes')).toBeNull();
   });
 
   it('s’affichent seules sur mobile avec ?col=, et retombent sur la colonne d’ouverture pour une colonne que le Projet n’a pas', async () => {
@@ -189,30 +203,30 @@ describe('les colonnes de relais', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?col=inReview'));
   });
 
-  it('passent côte à côte à 7,7 rem par colonne : huit dès 61,6 rem, qui tiennent dans le panneau à 1 440 px', async () => {
+  it('passent côte à côte à 8,75 rem par colonne : huit dès 70 rem, qui tiennent dans le panneau à 1 440 px', async () => {
     await openBoard(TICKETS);
 
     const grid = columns()[0]?.parentElement as HTMLElement;
-    expect(grid.className).toContain('@min-[61.6rem]:grid-cols-8');
+    expect(grid.className).toContain('@min-[70rem]:grid-cols-8');
     expect(grid.className).not.toContain('@min-[60rem]');
   });
 });
 
 /**
- * Le tableau à huit colonnes, côte à côte dès 61,6 rem : des colonnes de 130,7 px au seuil, 132,75 px à 1 440 px. Ce rendu vérifie que chaque élément
+ * Le tableau à huit colonnes, côte à côte dès 70 rem : des colonnes de 133 px au seuil, 165 px à 1 440 px. Ce rendu vérifie que chaque élément
  * porte les classes qui le gardent lisible (layout.test.ts mesure, mot par mot, que les textes y tiennent), et ce que les règles compilées de ses
  * classes et de celles de ses ancêtres disent du retour à la ligne : un libellé de colonne se coupe entre deux mots, jamais dans un mot ; un titre de
  * carte passe à la ligne, jamais tronqué ; une pastille aussi, entre deux mots ; rien n'interdit le retour à la ligne.
  */
 describe('à huit colonnes, côte à côte', () => {
   /** Le seuil du tableau, nommé : chaque colonne y est elle-même un conteneur. */
-  const WIDE = '@min-[61.6rem]/board';
+  const WIDE = '@min-[70rem]/board';
   /** Une colonne de moins de 9,5 rem de contenu : la carte s'y allège. */
   const NARROW = '@max-[9.5rem]/column';
-  /** Les classes de la carte d'avant, telles quelles : celles d'une carte qui ne s'allège jamais. */
+  /** Les classes de la carte complète : celles d'une carte qui ne s'allège jamais. */
   const PLAIN_CARD = {
-    item: 'relative flex scroll-mb-20 scroll-mt-28 flex-col gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-2 shadow-panel transition-colors hover:border-line-strong has-[a[data-card-link]:focus-visible]:border-accent has-[a[data-card-link]:focus-visible]:ring-2 has-[a[data-card-link]:focus-visible]:ring-accent',
-    title: 'wrap-anywhere text-ui text-ink',
+    item: 'relative flex scroll-mb-20 scroll-mt-32 isolate flex-col gap-2 rounded-xl border border-line bg-panel px-2.5 py-3 shadow-panel transition-colors hover:border-accent has-[a[data-card-link]:focus-visible]:border-accent has-[a[data-card-link]:focus-visible]:ring-2 has-[a[data-card-link]:focus-visible]:ring-accent',
+    title: 'wrap-anywhere text-ui font-semibold leading-snug tracking-[-0.015em] text-ink',
     badges: 'flex min-w-0 flex-wrap items-center gap-1',
   };
   const CUTTING: Record<string, readonly string[]> = {
@@ -262,7 +276,18 @@ describe('à huit colonnes, côte à côte', () => {
       expect(title.nextSibling?.textContent).toBe(' ');
       if (region.dataset.column === 'done') expect(row.querySelector('label')?.previousSibling?.textContent).toBe(' ');
       expect(await cutsOf(title, { inWord: true }), title.textContent ?? '').toEqual([]);
-      expect(await cutsOf(region.querySelector('header p') as HTMLElement, { inWord: true })).toEqual([]);
+      const hint = region.querySelector('header p') as HTMLElement;
+      if (region.dataset.column === 'done') {
+        // La liste montre la durée, l’infobulle en donne la règle et le lecteur d’écran conserve la phrase complète.
+        const period = within(region).getByRole('combobox') as HTMLSelectElement;
+        expect(period.value).toBe('14');
+        expect(period.title).toBe(hint.title);
+        expect(hint.title).toContain('14');
+        expect(hint.classList).toContain('sr-only');
+        expect(await cutsOf(period, { inWord: true })).toEqual([]);
+      } else {
+        expect(await cutsOf(hint, { inWord: true })).toEqual([]);
+      }
     }
     expect(headings()).toContain(language === 'en' ? 'Awaiting validation' : 'À valider');
 
@@ -272,10 +297,10 @@ describe('à huit colonnes, côte à côte', () => {
       expect(body.className).toBe('@container/column');
       expect(body.parentElement?.tagName).toBe('SECTION');
       expect((body.parentElement as HTMLElement).className).not.toContain('@container');
-      expect(item.className).toContain(`${NARROW}:px-1.5`);
+      expect(item.className).toContain(`${NARROW}:px-2`);
       // Remontée au clavier, la carte s'arrête sous les en-têtes collants (layout.test.ts mesure la marge contre l'en-tête le plus haut).
-      expect(item.className).toContain(`${WIDE}:scroll-mt-41`);
-      expect((item.parentElement as HTMLElement).className).toContain(`${NARROW}:px-0.5`);
+      expect(item.className).toContain('scroll-mt-32');
+      expect((item.parentElement as HTMLElement).className).toContain(`${NARROW}:px-1`);
       // Le titre peut se couper en fin de ligne, d'un trait d'union, dans la langue de la page.
       expect(item.querySelector('p')?.className).toBe(`${PLAIN_CARD.title} ${NARROW}:hyphens-auto`);
       expect(document.documentElement.lang).toBe(language);
@@ -301,7 +326,7 @@ describe('à huit colonnes, côte à côte', () => {
     expect(await cutsOf(label, { inWord: false })).toEqual([expect.stringContaining('white-space: nowrap')]);
   });
 
-  it('laisse au tiroir « En pause » ses cartes d’avant, jamais allégées', async () => {
+  it('laisse au tiroir « En pause » ses cartes complètes, jamais allégées', async () => {
     const { user } = await openBoard([...TICKETS, issue({ id: 'bdesk-11', title: 'Reporté', status: 'deferred', priority: 0 })], { declared: ALL_HANDOFF });
 
     await user.click(screen.getByRole('button', { name: /^En pause/ }));
@@ -347,13 +372,14 @@ describe('à huit colonnes, côte à côte', () => {
     expect(card('bdesk-13').closest('section')).toBeNull();
   });
 
-  it('garde à cinq colonnes les en-têtes et les cartes d’avant', async () => {
+  it('garde les cartes complètes et laisse la durée de Terminé passer à la ligne à cinq colonnes', async () => {
     await openBoard(PLAIN);
 
     for (const region of columns()) {
       const title = region.querySelector('h2') as HTMLElement;
       expect(title.className).toBe('text-ui font-semibold text-ink');
-      expect((title.parentElement as HTMLElement).className).toBe('flex min-h-6 min-w-0 items-center gap-2');
+      expect((title.parentElement as HTMLElement).classList).toContain('flex-wrap');
+      if (region.dataset.column === 'done') expect(within(region).getByRole('combobox').classList).toContain('shrink-0');
       // Pas d'espace entre les morceaux de l'en-tête : la boîte flex d'avant, telle quelle.
       expect([...(title.parentElement as HTMLElement).childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)).toEqual([]);
     }
@@ -556,11 +582,11 @@ describe('en anglais', () => {
 
     expect(headings()).toEqual(['Backlog', 'Ready', 'In progress', 'In review', 'In integration', 'Awaiting validation', 'Blocked', 'Done']);
     const hint = (name: string, text: string) => within(screen.getByRole('region', { name })).getByText(text).getAttribute('title');
-    expect(hint('In review', 'Agent reviewing, not Blocked')).toBe('Ticket that an agent reviewer is examining, with no pending dependency.');
-    expect(hint('In integration', 'Merge requested, not Blocked')).toBe(
+    expect(hint('In review', 'Agent reviewing')).toBe('Ticket that an agent reviewer is examining, with no pending dependency.');
+    expect(hint('In integration', 'Merge requested')).toBe(
       'Ticket whose merge request is open, during its automated checks and external review, with no pending dependency.',
     );
-    expect(hint('Awaiting validation', 'Waiting for you, not Blocked')).toBe(
+    expect(hint('Awaiting validation', 'Needs your input')).toBe(
       'Ticket waiting for you: a manual test, a decision or your go-ahead to merge, with no pending dependency.',
     );
     expect(statusPill('bdesk-6')).toBe('in review');

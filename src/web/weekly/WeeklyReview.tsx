@@ -17,7 +17,7 @@ import { anonymousText, fullText, readReview, type Account, type Line } from './
 import { ReviewCopies } from './ReviewCopies';
 import { episodePath, VelocityLink } from './WeeklyLink';
 
-const button = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border border-line bg-panel px-2 text-ui font-semibold hover:bg-hover aria-disabled:cursor-default aria-disabled:bg-well aria-disabled:text-ink-2';
+const button = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-ui font-semibold text-accent hover:bg-panel aria-disabled:cursor-default aria-disabled:bg-panel aria-disabled:text-ink-2';
 
 function WeekPicker({ week }: { week: ReviewWeek }) {
   const [, setParams] = useSearchParams();
@@ -36,10 +36,10 @@ function WeekPicker({ week }: { week: ReviewWeek }) {
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div aria-live="polite" aria-atomic="true" className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <strong className="tnum text-lg">{formatDayRange(week.from, week.to)}</strong>
-          <span className="text-ui font-medium text-ink-2">{week.next ? words.finished : words.current}</span>
+          <strong className="tnum text-xl font-semibold tracking-tight">{formatDayRange(week.from, week.to)}</strong>
+          <span className="rounded-lg bg-accent-soft px-2 py-1 text-xs font-semibold text-accent">{week.next ? words.finished : words.current}</span>
         </div>
-        <div role="group" aria-label={words.period} className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label={words.period} className="flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-well p-1">
           <button type="button" onClick={() => go(week.previous)} aria-disabled={!week.previous} aria-label={words.previous} title={words.previous} className={button}>
             <ChevronLeft size={18} aria-hidden="true" />
           </button>
@@ -98,10 +98,10 @@ function Lines({ lines }: { lines: Line[] }) {
 function Episode({ account, projectId, next }: { account: Account; projectId: string; next?: Account }) {
   const words = useT().metrics.weekly;
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-panel px-3 pt-3 pb-1 shadow-panel sm:px-5">
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-panel px-4 pt-4 pb-1 shadow-panel sm:px-5">
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="rounded-md bg-accent-soft px-2 py-1 text-xs font-semibold text-accent">{account.status}</span>
-        <h3 className="text-ui font-semibold text-ink-2">{account.title}</h3>
+        <h3 className="text-base font-semibold text-ink">{account.title}</h3>
       </header>
       <Lines lines={account.lines} />
       {account.details.length ? (
@@ -156,9 +156,12 @@ function Review({ project, week, query }: { project: Project; week: ReviewWeek; 
   return (
     <div ref={keepReviewFocus} className="flex min-w-0 flex-col gap-6 wrap-anywhere">
       <section aria-labelledby="weekly-facts" className="flex min-w-0 flex-col gap-3">
-        <h2 id="weekly-facts" className="sr-only">{words.facts}</h2>
-        {reading.overview ? <p className="font-medium text-ink-2">{reading.overview}</p> : null}
-        {facts.length ? <Episodes key={week.from} accounts={facts} projectId={projectId} next={next} limit={2} /> : <p>{reading.empty}</p>}
+        <div className="flex flex-col gap-1 rounded-2xl bg-forest px-5 py-5 text-faint sm:px-6">
+          <h2 id="weekly-facts" className="text-xs font-semibold tracking-widest text-seed uppercase">{words.facts}</h2>
+          {reading.overview ? <p className="font-book text-2xl leading-tight tracking-tight text-white sm:text-3xl">{reading.overview}</p> : null}
+          {!facts.length ? <p className="mt-1 text-base">{reading.empty}</p> : null}
+        </div>
+        {facts.length ? <Episodes key={week.from} accounts={facts} projectId={projectId} next={next} limit={2} /> : null}
       </section>
       {open.length ? (
         <section aria-labelledby="weekly-open" className="flex min-w-0 flex-col gap-3">
@@ -167,13 +170,13 @@ function Review({ project, week, query }: { project: Project; week: ReviewWeek; 
         </section>
       ) : null}
       {next ? (
-        <section aria-labelledby="weekly-next" className="min-w-0 rounded-xl bg-accent-soft px-4 pt-4 pb-1">
+        <section aria-labelledby="weekly-next" className="min-w-0 rounded-2xl bg-accent-soft px-5 pt-4 pb-1">
           <SectionTitle id="weekly-next">{words.question}</SectionTitle>
           <p className="mt-2 text-lg font-semibold leading-snug">{next.question}</p>
           <EpisodeLink account={next} projectId={projectId} />
         </section>
       ) : null}
-      <section aria-labelledby="weekly-quality" className="flex min-w-0 flex-col gap-2 text-ui leading-relaxed text-ink-2">
+      <section aria-labelledby="weekly-quality" className="flex min-w-0 flex-col gap-2 rounded-2xl bg-well px-5 py-4 text-ui leading-relaxed text-ink-2">
         <SectionTitle id="weekly-quality">{words.quality}</SectionTitle>
         {notes.map((note) => <p key={note}>{note}</p>)}
       </section>
@@ -214,7 +217,7 @@ export default function WeeklyReview({ project }: { project: Project }) {
         </div>
       }
     >
-      <div className="-mt-4 flex min-w-0 flex-col gap-3">
+      <div className="mx-auto flex w-full max-w-[56rem] min-w-0 flex-col gap-4">
         <WeekPicker week={week} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui text-ink-2">
           <VelocityLink projectId={project.id} />

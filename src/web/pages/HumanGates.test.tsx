@@ -56,6 +56,17 @@ const stubGates = (issues: Record<string, Issue[]> = { bdesk: BDESK, mpm: MPM })
 const rows = (section: HTMLElement) => within(section).getAllByRole('listitem');
 
 describe('« Questions bloquantes » sur l’accueil : les Barrières humaines ouvertes de tous les Projets', () => {
+  it('montre les plus anciennes puis déplie les autres questions dans le même ordre', async () => {
+    stubGates({ bdesk: [...BDESK, human('bdesk-g8', 2), human('bdesk-g9', 1)], mpm: MPM });
+    const { user } = renderApp('/');
+    const section = await screen.findByRole('region', { name: 'Questions bloquantes' });
+    const more = within(section).getByText('2 autres questions');
+    expect(more.closest('details')?.open).toBe(false);
+    await user.click(more);
+    expect(more.closest('details')?.open).toBe(true);
+    expect(rows(section).map((row) => row.getAttribute('data-human-gate'))).toEqual(['bdesk-g4', 'mpm-g1', 'bdesk-g1', 'bdesk-g8', 'bdesk-g9']);
+  });
+
   it('les liste de la plus ancienne à la plus récente, tous Projets confondus, sans celles qui sont levées ou attendent autre chose', async () => {
     stubGates();
     renderApp('/');

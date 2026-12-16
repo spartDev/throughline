@@ -1,6 +1,7 @@
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { Eye, Keyboard, Languages, LayoutGrid, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router';
 import { isMeasured } from '../../domain/measured';
 import { isBlankTitle, isEpic, isReadable, ticketTitle } from '../data/helpers';
 import { issuesQuery, useProjects } from '../data/hooks';
@@ -8,8 +9,8 @@ import type { Issue, IssuesResponse, Project } from '../data/types';
 import { typeMeta } from '../design/issue-palette';
 import { useLanguage, type Language } from '../i18n';
 import { languageOptions } from '../i18n/options';
-import { paths, sectionPath } from '../paths';
-import { HOME_SHORTCUT, OVERVIEW_SHORTCUT, SECTIONS, useRouteInfo, useTabsProject } from '../shell/navigation';
+import { paths } from '../paths';
+import { HOME_SHORTCUT, OVERVIEW_SHORTCUT, overviewDestination, sectionDestination, SECTIONS, useRouteInfo, useTabsProject } from '../shell/navigation';
 import { useShortcutsHelp, type PaletteMode } from '../shell/OverlayProvider';
 import { themeOptions } from '../theme/options';
 import { useTheme } from '../theme/ThemeProvider';
@@ -160,6 +161,7 @@ function combineIssueResults(results: UseQueryResult<IssuesResponse, Error>[]) {
 /** Les commandes de la palette : où aller, et quoi changer. `go` ferme la palette puis navigue. */
 function usePaletteCommands(go: (to: string) => void, close: () => void) {
   const tabsProject = useTabsProject();
+  const location = useLocation();
   const { preference, setPreference } = useTheme();
   const { show: showHelp } = useShortcutsHelp();
   const language = useLanguage();
@@ -179,20 +181,21 @@ function usePaletteCommands(go: (to: string) => void, close: () => void) {
       {
         value: 'nav:global',
         label: t.shell.overview.title,
-        keywords: t.shell.palette.overviewKeywords,
+        keywords: tabsProject ? t.shell.palette.overviewKeywords : [...t.shell.palette.overviewKeywords, ...t.shell.palette.metricsKeywords],
         icon: LayoutGrid,
         shortcut: OVERVIEW_SHORTCUT,
-        run: () => go(paths.global()),
+        run: () => go(overviewDestination(location)),
       },
       ...(tabsProject
         ? SECTIONS.map(
             (section): CommandEntry => ({
               value: `nav:${section.id}`,
               label: t.shell.sections[section.id],
+              ...(section.id === 'metrics' ? { keywords: t.shell.palette.metricsKeywords } : {}),
               hint: tabsProject.name,
               icon: section.icon,
               shortcut: section.shortcut,
-              run: () => go(sectionPath(section.id, tabsProject.id)),
+              run: () => go(sectionDestination(location, section.id, tabsProject.id)),
             }),
           )
         : []),
@@ -239,7 +242,7 @@ function usePaletteCommands(go: (to: string) => void, close: () => void) {
       },
     ];
     return { navigation, actions };
-  }, [go, close, tabsProject, preference, setPreference, showHelp, language, t]);
+  }, [go, close, tabsProject, location, preference, setPreference, showHelp, language, t]);
 }
 
 /**
@@ -304,7 +307,7 @@ export function usePaletteSections({
   // Sans saisie : l'essentiel d'abord. Avec : tout ce qui correspond, la rubrique la plus pertinente en tête.
   const { sections, resultCount } = useMemo(() => {
     const found: PaletteSection[] = [];
-    const projectsHit = rank(allProjects, search, describeProject, LIMITS.projects);
+    const projectsHit = rank(allProjects, search, describeProject, mode === 'all' ? LIMITS.projects : undefined);
 
     if (mode === 'projects') {
       if (projectsHit.items.length > 0) {

@@ -6,7 +6,7 @@ import { isEpic, ticketTitle } from '../data/helpers';
 import { useIssue } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
 import { TargetOutcomeText } from '../epics/TargetOutcome';
-import { useT } from '../i18n';
+import { useLanguage, useT } from '../i18n';
 import { focusCardOrZone, panelOpener } from '../kanban/boardFocus';
 import { focusElement, focusIsAdrift } from '../lib/focus';
 import { inertOutside } from '../lib/inert';
@@ -18,6 +18,7 @@ import { usePalette, useShortcutsHelp } from '../shell/OverlayProvider';
 import { useShortcut } from '../shortcuts/ShortcutsProvider';
 import { Button } from '../ui/Button';
 import { ShortcutKeys } from '../ui/Kbd';
+import { ProjectTile } from '../ui/ProjectTile';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { Chronology } from './Chronology';
 import { Comments } from './Comments';
@@ -32,7 +33,7 @@ import { useClosePanel } from './useClosePanel';
 const NARROW_SCREEN = '(max-width: 767.98px)';
 
 /**
- * Le panneau d'un ticket (`/p/<projet>/t/<id>`), posé sur le kanban : un panneau latéral sur desktop, l'écran entier sur
+ * Le panneau d'un ticket (`/p/<projet>/t/<id>`), à côté du kanban sur desktop, en plein écran sur
  * mobile. Lecture seule. Sa vie tient à l'adresse : il s'ouvre quand elle l'est (carte, lien, adresse collée), « Retour »
  * ou Échap le ferment (voir `useClosePanel`).
  *
@@ -47,8 +48,8 @@ const NARROW_SCREEN = '(max-width: 767.98px)';
  * - Échap le ferme par le registre des raccourcis : le raccourci n'existe que tant que le panneau est ouvert, il passe avant
  *   celui du tableau (qui désélectionne une carte : `priority`, quel que soit l'ordre où chacun s'est enregistré) et se tait
  *   sous la palette ou l'aide, qui se ferment d'abord. Fermé, le panneau laisse à Échap du tableau sa désélection.
- * - Selon l'écran, il est une couche posée sur la page ou une boîte de dialogue modale, et le dit (`aria-modal`) : le registre des
- *   raccourcis le lit. Sur écran large (`aria-modal="false"`), le tableau dessous reste utilisable : l'aide (?) et la navigation
+ * - Selon l'écran, il partage la page avec le tableau ou forme une boîte de dialogue modale, et le dit (`aria-modal`) : le registre des
+ *   raccourcis le lit. Sur écran large (`aria-modal="false"`), le tableau à gauche reste utilisable : l'aide (?) et la navigation
  *   (g …) valent même quand le panneau a le focus, alors que les touches du tableau (j, k, h, l, Entrée) se taisent, pour ne pas
  *   lui voler le focus. Sur écran étroit (`aria-modal="true"`, la page est inerte), il garde le clavier comme la palette et l'aide :
  *   Échap le ferme et ⌘K ouvre la palette, la navigation d'un écran étroit ; ni l'aide ni « g … » ne passent derrière un écran plein.
@@ -62,6 +63,8 @@ const NARROW_SCREEN = '(max-width: 767.98px)';
  */
 export function IssuePanel() {
   const project = useProject();
+  const { language } = useLanguage();
+  const projectName = projectInSentence(project, language);
   const { issueId = '' } = useParams();
   const query = useIssue(project.id, issueId);
   const issue = query.data;
@@ -105,7 +108,20 @@ export function IssuePanel() {
   const narrow = useMediaQuery(NARROW_SCREEN);
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (narrow && panel) return inertOutside(panel);
+    if (!panel) return;
+    if (narrow) return inertOutside(panel);
+
+    // Réserver la place de la fiche réorganise le tableau et peut raccourcir la page. Retenir sa position avant ce changement,
+    // puis la rétablir quand le tableau retrouve toute sa largeur. Les liens de la fiche gardent la même vue partagée.
+    const main = panel.closest('main');
+    const area = main?.closest('[data-scroll-area]');
+    if (!main || !area) return;
+    const top = area.scrollTop;
+    main.setAttribute('data-issue-split', '');
+    return () => {
+      main.removeAttribute('data-issue-split');
+      area.scrollTop = top;
+    };
   }, [narrow]);
 
   // Le focus : pris à l'ouverture, à chaque ticket (celui qu'un lien du panneau avait est parti avec l'ancien contenu),
@@ -116,11 +132,19 @@ export function IssuePanel() {
   const navigationType = useNavigationType();
   const [origin, setOrigin] = useState(() => ({ key, opener: panelOpener(state, navigationType === 'POP') }));
   if (origin.key !== key) setOrigin({ key, opener: panelOpener(state, navigationType === 'POP', origin.opener) });
+  const initialOpener = useRef(origin.opener);
   const opener = useRef(origin.opener);
   useEffect(() => {
     opener.current = origin.opener;
   });
-  useEffect(() => () => restoreFocus(opener.current), []);
+  useEffect(() => () => {
+    restoreFocus(opener.current, initialOpener.current);
+    // Une autre carte a pris la suite dans la vue partagée. Sa ligne dans le tableau déployé peut être loin
+    // de la position de départ. La carte d'origine, elle, doit retrouver sa position exacte.
+    if (document.activeElement !== initialOpener.current) {
+      document.activeElement?.closest('[data-card-id]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, []);
   useEffect(() => {
     retrying.current = false; // un réessai attendait la fiche d'un autre ticket : son issue n'est plus celle-ci
     panelRef.current?.focus({ preventScroll: true });
@@ -173,32 +197,12 @@ export function IssuePanel() {
       aria-labelledby={loading ? idId : `${idId} ${titleId}`}
       aria-modal={narrow}
       tabIndex={-1}
-      className="fixed inset-0 z-40 flex animate-[panel-fade-in_140ms_ease-out] flex-col bg-panel outline-none md:inset-y-2 md:left-auto md:right-2 md:w-[min(42rem,calc(100vw-1rem))] md:animate-[panel-in_160ms_cubic-bezier(0.2,0.8,0.2,1)] md:rounded-xl md:border md:border-line md:shadow-float"
+      className="fixed inset-0 z-40 flex animate-[panel-fade-in_140ms_ease-out] flex-col bg-panel outline-none md:animate-[panel-in_160ms_cubic-bezier(0.2,0.8,0.2,1)] md:rounded-[20px] md:border md:border-line md:shadow-float"
     >
-      <header className="flex items-start gap-3 border-b border-line px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="min-w-0 flex-1">
-          <p id={idId} className="wrap-anywhere font-mono text-xs font-medium text-ink-3">
-            {issueId}
-          </p>
-          {loading ? (
-            // Pas de `<h2>` avant le titre : vide, il serait une violation (axe `empty-heading`). Le squelette prend sa place, avec sa
-            // marge et sa hauteur d'une ligne (`leading-6`) : l'en-tête garde sa forme quand le titre arrive.
-            <Skeleton className="mt-0.5 h-6 w-2/3" />
-          ) : (
-            // Focalisable par programme seulement (`tabIndex={-1}`) : `retry` lui donne le focus quand la fiche arrive. Il garde le contour de base des
-            // éléments à `tabindex` (l'accent du thème, au clavier seulement : `:focus-visible`, jamais après un clic) pour que l'utilisateur au clavier voie où
-            // le focus est allé ; resserré sur le texte (`w-fit`, `rounded-sm`, un pixel d'écart) : pas de cadre sur toute la largeur de l'en-tête.
-            <h2
-              ref={titleRef}
-              id={titleId}
-              tabIndex={-1}
-              className="mt-0.5 w-fit max-w-full wrap-anywhere rounded-sm text-[1.1875rem] font-bold leading-7 tracking-[-0.01em] text-ink focus-visible:outline-offset-1"
-            >
-              {gone ? t.kanban.panel.notFound : issue ? ticketTitle(issue) : t.kanban.panel.unavailable}
-            </h2>
-          )}
-        </div>
-        <div className="-mr-1.5 -mt-0.5 flex shrink-0 items-center gap-1">
+      <header className="flex items-center gap-2 rounded-t-[inherit] border-b border-line bg-canvas px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:px-6">
+        <ProjectTile project={project} size={26} />
+        <p className="min-w-0 flex-1 truncate text-ui font-semibold text-ink" title={projectName}>{projectName}</p>
+        <div className="flex shrink-0 items-center gap-2">
           {/* À côté du bouton, pas dedans : le texte visible d'un bouton doit figurer dans son nom (WCAG 2.5.3), et celui-ci n'en a pas. */}
           <span aria-hidden="true" className="max-md:hidden">
             <ShortcutKeys keys="escape" />
@@ -207,9 +211,9 @@ export function IssuePanel() {
             type="button"
             aria-label={t.kanban.panel.close}
             onClick={close}
-            className="inline-flex size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            className="inline-flex size-10 items-center justify-center rounded-lg border border-line bg-panel text-ink-2 transition-colors hover:border-accent hover:text-accent sm:size-9"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -221,15 +225,31 @@ export function IssuePanel() {
         aria-label={focusable ? t.kanban.panel.content : undefined}
         tabIndex={focusable ? 0 : undefined}
         // Le contour reste à l'intérieur : le panneau rogne ce qui le dépasse.
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:-outline-offset-2"
+        className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain rounded-b-[inherit] px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 sm:px-6 sm:pt-6"
       >
+        {/* Même un identifiant et un titre très longs défilent avec la fiche. Le Projet et le bouton de fermeture restent accessibles. */}
+        <div>
+          <p id={idId} className="wrap-anywhere font-mono text-xs font-medium text-accent">{issueId}</p>
+          {loading ? (
+            <Skeleton className="mt-1.5 h-8 w-2/3" />
+          ) : (
+            <h2
+              ref={titleRef}
+              id={titleId}
+              tabIndex={-1}
+              className="mt-1.5 w-fit max-w-full rounded-sm text-[1.375rem] leading-[1.2] font-semibold tracking-[-0.035em] text-balance wrap-anywhere text-ink focus-visible:outline-offset-1 sm:text-[1.625rem]"
+            >
+              {gone ? t.kanban.panel.notFound : issue ? ticketTitle(issue) : t.kanban.panel.unavailable}
+            </h2>
+          )}
+        </div>
         {/* Une enveloppe par état (`key`) : quand l'état change, elle part avec ce qu'elle contient, et `keepFocusInPanel` rend au panneau le focus qu'elle y avait.
             `contents` : elle ne dessine aucune boîte, ce qu'elle contient reste dans le flux du corps. */}
         <div key={bodyState} ref={keepFocusInPanel} className="contents">
           {gone ? (
             <Notice
               icon={SearchX}
-              title={t.kanban.panel.gone.title(issueId, projectInSentence(project))}
+              title={t.kanban.panel.gone.title(issueId, projectName)}
               action={<Button onClick={close}>{back}</Button>}
             >
               <p>{t.kanban.panel.gone.otherProject}</p>
@@ -244,8 +264,8 @@ export function IssuePanel() {
                   <TargetOutcomeText outcome={issue.targetOutcome} />
                 </Section>
               ) : null}
-              <Chronology projectId={project.id} issueId={issueId} />
               <TextSections issue={issue} />
+              <Chronology projectId={project.id} issueId={issueId} />
               <Relations issue={issue} projectId={project.id} />
               <Comments comments={issue.comments} />
             </>
@@ -270,10 +290,13 @@ export function IssuePanel() {
  * dont le lien a ouvert le panneau, retirée avec lui). Si l'origine est le lien d'une carte qu'un commit a changée de colonne
  * pendant que le panneau était ouvert, ce lien est retiré, et c'est la carte, là où elle est maintenant, qui reçoit le focus ; le contenu principal
  * quand elle n'est pas à l'écran (la colonne d'arrivée est cachée sur un écran étroit, le ticket est supprimé : voir `focusCardOrZone`). Si le focus est
- * allé ailleurs de lui-même (un lien de la barre latérale, une autre carte, une autre page), on n'y touche pas.
+ * allé ailleurs de lui-même (un lien du bandeau, une autre carte, une autre page), on n'y touche pas.
  */
-function restoreFocus(opener: Element | null): void {
+function restoreFocus(opener: Element | null, initial: Element | null): void {
   if (!focusIsAdrift() || focusElement(opener)) return;
+  // Si l'adresse de retour impose une autre colonne, la dernière carte choisie en vue partagée
+  // peut y être masquée. Reprendre alors la carte d'ouverture sans réécrire l'historique.
+  if (opener?.isConnected && opener.closest('section[data-shown="false"]') && initial?.closest('[data-card-id]') && focusElement(initial)) return;
   const main = document.querySelector('main');
   if (main) focusCardOrZone(main, opener ?? undefined);
 }

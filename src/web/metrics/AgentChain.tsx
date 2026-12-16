@@ -43,7 +43,7 @@ export function AgentChainSection({ review, breakdown, comparison }: { review: M
   const titleId = useId();
   const texts = useT().metrics.agentChain;
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3">
+    <section tabIndex={-1} data-analysis-detail="review" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <SectionHeading id={titleId}>{texts.heading}</SectionHeading>
         <p className="max-w-[90ch] text-micro text-ink-2">{texts.intro}</p>

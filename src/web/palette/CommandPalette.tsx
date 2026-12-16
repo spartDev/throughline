@@ -1,14 +1,15 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { Command } from 'cmdk';
-import { Globe, RefreshCw, Search, TriangleAlert } from 'lucide-react';
+import { Globe, LayoutGrid, RefreshCw, Search, TriangleAlert } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { queryKeys } from '../data/hooks';
 import { projectList } from '../data/projectNames';
 import { useFormat, useLanguage, useT, type Messages } from '../i18n';
 import { openedFromPalette } from '../kanban/boardFocus';
 import { cx } from '../lib/cx';
+import { overviewDestination, useRouteInfo } from '../shell/navigation';
 import { useOverlayContent, usePalette, type PaletteMode } from '../shell/OverlayProvider';
 import { dialogOverlay, dialogSurface } from '../ui/dialog';
 import { Kbd } from '../ui/Kbd';
@@ -46,6 +47,26 @@ export function CommandPalette() {
 
 /** La valeur cmdk de la ligne « Chercher … dans tous les Projets ». */
 const WIDEN_VALUE = 'action:search-all';
+
+/** Comme dans le menu du bureau, la Vue globale se rejoint au-dessus des Projets, sans déplacer leur sélection. */
+function OverviewLink({ onClose }: { onClose: () => void }) {
+  const location = useLocation();
+  const { section } = useRouteInfo();
+  const t = useT();
+  if (section !== 'metrics') return null;
+  return (
+    <Link
+      to={overviewDestination(location)}
+      onClick={onClose}
+      // Entrée sur ce lien ne doit pas aussi ouvrir le Projet sélectionné par cmdk.
+      onKeyDown={(event) => { if (event.key === 'Enter') event.stopPropagation(); }}
+      className="mx-1.5 mt-1.5 flex min-h-11 items-center gap-2.5 rounded-lg px-4 text-ui font-medium text-accent hover:bg-well"
+    >
+      <LayoutGrid aria-hidden="true" size={16} />
+      {t.shell.overview.title}
+    </Link>
+  );
+}
 
 /*
  * Les noms des régions de statut de la palette (`searchState`, `resultCountLabel`), qui n'ont pas de titre à l'écran où les prendre. Les deux messages visibles (l'attente des tickets, la liste vide) rendent
@@ -151,6 +172,7 @@ function PaletteBody({ open, mode, onClose }: { open: boolean; mode: PaletteMode
         />
         <ScopeChip mode={mode} everywhere={everywhere} project={currentProject} />
       </div>
+      {mode === 'projects' ? <OverviewLink onClose={onClose} /> : null}
 
       {/* Les messages d'état sont hors de la listbox : elle ne contient que des options (WAI-ARIA). */}
       {loadingTickets ? (

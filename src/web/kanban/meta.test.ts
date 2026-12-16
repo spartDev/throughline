@@ -35,7 +35,14 @@ describe('les colonnes affichées', () => {
       'Ticket dont la demande de fusion est ouverte, le temps de ses vérifications automatiques et de sa revue externe, sans dépendance en suspens.',
     );
     expect(COLUMN_META.awaitingHuman.rule(14)).toBe('Ticket qui vous attend : un test à la main, une décision ou votre feu vert pour fusionner, sans dépendance en suspens.');
-    for (const id of ['inReview', 'inIntegration', 'awaitingHuman'] as const) expect(COLUMN_META[id].hint(14), id).toMatch(/, hors Blocage$/);
+    // L’indice reste court et le guide précise dans les deux langues que la colonne exclut les dépendances en suspens.
+    for (const id of ['inReview', 'inIntegration', 'awaitingHuman'] as const) {
+      expect(COLUMN_META[id].rule(14), id).toMatch(/sans dépendance en suspens\.$/);
+      expect(columnMeta('en')[id].rule(14), id).toMatch(/with no pending dependency\.$/);
+    }
+    expect([COLUMN_META.inReview.hint(14), COLUMN_META.inIntegration.hint(14), COLUMN_META.awaitingHuman.hint(14)]).toEqual([
+      'Un agent vérifie', 'Fusion demandée', 'Attend votre avis',
+    ]);
   });
 
   it('précisent les statuts d’En cours et de Bloqué : un autre statut que le Projet déclare comme travail, et les Statuts de relais en Blocage', () => {

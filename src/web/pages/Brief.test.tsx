@@ -114,8 +114,8 @@ const summary = async () => {
     .join(' ');
 };
 const decide = () => screen.findByRole('region', { name: 'À vous de décider' });
-// La carte contient elle-même une liste, celle des pièces. Seules les entrées directes sont des demandes.
-const rows = (region: HTMLElement) => Array.from(within(region).getByRole('list', { name: /^Demandes/ }).querySelectorAll<HTMLElement>(':scope > li'));
+// Les demandes, dans l'ordre de lecture, y compris celles de la suite dépliable (mais pas les pièces de la carte).
+const rows = (region: HTMLElement) => Array.from(region.querySelectorAll<HTMLElement>('[data-queue-row]'));
 const featured = (region: HTMLElement) => region.querySelector('[data-featured]') as HTMLElement;
 
 describe('la bande du Brief', () => {
@@ -332,6 +332,10 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     renderApp('/');
 
     const region = await decide();
+    expect(within(region).getByRole('list', { name: /^Demandes/ }).querySelectorAll(':scope > li')).toHaveLength(2);
+    expect(region.querySelector('details')?.open).toBe(false);
+    expect(region.querySelector('summary')?.textContent).toBe('4 autres demandes');
+    expect(region.querySelector('details ol')?.getAttribute('start')).toBe('3');
     expect(rows(region).map((row) => row.getAttribute('data-queue-row'))).toEqual([
       'atelier/at-12',
       'rivage/ri-01',
@@ -348,11 +352,13 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     // Les suivantes : le contenu d'une ligne de la file, chacune son lien.
     expect(within(rows(region)[1]!).getByRole('link', { name: 'Titre de ri-01' }).getAttribute('href')).toBe('/p/rivage/t/ri-01');
     expect(text(rows(region)[1]!)).toMatch(/rivage\s*·\s*À valider depuis 1 j/);
-    expect(text(rows(region)[1]!)).toContain('À valider depuis plus de 24 h');
+    expect(text(rows(region)[1]!)).toContain('À valider depuis 1 j, soit plus de 24 h');
+    expect(within(rows(region)[1]!).getByTitle(/^À valider depuis plus de 24 h/).tagName).toBe('TIME');
+    expect(within(rows(region)[2]!).queryByTitle(/^À valider depuis plus de 24 h/)).toBeNull();
     expect(text(rows(region)[3]!)).not.toContain('plus de 24 h');
   });
 
-  it('la carte : le Projet et l’identifiant, l’attente en évidence, le titre, « Question non renseignée », ses pièces en toutes lettres, ses autres états et « Ouvrir le ticket »', async () => {
+  it('la carte : le Projet et l’identifiant, l’attente en évidence, le titre, « Question indisponible dans le Brief », ses pièces en toutes lettres, ses autres états et « Ouvrir le ticket »', async () => {
     serve({
       items: [
         request('atelier', 'at-12', 26, {
@@ -373,7 +379,7 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     expect(text(card)).toContain('À valider depuis 1,1 j, soit plus de 24 h');
     expect(within(card).getByRole('heading', { level: 3 }).textContent?.replace(NBSP, ' ')).toBe('Fonctionnalité Faut-il arrondir au mètre carré ?');
     // Le titre d'un ticket n'est pas la question à trancher, même quand il en a la forme.
-    expect(text(card)).toContain('Question non renseignée');
+    expect(text(card)).toContain('Question indisponible dans le Brief');
     expect(text(card)).not.toMatch(/Question\s*:/);
     const pieces = within(within(card).getByRole('list', { name: 'Pièces' })).getAllByRole('listitem').map(text);
     expect(pieces).toEqual(['Intention écrite présente', '2 Tours de relecture', 'Retours : 1 de relecture', 'Passage En intégration observé']);
@@ -418,6 +424,31 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     }
   });
 
+  it('calcule la part des attentes longues sur les seules demandes détaillées, seuil strict compris', async () => {
+    serve({ items: DEMO.slice(0, 4), global: OVER, undetailed: 2 });
+    renderApp('/');
+
+    const insight = await screen.findByRole('region', { name: 'Votre attention' });
+    expect(text(insight)).toContain('50 %');
+    expect(text(insight)).toContain('2 demandes sur 4');
+    expect(text(insight)).toContain('La plus ancienne attend depuis 1,1 j.');
+    expect(text(insight)).toContain('Seules les demandes détaillées sont prises en compte.');
+    expect(within(insight).getByRole('link', { name: 'Explorer les analyses' }).getAttribute('href')).toBe('/overview');
+    expect(await summary()).toContain('6 validations');
+  });
+
+  it('rouvre les demandes suivantes au retour du ticket choisi dans la liste dépliée', async () => {
+    serve();
+    const { user, router } = renderApp('/');
+    const region = await decide();
+    await user.click(within(region).getByText('4 autres demandes'));
+    await user.click(within(region).getByRole('link', { name: 'Titre de ri-04' }));
+    await screen.findByRole('dialog');
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Titre de ri-04'));
+    expect(document.activeElement?.closest('details')?.open).toBe(true);
+  });
+
   it('une seule demande : elle est en avant, sans liste', async () => {
     serve({ items: [DEMO[0]!], global: load(1, 'under') });
     renderApp('/');
@@ -437,12 +468,15 @@ describe('la demande mise en avant et les suivantes (B01, B03)', () => {
     const region = await screen.findByRole('region', { name: 'Yours to decide' });
     const card = featured(region);
     expect(text(region)).toContain('6 requests');
+    const insight = screen.getByRole('region', { name: 'Your attention' });
+    expect(text(insight)).toContain('2 requests out of 6');
+    expect(text(insight)).toContain('33.3%');
     expect(text(card)).toContain('Awaiting validation for 1.1 d, over 24 hours');
     expect(spokenText(within(card).getByRole('heading', { level: 3 }))).toBe('Task Titre de at-12');
     const priority = within(card).getByTitle('Priority: Medium');
     expect(shownText(priority)).toBe('P2');
     expect(spokenText(priority)).toBe('P2Medium');
-    expect(text(card)).toContain('No question provided');
+    expect(text(card)).toContain('Question unavailable in the brief');
     expect(within(within(card).getByRole('list', { name: 'Evidence' })).getAllByRole('listitem').map(text)[0]).toBe('Written intent present');
     expect(within(card).getByRole('link', { name: 'Open ticket' })).toBeTruthy();
     expect(text(band())).toContain('Good afternoon');
@@ -606,7 +640,7 @@ describe('la même demande, dans le Brief et dans la file de son Projet (B06)', 
 });
 
 describe('clavier et textes difficiles (B07)', () => {
-  it('l’ordre de tabulation : « Actualiser », l’aide de la section, la carte, les lignes, puis les Questions bloquantes', async () => {
+  it('l’ordre de tabulation : « Actualiser », l’aide, la carte, les lignes dépliées, les analyses et les Questions bloquantes', async () => {
     serve({ gates: true });
     const { user } = renderApp('/');
     const region = await decide();
@@ -614,19 +648,25 @@ describe('clavier et textes difficiles (B07)', () => {
 
     within(band()).getByRole('button', { name: 'Actualiser' }).focus();
     const order: string[] = [];
-    for (let step = 0; step < 9; step++) {
+    for (let step = 0; step < 11; step++) {
       await user.tab();
       const active = document.activeElement as HTMLElement;
       order.push(active.getAttribute('aria-label') ?? text(active));
+      if (active.tagName === 'SUMMARY') {
+        await user.click(active);
+        expect(active.closest('details')?.open).toBe(true);
+      }
     }
     expect(order).toEqual([
       'À propos de À vous de décider',
       'Ouvrir le ticket',
       'Titre de ri-01',
+      '4 autres demandes',
       'Titre de at-13',
       'Titre de ri-02',
       'Titre de ri-03',
       'Titre de ri-04',
+      'Explorer les analyses',
       'Barrière g-1',
       'Retenu',
     ]);

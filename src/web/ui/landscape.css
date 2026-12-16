@@ -1,0 +1,22 @@
+.landscape {
+  --sun: light-dark(#fb9955, #f4bc7e);
+  --mist: light-dark(#f6cd9d, #895c4c);
+  --mist2: light-dark(#ffe4b9, #be8964);
+  --earth: light-dark(#d7b394, #8b6d66);
+  --fog: light-dark(#dfd1ac, #64636a);
+  --hill: light-dark(#9eaf96, #495e60);
+  --lake: light-dark(#c2d5bf, #37565a);
+  --edge: light-dark(#70988b, #354e50);
+  --pine: light-dark(#386d63, #253f46);
+  --near: light-dark(#19483f, #132e32);
+  --bird: light-dark(#3c594e, #e9cdab);
+  --light: light-dark(#fff6d9, #f9d9a9);
+
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -1;
+  width: var(--landscape-width, 64%);
+  height: 100%;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 31%);
+}

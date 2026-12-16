@@ -37,22 +37,22 @@ export function PausedDrawer({
         aria-expanded={open}
         aria-controls={PANEL_ID}
         onClick={() => onOpenChange(!open)}
-        className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-ui font-medium text-ink-2 transition-colors hover:bg-hover hover:text-ink"
+        className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 text-ui font-semibold text-ink transition-colors hover:border-line-strong hover:text-accent"
       >
         <ChevronRight size={14} aria-hidden="true" className={cx('shrink-0 text-ink-3 transition-transform', open && 'rotate-90')} />
-        <CirclePause size={14} aria-hidden="true" className="shrink-0 text-ink-3" />
+        <CirclePause size={16} aria-hidden="true" className="shrink-0 text-accent" />
         {t.kanban.columns.paused}
-        <span className="tnum text-ink-3">
+        <span className="tnum rounded-md bg-well px-1.5 text-xs text-ink-2">
           {format.formatCount(count)}
           <span className="sr-only"> {ticketNoun(count, language)}</span>
         </span>
-        <span className="hidden min-w-0 truncate text-xs font-normal text-ink-3 sm:inline">{t.kanban.board.paused.hint}</span>
+        <span className="hidden min-w-0 truncate text-xs font-normal text-ink-3 @min-[36rem]:inline">{t.kanban.board.paused.hint}</span>
       </button>
 
       {open ? (
-        <div id={PANEL_ID} role="region" aria-label={t.kanban.columns.paused} className="rounded-xl border border-line bg-well p-1.5">
+        <div id={PANEL_ID} role="region" aria-label={t.kanban.columns.paused} className="rounded-2xl border border-line bg-well p-2">
           {count > 0 ? (
-            <ul className="grid grid-cols-1 gap-1.5 @min-[36rem]:grid-cols-2 @min-[60rem]:grid-cols-5">{children}</ul>
+            <ul className="grid grid-cols-1 gap-2 @min-[36rem]:grid-cols-2 @min-[60rem]:grid-cols-5">{children}</ul>
           ) : (
             <p className="px-2.5 py-4 text-center text-xs text-ink-3">{t.kanban.board.paused.empty}</p>
           )}

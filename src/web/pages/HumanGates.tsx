@@ -1,3 +1,4 @@
+import { ChevronDown, MessageCircleQuestion } from 'lucide-react';
 import { Fragment, useId } from 'react';
 import { ticketTitle } from '../data/helpers';
 import type { HumanGate } from '../data/types';
@@ -31,22 +32,37 @@ export function HumanGates({ gates, projects }: { gates: readonly HumanGate[]; p
   const now = useNow();
   if (gates.length === 0) return null;
 
+  // Conserver les questions les plus anciennes visibles. Les listes longues restent à portée de clavier.
+  const rest = gates.slice(3);
+  const row = (gate: HumanGate) => (
+    <li key={`${gate.project}/${gate.id}`} data-human-gate={gate.id} className="flex min-w-0 items-start gap-3 px-4 py-3 sm:px-5">
+      <MessageCircleQuestion aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-(--violet)" />
+      <div className="flex min-w-0 flex-col gap-1">
+        <GateRow gate={gate} projects={projects} now={now} />
+      </div>
+    </li>
+  );
   return (
     <section aria-labelledby={titleId} data-human-gates="" className="flex flex-col gap-3">
       <div>
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <SectionTitle id={titleId}>{text.title}</SectionTitle>
-          <span className="tnum text-ink-2">{text.count(format.formatCount(gates.length), gates.length)}</span>
+          <span className="tnum rounded-md bg-(--lavender) px-2 py-0.5 text-xs font-semibold text-(--violet)">{text.count(format.formatCount(gates.length), gates.length)}</span>
         </div>
-        <p className="mt-1 wrap-anywhere text-ink-2">{text.description}</p>
+        <p className="mt-1 wrap-anywhere text-ui text-ink-2">{text.description}</p>
       </div>
-      <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
-        {gates.map((gate) => (
-          <li key={`${gate.project}/${gate.id}`} data-human-gate={gate.id} className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
-            <GateRow gate={gate} projects={projects} now={now} />
-          </li>
-        ))}
-      </ul>
+      <div className="rounded-2xl border border-line bg-panel shadow-panel">
+        <ul className="divide-y divide-line">{gates.slice(0, 3).map(row)}</ul>
+        {rest.length > 0 && (
+          <details className="group border-t border-line">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-ui font-medium text-accent hover:underline sm:px-5">
+              {text.more(format.formatCount(rest.length), rest.length)}
+              <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
+            </summary>
+            <ul className="divide-y divide-line border-t border-line">{rest.map(row)}</ul>
+          </details>
+        )}
+      </div>
     </section>
   );
 }

@@ -4,37 +4,16 @@
  * deçà, une colonne à la fois, avec le sélecteur de colonne, comme sur mobile. Tailwind ne lit que des classes écrites en entier : chaque seuil a les
  * siennes, ici, et nulle part ailleurs (`Board`, `Column`, `ColumnSelector`, `Card`).
  *
- * Un rem vaut 18 px : la racine est à 112,5 % (styles.css). Une requête de conteneur compte en rem de la racine (une requête de média, elle, en
- * compte 16) : les seuils ci-dessous se lisent à 18 px le rem.
+ * Cinq colonnes : 12 rem chacune (seuil de 60 rem). Six à huit colonnes : 8,75 rem chacune, écart compris. À la taille de police
+ * par défaut, il reste au moins 133 px par colonne après les écarts de 8 px, même à huit colonnes. Le panneau peut utiliser toute la
+ * largeur du bureau : le sélecteur de Projet se trouve désormais en tête de page.
  *
- * Cinq colonnes : la disposition d'avant les Statuts de relais, inchangée, 12 rem par colonne (`WIDE_REM_PER_COLUMN`), seuil de 60 rem.
+ * De six à huit, chaque colonne est une sous-grille avec l’en-tête sur la première rangée et la liste sur la seconde. Les titres, compteurs
+ * et réglages peuvent revenir à la ligne tout en gardant les premières cartes alignées. Le conteneur nommé `column` est le corps de la
+ * colonne, puisqu’un conteneur ne peut pas lui-même être une sous-grille. Il permet d’alléger uniquement les cartes qui en ont besoin.
  *
- * Six à huit colonnes : 7,7 rem par colonne, écart compris (`NARROW_REM_PER_COLUMN`), pour que les huit tiennent côte à côte sur un écran de 1 440 px.
- *   - Le panneau y fait la fenêtre moins 17,5 rem : la barre latérale (`w-60`, 15 rem) et les marges de la page large (`md:px-5`, 2 × 1,25 rem),
- *     soit 1 440 − 315 = 1 125 px.
- *   - Seuils : 6 × 7,7 = 46,2 rem, 7 × 7,7 = 53,9 rem, 8 × 7,7 = 61,6 rem, soit 1 108,8 px à huit : 16,2 px de marge pour une barre de défilement
- *     classique (fine : 8 à 11 px ; ordinaire : 15 px).
- *   - Au seuil, une colonne fait (N × 7,7 rem − (N − 1) × 9 px) / N, l'écart de 9 px (`gap-2`) déduit : 130,7 px à huit, un peu plus à six ou sept ;
- *     132,75 px à huit sur le panneau de 1 125 px.
- *   - Côte à côte, l'en-tête se lit comme une phrase (`inlineHeader`) : pictogramme, libellé et compte se suivent et passent à la ligne entre deux
- *     mots, jamais dans un mot ; marges de 6,75 px (`px-1.5`), soit 130,7 − 2 − 13,5 = 115,2 px de ligne. Les en-têtes ont tous la hauteur du plus
- *     haut, et les premières cartes s'alignent d'une colonne à l'autre : chaque colonne est une sous-grille de deux rangées de la grille du tableau
- *     (`grid-rows-subgrid`) : l'en-tête, puis le bloc qui réunit la liste et la note de Terminé (`body`).
- *   - Ce bloc est un conteneur (`@container/column`), de la largeur du contenu de la colonne, et la carte ne s'allège que si elle est vraiment
- *     étroite : moins de 9,5 rem (`NARROW_COLUMN_REM`, 171 px), là où la carte d'avant ne tient plus (layout.test.ts le mesure). Une colonne de
- *     367 px (six colonnes à 2 560 px) garde la carte d'avant. Le conteneur ne peut pas être la colonne elle-même : un conteneur a un confinement
- *     de mise en page, et un élément confiné n'est jamais une sous-grille (CSS Grid 2, § 9). La liste, dans ce bloc, vise donc le tableau par son
- *     nom (`/board`) ; l'en-tête aussi, par cohérence.
- *   - La carte allégée : marges de 2,25 px pour la liste (`px-0.5`) et de 6,75 px pour la carte (`px-1.5`), soit 130,7 − 2 − 4,5 − 2 − 13,5 =
- *     108,7 px de contenu ; ses pastilles perdent leur pictogramme et passent à la ligne entre deux mots ; son titre se coupe d'un tiret
- *     (`hyphens-auto`, dans la langue de la page). La priorité garde son code (« P2 »), qui la dit en clair, et perd ses barres : avec elles,
- *     l'identifiant n'aurait que 43,2 px, moins que « bdesk- » (51,2 px), et se couperait en trois.
- *   - layout.test.ts le vérifie avec les polices de l'application (`test/fontMetrics.ts`), aux tailles réelles (15,75 px pour le libellé, 13,5 px
- *     pour le reste ; pictogrammes et bordures en px) : libellés, comptes, pastilles, âges, identifiants, en français et en anglais.
- *
- * Le sélecteur de cinq boutons est celui d'avant, une grille de cinq. Au-delà, ses boutons gardent leur nom sur une ligne et la rangée défile en
- * elle-même quand elle ne tient pas (à 375 px, la page, elle, ne défile jamais de côté) ; elle s'étire sur toute la largeur quand elle tient. Son
- * remplissage (`p-1`, 4,5 px) laisse la place à l'anneau de focus d'un bouton (2 px, à 2 px du bouton), que le défilement rognerait sinon.
+ * La rangée mobile de plus de cinq boutons défile sur elle-même. Son remplissage de 4 px laisse la place à l’anneau de focus.
+ * Les dimensions, les seuils et les deux langues sont vérifiés dans layout.test.ts.
  */
 export interface BoardLayout {
   /** Le conteneur des colonnes : une piste de grille par colonne, toutes côte à côte. */
@@ -78,11 +57,8 @@ export interface BoardLayout {
  */
 export interface CardLayout {
   /**
-   * La carte : ses marges, et sa marge de défilement. Remontée au clavier (j, k, h, l : `scrollIntoView`), elle s'arrête sous ce qui colle et non
-   * dessous. Côte à côte : la barre du haut (`top-11`, 49,5 px), l'en-tête le plus haut (132,75 px au seuil, Terminé avec 9 999 cartes) et son anneau
-   * de focus (2 px) tiennent dans `scroll-mt-41` (184,5 px). Une colonne à la fois : le sélecteur, plus haut qu'à cinq colonnes (`p-1`), colle sous la
-   * barre du haut et finit à 132,5 px au téléphone (128 px dès `md`) ; avec l'anneau, `scroll-mt-30` (135 px), et non la marge d'avant
-   * (`scroll-mt-28`, Card.tsx), qui en cachait le haut.
+   * La marge de défilement permet à une carte remontée au clavier (j, k, h, l) de rester lisible au-delà de la barre du haut et du
+   * sélecteur mobile ou de l’en-tête de colonne. Inclure l’anneau de focus dans cette marge.
    */
   item: string;
   /** Son titre : coupé d'un tiret plutôt qu'au milieu d'un mot sans rien dire. */
@@ -98,10 +74,10 @@ const PLAIN_CARD: CardLayout = { item: '', title: '', badges: '', priorityGlyph:
 /** La largeur d'une colonne côte à côte, écart compris, à cinq colonnes : 60 rem pour les cinq, le seuil d'avant les Statuts de relais. */
 export const WIDE_REM_PER_COLUMN = 12;
 
-/** La largeur d'une colonne côte à côte, écart compris, de six à huit colonnes : 61,6 rem pour les huit, qui tiennent dans le panneau à 1 440 px. */
-export const NARROW_REM_PER_COLUMN = 7.7;
+/** La largeur d'une colonne côte à côte, écart compris, de six à huit colonnes : 70 rem pour les huit, qui tiennent dans le panneau à 1 440 px. */
+export const NARROW_REM_PER_COLUMN = 8.75;
 
-/** Le contenu d'une colonne (le conteneur `column`, `body`) en deçà duquel sa carte s'allège : 9,5 rem, 171 px. */
+/** Le contenu d'une colonne (le conteneur `column`, `body`) en deçà duquel sa carte s'allège : 9,5 rem, 152 px. */
 export const NARROW_COLUMN_REM = 9.5;
 
 /**
@@ -116,20 +92,20 @@ const NARROW_CARD: Omit<CardLayout, 'item'> = {
 
 /** La rangée qui défile du sélecteur de plus de cinq colonnes : chaque bouton a la largeur de son nom, et la rangée s'étire quand elle tient. */
 const SCROLLING_SELECTOR = {
-  selectorGroup: 'relative flex gap-0.5 overflow-x-auto rounded-lg border border-line bg-well p-1',
-  selectorButton: 'flex shrink-0 grow basis-auto flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1.5 text-micro font-medium transition-colors',
+  selectorGroup: 'relative flex gap-0.5 overflow-x-auto rounded-xl border border-line bg-well p-1',
+  selectorButton: 'flex shrink-0 grow basis-auto flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-micro font-medium transition-colors',
   selectorLabel: 'whitespace-nowrap',
   scrolls: true,
 } as const;
 
 /** Les classes de chaque disposition, écrites en entier pour que Tailwind les lise. */
 const LAYOUTS: Readonly<Record<5 | 6 | 7 | 8, BoardLayout>> = {
-  // Les classes d'avant les Statuts de relais, inchangées : un Projet qui n'en a pas garde son tableau.
+  // Cinq colonnes sans Statuts de relais.
   5: {
     grid: '@min-[60rem]:grid @min-[60rem]:grid-cols-5',
     column: '@min-[60rem]:flex',
     body: null,
-    header: '@min-[60rem]:sticky @min-[60rem]:top-11',
+    header: '@min-[60rem]:sticky @min-[60rem]:top-(--topbar-height)',
     headerRow: '',
     headerIcon: '',
     title: '',
@@ -137,53 +113,53 @@ const LAYOUTS: Readonly<Record<5 | 6 | 7 | 8, BoardLayout>> = {
     cards: '@min-[36rem]:grid-cols-2 @min-[60rem]:grid-cols-1',
     card: PLAIN_CARD,
     selector: '@min-[60rem]:hidden',
-    selectorGroup: 'grid grid-cols-5 gap-0.5 rounded-lg border border-line bg-well p-0.5',
-    selectorButton: 'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1.5 text-micro font-medium transition-colors',
+    selectorGroup: 'grid grid-cols-5 gap-0.5 rounded-xl border border-line bg-well p-0.5',
+    selectorButton: 'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1.5 text-micro font-medium transition-colors',
     selectorLabel: 'text-center wrap-anywhere',
     scrolls: false,
   },
   // Six à huit : une colonne seule a deux cartes par ligne dès 36 rem, puis une seule quand toutes sont côte à côte ; jamais trois. Côte à côte, pas
   // d'écart entre les deux rangées de la grille : l'en-tête et la liste d'une colonne se touchent, comme avant.
   6: {
-    grid: '@min-[46.2rem]:grid @min-[46.2rem]:grid-cols-6 @min-[46.2rem]:gap-y-0',
-    column: '@min-[46.2rem]:grid @min-[46.2rem]:data-[shown=true]:grid @min-[46.2rem]:row-span-2 @min-[46.2rem]:grid-rows-subgrid',
+    grid: '@min-[52.5rem]:grid @min-[52.5rem]:grid-cols-6 @min-[52.5rem]:gap-y-0',
+    column: '@min-[52.5rem]:grid @min-[52.5rem]:data-[shown=true]:grid @min-[52.5rem]:row-span-2 @min-[52.5rem]:grid-rows-subgrid',
     body: '@container/column',
-    header: '@min-[46.2rem]/board:sticky @min-[46.2rem]/board:top-11 @min-[46.2rem]/board:px-1.5',
-    headerRow: '@min-[46.2rem]/board:block',
-    headerIcon: '@min-[46.2rem]/board:inline @min-[46.2rem]/board:mr-1.5',
-    title: '@min-[46.2rem]/board:inline',
+    header: '@min-[52.5rem]/board:sticky @min-[52.5rem]/board:top-(--topbar-height) @min-[52.5rem]/board:px-1.5',
+    headerRow: '@min-[52.5rem]/board:block',
+    headerIcon: '@min-[52.5rem]/board:inline @min-[52.5rem]/board:mr-1.5',
+    title: '@min-[52.5rem]/board:inline',
     inlineHeader: true,
-    cards: '@min-[36rem]/board:grid-cols-2 @min-[46.2rem]/board:grid-cols-1 @max-[9.5rem]/column:px-0.5',
-    card: { ...NARROW_CARD, item: '@max-[46.2rem]/board:scroll-mt-30 @min-[46.2rem]/board:scroll-mt-41 @max-[9.5rem]/column:px-1.5' },
-    selector: '@min-[46.2rem]:hidden',
+    cards: '@min-[36rem]/board:grid-cols-2 @min-[52.5rem]/board:grid-cols-1 @max-[9.5rem]/column:px-1',
+    card: { ...NARROW_CARD, item: '@max-[52.5rem]/board:scroll-mt-20 @max-[9.5rem]/column:px-2' },
+    selector: '@min-[52.5rem]:hidden',
     ...SCROLLING_SELECTOR,
   },
   7: {
-    grid: '@min-[53.9rem]:grid @min-[53.9rem]:grid-cols-7 @min-[53.9rem]:gap-y-0',
-    column: '@min-[53.9rem]:grid @min-[53.9rem]:data-[shown=true]:grid @min-[53.9rem]:row-span-2 @min-[53.9rem]:grid-rows-subgrid',
+    grid: '@min-[61.25rem]:grid @min-[61.25rem]:grid-cols-7 @min-[61.25rem]:gap-y-0',
+    column: '@min-[61.25rem]:grid @min-[61.25rem]:data-[shown=true]:grid @min-[61.25rem]:row-span-2 @min-[61.25rem]:grid-rows-subgrid',
     body: '@container/column',
-    header: '@min-[53.9rem]/board:sticky @min-[53.9rem]/board:top-11 @min-[53.9rem]/board:px-1.5',
-    headerRow: '@min-[53.9rem]/board:block',
-    headerIcon: '@min-[53.9rem]/board:inline @min-[53.9rem]/board:mr-1.5',
-    title: '@min-[53.9rem]/board:inline',
+    header: '@min-[61.25rem]/board:sticky @min-[61.25rem]/board:top-(--topbar-height) @min-[61.25rem]/board:px-1.5',
+    headerRow: '@min-[61.25rem]/board:block',
+    headerIcon: '@min-[61.25rem]/board:inline @min-[61.25rem]/board:mr-1.5',
+    title: '@min-[61.25rem]/board:inline',
     inlineHeader: true,
-    cards: '@min-[36rem]/board:grid-cols-2 @min-[53.9rem]/board:grid-cols-1 @max-[9.5rem]/column:px-0.5',
-    card: { ...NARROW_CARD, item: '@max-[53.9rem]/board:scroll-mt-30 @min-[53.9rem]/board:scroll-mt-41 @max-[9.5rem]/column:px-1.5' },
-    selector: '@min-[53.9rem]:hidden',
+    cards: '@min-[36rem]/board:grid-cols-2 @min-[61.25rem]/board:grid-cols-1 @max-[9.5rem]/column:px-1',
+    card: { ...NARROW_CARD, item: '@max-[61.25rem]/board:scroll-mt-20 @max-[9.5rem]/column:px-2' },
+    selector: '@min-[61.25rem]:hidden',
     ...SCROLLING_SELECTOR,
   },
   8: {
-    grid: '@min-[61.6rem]:grid @min-[61.6rem]:grid-cols-8 @min-[61.6rem]:gap-y-0',
-    column: '@min-[61.6rem]:grid @min-[61.6rem]:data-[shown=true]:grid @min-[61.6rem]:row-span-2 @min-[61.6rem]:grid-rows-subgrid',
+    grid: '@min-[70rem]:grid @min-[70rem]:grid-cols-8 @min-[70rem]:gap-y-0',
+    column: '@min-[70rem]:grid @min-[70rem]:data-[shown=true]:grid @min-[70rem]:row-span-2 @min-[70rem]:grid-rows-subgrid',
     body: '@container/column',
-    header: '@min-[61.6rem]/board:sticky @min-[61.6rem]/board:top-11 @min-[61.6rem]/board:px-1.5',
-    headerRow: '@min-[61.6rem]/board:block',
-    headerIcon: '@min-[61.6rem]/board:inline @min-[61.6rem]/board:mr-1.5',
-    title: '@min-[61.6rem]/board:inline',
+    header: '@min-[70rem]/board:sticky @min-[70rem]/board:top-(--topbar-height) @min-[70rem]/board:px-1.5',
+    headerRow: '@min-[70rem]/board:block',
+    headerIcon: '@min-[70rem]/board:inline @min-[70rem]/board:mr-1.5',
+    title: '@min-[70rem]/board:inline',
     inlineHeader: true,
-    cards: '@min-[36rem]/board:grid-cols-2 @min-[61.6rem]/board:grid-cols-1 @max-[9.5rem]/column:px-0.5',
-    card: { ...NARROW_CARD, item: '@max-[61.6rem]/board:scroll-mt-30 @min-[61.6rem]/board:scroll-mt-41 @max-[9.5rem]/column:px-1.5' },
-    selector: '@min-[61.6rem]:hidden',
+    cards: '@min-[36rem]/board:grid-cols-2 @min-[70rem]/board:grid-cols-1 @max-[9.5rem]/column:px-1',
+    card: { ...NARROW_CARD, item: '@max-[70rem]/board:scroll-mt-20 @max-[9.5rem]/column:px-2' },
+    selector: '@min-[70rem]:hidden',
     ...SCROLLING_SELECTOR,
   },
 };

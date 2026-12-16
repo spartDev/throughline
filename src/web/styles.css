@@ -16,65 +16,58 @@
  * Les composants n'utilisent que des tokens sémantiques (bg-panel, text-ink-2, border-line…) :
  * aucun `dark:` à écrire.
  *
- * Direction « Le fil » (bdesk-bxq) : marine et jaune signal sur brume froide, comme un plan de réseau. Le marine porte le
- * texte, les traits et la barre latérale ; le jaune dit « vous êtes ici ».
+ * La palette reprend le papier ivoire et les verts du paysage. Les couleurs des séries et des priorités restent
+ * indépendantes des couleurs de navigation. Le test de contraste lit les deux thèmes dans ce fichier.
  */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 :root {
   color-scheme: light;
-
-  /* Surfaces : le fond de l'app (brume), les cartes posées dessus (blanc), et le creux des champs et des colonnes. */
-  --canvas: oklch(0.957 0.005 248);
+  --book: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --topbar-height: 3.5rem;
+  --page-gutter: 1rem;
+  --canvas: oklch(0.98427 0.00395 106.47);
   --panel: oklch(1 0 0);
   --float: oklch(1 0 0);
-  --well: oklch(0.932 0.01 253);
+  --well: oklch(0.96676 0.00616 137.77);
 
-  /*
-   * Texte : ink-2 et ink-3 atteignent tous deux 4.5:1 (WCAG AA) sur les fonds où ils s'affichent, voiles de
-   * survol compris (design/contrast.test.ts le vérifie). ink-3 est réservé aux indices secondaires, jamais
-   * sur une ligne sélectionnée (voile `press`) : là, le texte passe en ink-2.
-   */
-  --ink: oklch(0.226 0.05 264);
-  --ink-2: oklch(0.415 0.045 267);
-  --ink-3: oklch(0.47 0.04 265);
+  --ink: oklch(0.28512 0.02971 185.07);
+  --ink-2: oklch(0.459 0.02785 172.73);
+  --ink-3: oklch(0.51373 0.02465 174.19);
+  --line: oklch(0.91563 0.01028 145.49);
+  --line-strong: oklch(0.81141 0.02231 158.48);
+  --hover: oklch(0.31514 0.04581 165.58 / 0.045);
+  --press: oklch(0.41712 0.07329 171.17 / 0.085);
 
-  --line: oklch(0.226 0.05 264 / 0.13);
-  --line-strong: oklch(0.226 0.05 264 / 0.24);
-  --hover: oklch(0.226 0.05 264 / 0.05);
-  --press: oklch(0.226 0.05 264 / 0.09);
+  --accent: oklch(0.41712 0.07329 171.17);
+  --accent-ink: oklch(1 0 0);
+  --accent-soft: oklch(0.95424 0.01409 162.47);
+  --mark: oklch(0.41712 0.07329 171.17);
+  --mark-ink: oklch(1 0 0);
+  --danger: oklch(0.49883 0.13421 32.41);
+  --danger-soft: oklch(0.95527 0.02544 52.23);
 
-  /*
-   * L'accent est la couleur des traits et du texte d'action : liens, anneau de focus, barres d'avancement. En clair,
-   * un marine plus vif que l'encre ; il se lit sur toutes les surfaces (4.5:1).
-   */
-  --accent: oklch(0.365 0.114 266);
-  --accent-ink: oklch(0.99 0.005 264);
-  --accent-soft: oklch(0.365 0.114 266 / 0.1);
+  --side: oklch(1 0 0);
+  --side-ink: oklch(0.28512 0.02971 185.07);
+  --side-ink-2: oklch(0.44109 0.03298 173.00);
+  --side-ink-3: oklch(0.49093 0.02213 175.65);
+  --side-line: oklch(0.91563 0.01028 145.49);
+  --side-hover: oklch(0.41712 0.07329 171.17 / 0.055);
+  --side-press: oklch(0.41712 0.07329 171.17 / 0.085);
 
-  /*
-   * La marque : le jaune signal, toujours en aplat sous un texte marine, jamais en texte sur fond clair (il n'y
-   * atteindrait pas 3:1). Elle dit « vous êtes ici » : page courante, choix fait, perles du fil.
-   */
-  --mark: oklch(0.859 0.158 86);
-  --mark-ink: oklch(0.226 0.05 264);
+  --sky: oklch(0.97128 0.01832 86.15);
+  --rust: oklch(0.66678 0.15953 43.64);
+  --green: oklch(0.49773 0.09184 167.57);
+  --warn: oklch(0.48786 0.12478 45.50);
+  --peach: oklch(0.96298 0.02568 67.52);
+  --lavender: oklch(0.94483 0.02177 297.42);
+  --violet: oklch(0.49162 0.10581 295.30);
+  --forest: oklch(0.33556 0.04885 180.67);
+  --seed: oklch(0.90346 0.09574 125.39);
+  --faint: oklch(0.90854 0.02288 168.69);
 
-  /* La barre latérale : marine, avec ses propres encres. Ses voiles sont clairs, là où ceux de la page sont sombres. */
-  --side: oklch(0.226 0.05 264);
-  --side-ink: oklch(0.99 0.005 264);
-  --side-ink-2: oklch(0.921 0.016 263);
-  --side-ink-3: oklch(0.781 0.031 264);
-  --side-line: oklch(0.99 0.005 264 / 0.22);
-  --side-hover: oklch(0.99 0.005 264 / 0.09);
-  --side-press: oklch(0.99 0.005 264 / 0.15);
-
-  --danger: oklch(0.52 0.18 32);
-  --danger-soft: oklch(0.52 0.18 32 / 0.08);
-
-  --float-shadow:
-    0 0 0 1px var(--line), 0 22px 48px -14px oklch(0.226 0.05 264 / 0.3),
-    0 4px 12px oklch(0.226 0.05 264 / 0.08);
-  --panel-shadow: 0 1px 2px oklch(0.226 0.05 264 / 0.06);
+  --float-shadow: 0 0 0 1px var(--line), 0 18px 52px -14px rgb(19 57 45 / 0.25), 0 3px 8px rgb(19 57 45 / 0.05);
+  --panel-shadow: 0 2px 4px rgb(28 53 41 / 0.035);
 
   /* Pastille d'un Projet : la teinte (--h) vient de son préfixe, la saturation reste discrète. */
   --tile-bg-l: 0.93;
@@ -82,10 +75,7 @@
   --tile-fg-l: 0.4;
   --tile-fg-c: 0.11;
 
-  /*
-   * Code couleur fixe des tickets (voir design/issue-palette.ts). Des teintes de données : le jaune de la marque
-   * (86°) ne sert jamais à nommer un type ou une priorité en aplat.
-   */
+  /* Teintes propres aux tickets (design/issue-palette.ts). */
   --type-bug: oklch(0.58 0.2 25);
   --type-feature: oklch(0.6 0.15 150);
   --type-task: oklch(0.57 0.17 258);
@@ -108,39 +98,45 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --canvas: oklch(0.184 0.035 263);
-  --panel: oklch(0.231 0.051 265);
-  --float: oklch(0.278 0.069 267);
-  --well: oklch(0.199 0.043 265);
+  --canvas: oklch(0.22330 0.01049 185.87);
+  --panel: oklch(0.27478 0.01439 181.68);
+  --float: oklch(0.29702 0.01717 178.10);
+  --well: oklch(0.30383 0.01892 174.21);
 
-  --ink: oklch(0.966 0.007 261);
-  --ink-2: oklch(0.813 0.03 264);
-  --ink-3: oklch(0.72 0.038 264);
+  --ink: oklch(0.96349 0.00733 132.42);
+  --ink-2: oklch(0.79825 0.02199 170.45);
+  --ink-3: oklch(0.735 0.02784 166.55);
+  --line: oklch(0.37176 0.02113 172.81);
+  --line-strong: oklch(0.49328 0.02929 170.90);
+  --hover: oklch(0.96766 0.02477 164.46 / 0.055);
+  --press: oklch(0.96766 0.02477 164.46 / 0.095);
 
-  --line: oklch(0.966 0.007 261 / 0.1);
-  --line-strong: oklch(0.966 0.007 261 / 0.19);
-  --hover: oklch(0.966 0.007 261 / 0.05);
-  --press: oklch(0.966 0.007 261 / 0.09);
+  --accent: oklch(0.88118 0.06992 163.29);
+  --accent-ink: oklch(0.29929 0.04526 176.67);
+  --accent-soft: oklch(0.36658 0.03491 172.98);
+  --mark: oklch(0.88118 0.06992 163.29);
+  --mark-ink: oklch(0.29929 0.04526 176.67);
+  --danger: oklch(0.83886 0.09586 46.23);
+  --danger-soft: oklch(0.35318 0.05017 47.19);
 
-  /* En sombre, le jaune se lit en texte et en trait : l'accent et la marque sont la même couleur. */
-  --accent: oklch(0.859 0.158 86);
-  --accent-ink: oklch(0.226 0.05 264);
-  --accent-soft: oklch(0.859 0.158 86 / 0.14);
+  --side: oklch(0.27478 0.01439 181.68);
+  --side-ink: oklch(0.96349 0.00733 132.42);
+  --side-ink-2: oklch(0.79825 0.02199 170.45);
+  --side-ink-3: oklch(0.79825 0.02199 170.45);
+  --side-line: oklch(0.37176 0.02113 172.81);
+  --side-hover: oklch(0.88118 0.06992 163.29 / 0.08);
+  --side-press: oklch(0.88118 0.06992 163.29 / 0.12);
 
-  --mark: oklch(0.859 0.158 86);
-  --mark-ink: oklch(0.226 0.05 264);
-
-  /* La barre latérale se fond dans le fond de l'app, un cran plus profonde. */
-  --side: oklch(0.16 0.03 264);
-  --side-ink: oklch(0.966 0.007 261);
-  --side-ink-2: oklch(0.86 0.02 264);
-  --side-ink-3: oklch(0.72 0.038 264);
-  --side-line: oklch(0.966 0.007 261 / 0.16);
-  --side-hover: oklch(0.966 0.007 261 / 0.07);
-  --side-press: oklch(0.966 0.007 261 / 0.12);
-
-  --danger: oklch(0.766 0.14 32);
-  --danger-soft: oklch(0.766 0.14 32 / 0.13);
+  --sky: oklch(0.28070 0.02252 215.01);
+  --rust: oklch(0.85454 0.10278 63.84);
+  --green: oklch(0.86626 0.07809 166.72);
+  --warn: oklch(0.86461 0.09038 60.22);
+  --peach: oklch(0.35318 0.05017 47.19);
+  --lavender: oklch(0.35679 0.04982 288.34);
+  --violet: oklch(0.86857 0.07408 297.80);
+  --forest: oklch(0.35007 0.04968 179.08);
+  --seed: oklch(0.93489 0.09816 126.05);
+  --faint: oklch(0.92942 0.02768 167.80);
 
   --float-shadow:
     0 0 0 1px var(--line-strong), 0 24px 56px -12px oklch(0 0 0 / 0.6), 0 4px 14px oklch(0 0 0 / 0.3);
@@ -172,11 +168,23 @@
 
 @theme inline {
   /* Atkinson Hyperlegible Next : dessinée pour que chaque caractère se distingue des autres (0 et O, 1 et l). */
-  --font-sans:
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-book: var(--book);
+  --font-work:
     'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono:
     'Atkinson Hyperlegible Mono Variable', 'Atkinson Hyperlegible Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
 
+  --color-sky: var(--sky);
+  --color-rust: var(--rust);
+  --color-green: var(--green);
+  --color-warn: var(--warn);
+  --color-peach: var(--peach);
+  --color-lavender: var(--lavender);
+  --color-violet: var(--violet);
+  --color-forest: var(--forest);
+  --color-seed: var(--seed);
+  --color-faint: var(--faint);
   --color-canvas: var(--canvas);
   --color-panel: var(--panel);
   --color-float: var(--float);
@@ -204,6 +212,11 @@
   --color-danger-soft: var(--danger-soft);
 
   /* Le corps de l'interface et celui des indices. Avec la racine à 18 px (voir `html`), 15,75 px et 13,5 px. */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1rem;
+
   --text-ui: 0.875rem;
   --text-ui--line-height: 1.375rem;
   --text-micro: 0.75rem;
@@ -211,6 +224,13 @@
 
   --shadow-float: var(--float-shadow);
   --shadow-panel: var(--panel-shadow);
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --topbar-height: 4rem;
+    --page-gutter: 2rem;
+  }
 }
 
 @layer base {
@@ -226,7 +246,7 @@
    */
   html {
     background: var(--canvas);
-    font-size: 112.5%;
+    font-size: 100%;
     -webkit-text-size-adjust: 100%;
   }
 
@@ -235,6 +255,7 @@
     color: var(--ink);
     font-size: 0.875rem;
     line-height: 1.375rem;
+    letter-spacing: -0.012em;
     font-optical-sizing: auto;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -242,6 +263,19 @@
   }
 
   /* Chiffres de largeur fixe partout où l'on compare des nombres. */
+  h1, h2, h3 {
+    letter-spacing: -0.03em;
+    text-wrap: pretty;
+  }
+
+  :where(button:enabled, summary, select, [role='option']:not([aria-disabled='true'])) {
+    cursor: pointer;
+  }
+
+  :where(html, [data-scroll-area]) {
+    scroll-padding-block: calc(var(--topbar-height) + 1rem) 4rem;
+  }
+
   .tnum {
     font-variant-numeric: tabular-nums;
   }
@@ -256,7 +290,7 @@
     outline-offset: 2px;
   }
 
-  /* Sur la barre latérale marine, l'anneau marine ne se verrait pas : il y prend le jaune de la marque. */
+  /* Les commandes du bandeau et de ses menus utilisent la couleur de la marque pour le focus. */
   .on-side :where(a, button, input, summary, [role='button'], [tabindex]):focus-visible {
     outline-color: var(--mark);
   }
@@ -374,7 +408,123 @@
   ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Une durée non nulle lancerait aussi une transition de largeur sur les éléments sans transition,
+       retardant le retour du focus à la carte quand le tableau quitte la vue partagée. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* L'entête garde la largeur de la fenêtre. Le texte suit la même marge que la page qui vient en dessous. */
+.page-frame {
+  --measure: 75rem;
+  --inset: max(var(--page-gutter), (100% - var(--measure)) / 2 + var(--page-gutter));
+}
+
+.page-frame[data-wide] {
+  --measure: 77rem;
+}
+
+.page-body {
+  max-width: var(--measure);
+  padding-block: 1.5rem 3rem;
+}
+
+.page-heading {
+  --landscape-width: min(54%, 35rem);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  min-height: 7.5rem;
+  padding: 1.25rem var(--inset);
+  background: var(--sky);
+  border-bottom: 1px solid var(--line);
+}
+
+.page-intro {
+  width: min(56%, 42rem);
+  min-width: 0;
+}
+
+.page-heading h1 {
+  font-size: clamp(2rem, 3.3vw, 2.625rem);
+  line-height: 1.09;
+  letter-spacing: -0.05em;
+}
+
+.page-heading h1:not([data-skeleton], [data-punctuated])::after {
+  content: '' / '';
+  display: inline-block;
+  width: 0.095em;
+  height: 0.095em;
+  margin-left: 0.065em;
+  border-radius: 50%;
+  background: var(--rust);
+}
+
+:is([data-section='kanban'], [data-section='issue']) .page-frame {
+  --measure: 100%;
+}
+
+/* La fiche partage la place avec le tableau et les éventuels bandeaux de connexion.
+   La navigation (z-20) et ses menus restent accessibles au-dessus des deux. */
+main[data-issue-split] {
+  --issue-width: min(42rem, 52vw);
+  --issue-inset: 0.75rem;
+  --page-gutter: clamp(1rem, 2vw, 2rem);
+  padding-right: calc(var(--issue-width) + var(--issue-inset));
+}
+
+main[data-issue-split] [data-issue-panel] {
+  inset: calc(var(--topbar-height) + var(--issue-inset)) var(--issue-inset) var(--issue-inset) auto;
+  width: var(--issue-width);
+  z-index: 15;
+}
+
+main[data-issue-split] .page-body { padding-inline: var(--page-gutter); }
+
+:is([data-section='kanban'], [data-section='issue']) .page-heading {
+  min-height: 6.5rem;
+  padding-block: 0.9rem;
+  --landscape-width: min(50%, 29rem);
+}
+
+:is([data-section='kanban'], [data-section='issue'], [data-section='epics']) .page-body {
+  font-family: var(--font-work);
+  letter-spacing: normal;
+}
+
+@media (min-width: 48rem) and (max-width: 68rem) {
+  .page-heading .landscape { mask-image: linear-gradient(to right, transparent 18%, black 44%); }
+}
+
+@media (max-width: 47.999rem) {
+  .page-body { padding-block: 1rem 1.5rem; }
+  .page-heading { min-height: 6.25rem; }
+  .page-intro { width: 66%; }
+  .page-heading .landscape {
+    height: min(100%, 18vw);
+    top: auto;
+    mask-image: linear-gradient(to right, transparent 34%, black 65%);
+  }
+}
+
+@media (max-width: 29rem) {
+  .page-intro { width: 68%; }
+  .page-heading h1 { font-size: clamp(1.65rem, 8vw, 2rem); text-wrap: balance; }
+}
+
+.top-tab { position: relative; }
+.top-tab[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 3px;
+  background-color: currentColor;
+}
+@media (max-width: 67rem) {
+  .top-tab svg { display: none; }
 }

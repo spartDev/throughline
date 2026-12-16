@@ -1,0 +1,174 @@
+/* Le paysage reste en bord de fenêtre, le texte suit les marges de lecture de la page. */
+.brief-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--sky);
+  border-bottom: 1px solid var(--line);
+  --landscape-width: min(68%, 49rem);
+}
+
+.brief-banner .landscape {
+  mask-image: linear-gradient(to right, transparent 19%, black 46%);
+}
+
+.brief-banner-inner {
+  min-height: 9.8125rem;
+  max-width: 75rem;
+  margin-inline: auto;
+  padding: 1.25rem 1.875rem 1.5rem;
+  display: grid;
+  align-items: center;
+}
+
+.brief-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: .625rem;
+  font-size: .6875rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  font-weight: 620;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.brief-date > div {
+  gap: .375rem;
+  font-size: inherit;
+}
+
+.brief-date time {
+  border-inline-start: 1px solid var(--line-strong);
+  padding-inline-start: .625rem;
+}
+
+.brief-date button {
+  margin: 0;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+}
+
+.brief-heading {
+  min-width: 0;
+  max-width: 52%;
+}
+
+.brief-greeting {
+  font: 400 clamp(2.3125rem, 5vw, 3.3125rem)/1.07 var(--book);
+  letter-spacing: -.055em;
+  margin: .125rem 0 .4375rem;
+  color: var(--ink);
+}
+
+.brief-greeting span {
+  color: var(--rust);
+}
+
+.brief-evening {
+  position: absolute;
+  top: 1rem;
+  right: clamp(1.875rem, 3vw, 4rem);
+  max-width: 35%;
+}
+
+@media (width < 60rem) {
+  .brief-banner-inner { padding-inline: 1.25rem; }
+  .brief-evening { right: 1.25rem; }
+  .brief-heading { max-width: 56%; }
+  .brief-banner .landscape {
+    max-height: 10.25rem;
+    top: auto;
+    mask-image: linear-gradient(to right, transparent 18%, black 59%), linear-gradient(transparent, black 22%);
+    mask-composite: intersect;
+  }
+}
+
+/* Sur téléphone la date et le bouton du soir passent au-dessus des crêtes.
+   Un résumé long garde toute la place nécessaire sans empiéter sur la rive. */
+@media (width < 42rem) {
+  .brief-banner-inner {
+    padding: .75rem 1rem 1rem;
+    min-height: 9rem;
+  }
+  .brief-date { max-width: calc(100% - 7.75rem); font-size: .625rem; }
+  .brief-date time { border: 0; padding: 0; }
+  .brief-evening { top: .5rem; right: .75rem; max-width: 7.75rem; }
+  .brief-heading { max-width: none; }
+  .brief-greeting { font-size: 2.125rem; max-width: 65%; }
+  .brief-heading > p:last-child { max-width: 60%; font-size: .8125rem; }
+  .brief-banner .landscape {
+    max-height: min(26vw, 9rem);
+    mask-image: linear-gradient(to right, transparent 31%, black 60%), linear-gradient(transparent, black 22%);
+    mask-composite: intersect;
+  }
+}
+
+@media (width < 20rem) {
+  .brief-evening { position: static; max-width: none; margin-bottom: .625rem; }
+  .brief-date { max-width: none; }
+}
+
+@media (pointer: coarse) {
+  .brief-date button { width: 2.75rem; height: 2.75rem; }
+}
+
+.brief-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.51fr) minmax(0, 1fr);
+  gap: 1.45rem;
+  align-items: start;
+}
+
+.brief-pair > section:first-child { align-self: stretch; }
+
+.brief-insight {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.125rem;
+  padding: 1.375rem 1.4375rem .875rem;
+  border-radius: 1rem;
+  background: var(--forest);
+  color: #f5fff9;
+}
+
+.brief-insight h3 {
+  max-width: 24ch;
+  margin-top: .625rem;
+  font-size: clamp(1.25rem, 2.2vw, 1.5rem);
+  line-height: 1.22;
+  letter-spacing: -.03em;
+  font-weight: 540;
+  text-wrap: balance;
+}
+
+.brief-insight a:focus-visible { outline-color: var(--seed); }
+
+.brief-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(5.875rem, 10.5vw, 7.0625rem);
+  aspect-ratio: 1;
+  color: var(--seed);
+  font-size: clamp(1rem, 1.8vw, 1.375rem);
+  letter-spacing: -.045em;
+  font-weight: 560;
+}
+
+@media (width >= 48rem) {
+  .brief-pair > section:last-child { align-self: stretch; }
+  .brief-insight { flex: 1; }
+  /* Lorsque le reste de la file est ouvert, la carte conserve une hauteur de lecture. */
+  .brief-pair:has(details[open]) > section:last-child { align-self: start; }
+}
+
+@media (width < 48rem) {
+  .brief-pair { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .brief-insight { gap: 1rem; padding: 1.125rem 1.125rem .75rem; }
+  .brief-insight h3 { max-width: none; }
+}

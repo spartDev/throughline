@@ -150,7 +150,7 @@ describe('English that english.test.tsx does not read', () => {
     renderApp('/p/bdesk/epics', { languageSwitch: true });
 
     expect(await screen.findByRole('status', { name: 'Loading Epics' })).toBeTruthy();
-    expect(screen.getByText('The Progress of each Epic in beads-desktop: the Deliveries among its Children.')).toBeTruthy();
+    expect(screen.getByText('Track Deliveries for each Epic in beads-desktop.')).toBeTruthy();
     release();
     expect(await screen.findByText('Couldn’t load the tickets')).toBeTruthy();
   });

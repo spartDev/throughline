@@ -34,17 +34,23 @@ const fr = {
     kanban: 'Kanban',
     signals: 'À regarder',
     epics: 'Epics',
-    metrics: 'Métriques',
+    metrics: 'Analyses',
   },
   layout: {
     skipToContent: 'Aller au contenu',
     /** Nom du contenu principal (`<main>`), que le lecteur d'écran dit quand il prend le focus. */
     main: 'Contenu',
     search: 'Rechercher',
+    today: 'Aujourd’hui',
+    analyses: 'Analyses',
+    allProjects: 'Tous les projets',
+    options: 'Préférences',
+    filterProjects: 'Filtrer les projets',
+    noMatches: 'Aucun projet correspondant.',
     primaryNavigation: 'Navigation principale',
     /** La barre d'onglets du mobile. */
     tabs: 'Onglets',
-    /** Son premier onglet, qui mène à l'accueil et réunit les pages de tous les Projets : « À regarder » et la Vue globale. */
+    /** Premier onglet du Projet, qui revient au Brief tous Projets confondus. */
     home: 'Accueil',
     /** Sur mobile, le nom des liens entre ces deux pages, posés en haut de chacune. */
     allProjectsPages: 'Pages de tous les Projets',
@@ -225,9 +231,10 @@ const fr = {
     active: 'Actif',
     allProjects: 'Tous les Projets',
     /** Mots qui trouvent l'accueil (« À regarder » de tous les Projets), en plus de son nom. */
-    homeKeywords: ['accueil', 'dernière visite', 'nouveautés', 'tous les projets'],
+    homeKeywords: ['accueil', 'aujourd’hui', 'brief', 'dernière visite', 'nouveautés', 'tous les projets'],
     /** Mots qui trouvent la Vue globale, en plus de son nom. */
-    overviewKeywords: ['tous les projets', 'métriques'],
+    overviewKeywords: ['tous les projets', 'analyses'],
+    metricsKeywords: ['métriques'],
     /** Mots qui trouvent l'aide des raccourcis, en plus de son nom. */
     shortcutsKeywords: ['aide', 'touches', 'clavier'],
   },
@@ -240,7 +247,7 @@ const fr = {
   overview: {
     title: 'Vue globale',
     description:
-      'Les métriques de flux de tous les Projets suivis, recalculées sur l’ensemble de leurs tickets, puis la liste des Projets.',
+      'Tous les projets · Flux de travail et décisions',
     projects: 'Projets suivis',
     none: 'Aucun Projet trouvé',
     /** « Throughline scanne `~/Developer` à la recherche… » : le texte autour du dossier. */
@@ -288,6 +295,7 @@ const fr = {
    */
   humanGates: {
     title: 'Questions bloquantes',
+    more: (count: string, n: number) => n === 1 ? 'Une autre question' : `${count} autres questions`,
     count: (count: string, n: number) => (n >= 2 ? `${count} Barrières` : `${count} Barrière`),
     description: 'Les Barrières qui attendent l’utilisateur, de la plus ancienne à la plus récente : les tickets qu’elles retiennent restent en Blocage tant qu’elles ne sont pas levées.',
     /** À la place de la raison, quand la Barrière n'en a pas. */
@@ -323,8 +331,18 @@ const fr = {
     },
     title: 'À vous de décider',
     requests: (count: string, n: number, partial: boolean) => `${partial ? 'Au moins ' : ''}${count} ${n === 1 ? 'demande' : 'demandes'}`,
-    overdue: (duration: string) => `À valider depuis ${duration}, soit plus de 24 h`,
-    questionMissing: 'Question non renseignée',
+    overdueSuffix: ', soit plus de 24 h',
+    questionMissing: 'Question indisponible dans le Brief',
+    more: (count: string, n: number) => n === 1 ? 'Une autre demande' : `${count} autres demandes`,
+    attention: {
+      title: 'Votre attention',
+      source: 'File de décisions',
+      question: 'Quelle part de la file dépasse 24 h d’attente ?',
+      count: (late: string, total: string, n: number) => `${late} ${n > 1 ? 'demandes' : 'demande'} sur ${total}`,
+      oldest: (duration: string) => `La plus ancienne attend depuis ${duration}.`,
+      scope: 'Seules les demandes détaillées sont prises en compte.',
+      explore: 'Explorer les analyses',
+    },
     evidence: 'Pièces',
     writtenIntent: { present: 'Intention écrite présente', absent: 'Intention écrite absente', unknown: 'Intention écrite inconnue' },
     open: 'Ouvrir le ticket',
@@ -341,6 +359,7 @@ const fr = {
       ago: (duration: string) => `il y a ${duration}`,
       invalid: 'Bilan à vérifier',
       pending: 'Plan en partie appliqué',
+      projectsMissing: 'Lecture partielle des Projets. Des actions peuvent manquer.',
       partial: 'Certains apprentissages sont incomplets ou invérifiables. Des actions peuvent manquer.',
       title: 'Brief du matin',
       back: 'Retour au Brief',
@@ -490,12 +509,18 @@ const en: typeof fr = {
     kanban: 'Kanban',
     signals: 'Watch list',
     epics: 'Epics',
-    metrics: 'Metrics',
+    metrics: 'Analytics',
   },
   layout: {
     skipToContent: 'Skip to content',
     main: 'Content',
     search: 'Search',
+    today: 'Today',
+    analyses: 'Analytics',
+    allProjects: 'All projects',
+    options: 'Preferences',
+    filterProjects: 'Filter projects',
+    noMatches: 'No matching projects.',
     primaryNavigation: 'Main navigation',
     tabs: 'Tabs',
     home: 'Home',
@@ -637,8 +662,9 @@ const en: typeof fr = {
     currentProject: 'Current project',
     active: 'Active',
     allProjects: 'All projects',
-    homeKeywords: ['home', 'last visit', 'news', 'all projects'],
-    overviewKeywords: ['all projects', 'metrics'],
+    homeKeywords: ['home', 'today', 'brief', 'last visit', 'news', 'all projects'],
+    overviewKeywords: ['all projects', 'analytics'],
+    metricsKeywords: ['metrics'],
     shortcutsKeywords: ['help', 'keys', 'keyboard'],
   },
   pages: {
@@ -647,7 +673,7 @@ const en: typeof fr = {
   },
   overview: {
     title: 'Overview',
-    description: 'Flow metrics for all tracked projects, computed over all their tickets, then the list of projects.',
+    description: 'All projects · Workflow and decisions',
     projects: 'Tracked projects',
     none: 'No projects found',
     scanBefore: 'Throughline scans ',
@@ -676,6 +702,7 @@ const en: typeof fr = {
   },
   humanGates: {
     title: 'Blocking questions',
+    more: (count, n) => n === 1 ? 'One more question' : `${count} more questions`,
     count: (count: string, n: number) => (n === 1 ? `${count} Barrier` : `${count} Barriers`),
     description: 'Barriers that await the user, oldest first: the tickets they hold stay blocked until they are lifted.',
     noReason: 'No reason given',
@@ -701,8 +728,18 @@ const en: typeof fr = {
     },
     title: 'Yours to decide',
     requests: (count, n, partial) => `${partial ? 'At least ' : ''}${count} ${n === 1 ? 'request' : 'requests'}`,
-    overdue: (duration) => `Awaiting validation for ${duration}, over 24 hours`,
-    questionMissing: 'No question provided',
+    overdueSuffix: ', over 24 hours',
+    questionMissing: 'Question unavailable in the brief',
+    more: (count, n) => n === 1 ? 'One more request' : `${count} more requests`,
+    attention: {
+      title: 'Your attention',
+      source: 'Decision queue',
+      question: 'What share of the queue has waited over 24 hours?',
+      count: (late, total, n) => `${late} ${n === 1 ? 'request' : 'requests'} out of ${total}`,
+      oldest: (duration) => `The oldest has been waiting for ${duration}.`,
+      scope: 'Only requests with details are included.',
+      explore: 'Explore analytics',
+    },
     evidence: 'Evidence',
     writtenIntent: { present: 'Written intent present', absent: 'Written intent absent', unknown: 'Written intent unknown' },
     open: 'Open ticket',
@@ -719,6 +756,7 @@ const en: typeof fr = {
       ago: (duration) => `${duration} ago`,
       invalid: 'Check the assessment',
       pending: 'Plan partly implemented',
+      projectsMissing: 'Some projects could not be read. Actions may be missing.',
       partial: 'Some learning records are incomplete or could not be verified. Actions may be missing.',
       title: 'Morning brief',
       back: 'Back to the brief',

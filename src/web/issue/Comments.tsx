@@ -12,15 +12,15 @@ export function Comments({ comments }: { comments: IssueComment[] }) {
     <Section
       title={
         <>
-          {t.kanban.texts.comments} <span className="tnum font-normal text-ink-3">{format.formatCount(comments.length)}</span>
+          {t.kanban.texts.comments} <span className="tnum ml-1 inline-block min-w-5 rounded-[7px] bg-accent-soft px-1.5 text-center text-xs leading-5 font-semibold text-accent">{format.formatCount(comments.length)}</span>
         </>
       }
     >
       <div className="flex flex-col gap-2.5">
         {comments.map((comment, index) => (
-          <article key={index} className="flex flex-col gap-1.5 rounded-lg border border-line p-3">
-            <header className="flex flex-wrap items-baseline gap-x-2">
-              <span className="min-w-0 wrap-anywhere font-medium text-ink">{comment.author}</span>
+          <article key={index} className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-canvas p-3 sm:p-4">
+            <header className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+              <span className="min-w-0 wrap-anywhere font-semibold text-ink">{comment.author}</span>
               <time dateTime={comment.createdAt} className="tnum text-xs text-ink-3">
                 {format.formatInstant(comment.createdAt)}
               </time>

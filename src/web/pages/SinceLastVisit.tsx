@@ -1,4 +1,4 @@
-import { CheckCheck, ChevronRight } from 'lucide-react';
+import { Ban, Bug, CheckCheck, ChevronRight, CircleCheck, Inbox, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { ApiError } from '../data/apiError';
 import { ticketTitle } from '../data/helpers';
@@ -76,15 +76,16 @@ export function SinceLastVisit() {
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-60">
           <SectionTitle id={titleId}>{text.title}</SectionTitle>
-          <p className="mt-1 wrap-anywhere text-ink-2">{asked === null || start === null ? text.withoutLastVisit : text.since(format.formatInstant(start))}</p>
+          <p className="mt-1 wrap-anywhere text-ui text-ink-2">{asked === null || start === null ? text.withoutLastVisit : text.since(format.formatInstant(start))}</p>
         </div>
         <div className="flex min-w-0 max-w-full flex-col items-start gap-1.5 sm:max-w-xs sm:items-end">
           {/* Toujours là, pour que le focus ne tombe pas quand la liste repart en chargement après un clic : inerte tant que rien n'est affiché. */}
           <Button
+            variant="ghost"
             onClick={seeAll}
             aria-disabled={shown ? undefined : true}
             aria-describedby={shown ? (skipped === null ? hintId : `${hintId} ${skippedId}`) : undefined}
-            className="aria-disabled:cursor-default aria-disabled:opacity-50"
+            className="font-semibold text-accent hover:underline aria-disabled:cursor-default aria-disabled:opacity-50"
           >
             <CheckCheck size={15} aria-hidden="true" />
             {text.markSeen}
@@ -128,7 +129,7 @@ function KindList({ response }: { response: SinceLastVisitResponse }) {
   const named = useProjectNamer();
   const projects = response.projects.map(named);
   return (
-    <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+    <ul className="flex flex-col divide-y divide-line">
       {response.groups.map((group) => (
         <li key={group.kind}>
           <KindRow group={group} asOf={Date.parse(response.asOf)} projects={projects} />
@@ -147,25 +148,25 @@ function KindRow({ group, asOf, projects }: { group: SinceLastVisitGroup; asOf: 
   const text = t.shell.sinceLastVisit;
   const count = group.tickets.length;
   const label = text.kinds[group.kind];
+  const Icon = { reopenings: RotateCcw, escapedBugs: Bug, deliveries: CircleCheck, newBlockages: Ban, arrivals: Inbox }[group.kind];
   // Le nom et le nombre se voient ; le lecteur d'écran entend une phrase (« Livraisons : 2 tickets »), d'un seul tenant pour que rien n'en tombe.
   const content = (
     <>
-      <ChevronRight
-        size={14}
-        aria-hidden="true"
-        className={cx('shrink-0 text-ink-3 transition-transform motion-reduce:transition-none', open && 'rotate-90', count === 0 && 'invisible')}
-      />
+      <Icon size={16} aria-hidden="true"
+        className={cx('shrink-0', !count ? 'text-ink-3' : group.kind === 'deliveries' ? 'text-(--green)' : 'text-(--violet)')} />
       <span aria-hidden="true" className="min-w-0 flex-1 wrap-anywhere">
         {label}
       </span>
-      <span aria-hidden="true" className="tnum font-semibold">
+      <span aria-hidden="true" className={cx('tnum text-xs font-semibold', count > 0 && 'rounded-md bg-accent-soft px-2 py-0.5 text-accent')}>
         {format.formatCount(count)}
       </span>
+      <ChevronRight size={15} aria-hidden="true"
+        className={cx('shrink-0 text-ink-3 transition-transform motion-reduce:transition-none', open && 'rotate-90', count === 0 && 'invisible')} />
       <span className="sr-only">{text.spokenKind(label, format.formatCount(count), count)}</span>
     </>
   );
 
-  if (count === 0) return <div className="flex min-h-10 items-center gap-2 px-3 py-2 text-ink-2">{content}</div>;
+  if (count === 0) return <div className="flex min-h-11 items-center gap-3 px-1 py-2 text-ink-2">{content}</div>;
 
   return (
     <>
@@ -174,11 +175,11 @@ function KindRow({ group, asOf, projects }: { group: SinceLastVisitGroup; asOf: 
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((was) => !was)}
-        className="flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left font-medium text-ink transition-colors hover:bg-hover focus-visible:-outline-offset-2"
+        className="flex min-h-11 w-full items-center gap-3 px-1 py-2 text-left font-medium text-ink transition-colors hover:bg-hover focus-visible:-outline-offset-2"
       >
         {content}
       </button>
-      <ul id={listId} hidden={!open} className="flex flex-col divide-y divide-line border-t border-line">
+      <ul id={listId} hidden={!open} className="flex flex-col divide-y divide-line border-t border-line bg-panel">
         {group.tickets.map((ticket) => (
           <li key={`${ticket.project}/${ticket.id}`} className="flex min-w-0 flex-col gap-0.5 py-2 pl-9 pr-3">
             <TicketRow ticket={ticket} asOf={asOf} projects={projects} />

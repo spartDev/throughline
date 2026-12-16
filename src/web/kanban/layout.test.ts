@@ -14,20 +14,10 @@ import { columnMeta, daysLabel } from './meta';
 import { doneDayChoices } from './params';
 
 /**
- * La disposition du tableau selon son nombre de colonnes (bdesk-pz0.4) : cinq, comme avant, 12 rem par colonne ; six à huit avec les Statuts de
- * relais, 7,7 rem par colonne, pour que les huit tiennent côte à côte à 1 440 px. Ce test lit les règles que Tailwind écrit pour les classes de
- * `layout.ts` dans la feuille de style de l'application (`compiledCss.ts`), et les requêtes de conteneur qui les enveloppent ; il n'en lit que des
- * `@container (width >= …rem)` et échoue sur toute autre condition.
- *
- * Tout ce qui se compte en rem se lit à la taille de la racine, lue dans styles.css (`html { font-size: 112,5 % }`, 18 px), et non à 16 px : une
- * requête de conteneur et une longueur en rem comptent en rem de la racine (seule une requête de média compte en rem du navigateur, 16 px). La
- * largeur du panneau se tire de la barre latérale (`<aside>` de Sidebar.tsx) et de la page large (Page.tsx), leurs classes lues dans leur source.
- *
- * jsdom ne met rien en page : la largeur des textes se mesure dans les fichiers de police de l'application (`fontMetrics.ts`, étalonné sur Chromium),
- * aux tailles que leurs classes donnent dans la feuille (15,75 px pour `text-ui`, 13,5 px pour `text-xs` et `text-micro`), plus la marge du crénage
- * (`KERNING_ALLOWANCE`) ; les pictogrammes et les bordures, eux, sont en px et ne grandissent pas avec la racine. La mise en page d'un en-tête ou
- * d'une carte se refait ici, à la main, d'après leurs classes (`Column.tsx`, `Card.tsx`). Ce qu'il ne voit pas : l'arrondi au pixel, la largeur
- * exacte de la flèche d'une liste native, la position de défilement du sélecteur (`ColumnSelector` la ramène sur le bouton de la colonne affichée).
+ * Les largeurs sont mesurées sur le conteneur du tableau. Les classes de Page, de la barre de navigation, des colonnes et des
+ * cartes sont compilées par Tailwind, puis les mesures des polices locales (test/fontMetrics.ts) servent à vérifier la place
+ * des libellés en français et en anglais. La racine et les marges viennent de la feuille de style de l’application.
+ * jsdom ne sait pas mesurer l’arrondi au pixel, la flèche native d'une liste ni la position de défilement du sélecteur.
  */
 
 const source = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8');
@@ -53,15 +43,16 @@ function atViewport(sheet: readonly Rule[], value: string, property: string, vie
   return found;
 }
 
-// Les classes lues dans la source des composants, et non recopiées : la barre latérale, la page large, la grille du tableau.
-const SIDEBAR = matched(/<aside className="([^"]+)"/.exec(source('../shell/Sidebar.tsx')), 'la barre latérale (<aside className="…">)');
-const PAGE = matched(/'(mx-auto flex w-full [^']+)'/.exec(source('../pages/Page.tsx')), 'les classes de la page');
+// La navigation occupe le haut de la page. Seules les marges horizontales de la page réduisent le tableau.
+const TOP_BAR = matched(/<header className="([^"]+)"/.exec(source('../shell/TopBar.tsx')), 'la barre du haut');
+const PAGE = matched(/'(page-body mx-auto flex w-full [^']+)'/.exec(source('../pages/Page.tsx')), 'les classes du corps de page');
 const WIDE_PAGE = matched(/wide \? '([^']+)'/.exec(source('../pages/Page.tsx')), 'les classes de la page large');
 const GRID = matched(/cx\('([^']+)', layout\.grid\)/.exec(source('./Board.tsx')), 'la grille du tableau');
 // L'en-tête d'une colonne (ses marges, sa ligne de texte, la liste de Terminé) et la carte (sa marge de défilement, son anneau de focus).
 const HEADER = matched(/<header className=\{cx\('([^']+)', layout\.header\)\}/.exec(source('./Column.tsx')), 'l’en-tête d’une colonne');
 const HEADER_ROW = matched(/<div className=\{cx\('([^']+)', layout\.headerRow\)\}/.exec(source('./Column.tsx')), 'la ligne de l’en-tête');
-const DONE_SELECT = matched(/className="(ml-auto h-6 [^"]+)"/.exec(source('./Column.tsx')), 'la liste de Terminé');
+const DONE_SELECT = matched(/className="(ml-auto h-7 [^"]+)"/.exec(source('./Column.tsx')), 'la liste de Terminé');
+const COUNTER = matched(/className=\{cx\('(tnum inline-block [^']+)', counterTone/.exec(source('./Column.tsx')), 'le compteur');
 const CARD = matched(/'(relative flex scroll-mb-20 [^']+)'/.exec(source('./Card.tsx')), 'la carte');
 // Le sélecteur de colonne, collant au-dessus d'une colonne seule, et le compte de chacun de ses boutons.
 const SELECTOR = matched(/<div data-column-selector className=\{cx\('([^']+)', layout\.selector\)\}/.exec(source('./ColumnSelector.tsx')), 'le sélecteur de colonne');
@@ -88,19 +79,35 @@ const LAYOUT_PARTS = (layout: BoardLayout) => [
   layout.selectorLabel,
 ];
 const COUNTS = [5, 6, 7, 8] as const;
-const sheet = await sheetFor([SIDEBAR, PAGE, WIDE_PAGE, GRID, HEADER, HEADER_ROW, DONE_SELECT, CARD, SELECTOR, SELECTOR_COUNT, ...Object.values(TEXT), ...COUNTS.flatMap((count) => LAYOUT_PARTS(boardLayout(count)))]);
+const sheet = await sheetFor([TOP_BAR, PAGE, WIDE_PAGE, GRID, HEADER, HEADER_ROW, DONE_SELECT, COUNTER, CARD, SELECTOR, SELECTOR_COUNT, ...Object.values(TEXT), ...COUNTS.flatMap((count) => LAYOUT_PARTS(boardLayout(count)))]);
 const ROOT = rootFontSizeOf(sheet);
 const px = (value: string) => lengthOf(sheet, value, ROOT);
 /** `n` unités d'espacement de Tailwind (`px-1.5` : 1,5), lues dans la feuille (`--spacing`). */
 const unit = (n: number) => px(`calc(var(--spacing) * ${n})`);
 
-/** La largeur du panneau du tableau à une largeur de fenêtre de bureau : la barre latérale et les marges de la page large en moins. */
+/** Le Kanban prend toute la largeur, au contraire des autres pages. */
 function panelAt(viewport: number): number {
-  if (atViewport(sheet, SIDEBAR, 'display', viewport) !== 'flex') throw new Error(`Pas de barre latérale à ${viewport} px`);
-  const sidebar = px(atViewport(sheet, SIDEBAR, 'width', viewport) ?? '0px');
   const padding = px(atViewport(sheet, `${PAGE} ${WIDE_PAGE}`, 'padding-inline', viewport) ?? '0px');
-  return viewport - sidebar - 2 * padding;
+  return viewport - 2 * padding;
 }
+
+/** Décalage sous la navigation. Les en-têtes de colonne et le sélecteur suivent la même variable que le retrait du défilement. */
+function topBarAt(viewport: number) {
+  const rules = sheet.filter((rule) => rule.selector === ':root' && '--topbar-height' in rule.declarations);
+  const applies = (condition: string) => holds(condition.replace('min-width:', 'width >='), viewport);
+  const value = rules.filter((rule) => rule.within.every(applies)).at(-1)?.declarations['--topbar-height'];
+  if (!value) throw new Error('Hauteur de la navigation indéterminée');
+  const height = px(value);
+  expect(height).toBe(px(atViewport(sheet, TOP_BAR, 'height', viewport) as string));
+  return height;
+}
+
+function scrollPadding(viewport: number) {
+  const padding = sheet.find((rule) => rule.selector.includes('[data-scroll-area]') && 'scroll-padding-block' in rule.declarations)?.declarations['scroll-padding-block'];
+  expect(padding).toBe('calc(var(--topbar-height) + 1rem) 4rem');
+  return topBarAt(viewport) + ROOT;
+}
+
 /** L'écart entre deux colonnes côte à côte : celui de la grille de `Board`. */
 const GAP = px(atViewport(sheet, GRID, 'gap', 1440) ?? '0px');
 /** La largeur d'une colonne côte à côte : le panneau, moins les écarts, partagé. */
@@ -169,24 +176,24 @@ const columnContent = (panel: number, count: number) => columnWidth(panel, count
 const NARROW_COLUMN = NARROW_COLUMN_REM * ROOT;
 
 describe('le modèle : la racine, le panneau, l’écart', () => {
-  it('lit la racine à 112,5 % : 18 px le rem', () => {
-    expect(ROOT).toBe(18);
+  it('lit la racine à 100 % : 16 px le rem', () => {
+    expect(ROOT).toBe(16);
   });
 
-  it('tire le panneau de la barre latérale et de la page large : la fenêtre moins 17,5 rem, 1 125 px à 1 440 px', () => {
-    expect(panelAt(1440)).toBe(1440 - 17.5 * ROOT);
-    expect(panelAt(1440)).toBe(1125);
+  it('donne toute la largeur de la page au tableau, marges latérales de 2 rem déduites', () => {
+    expect(panelAt(1440)).toBe(1440 - 4 * ROOT);
+    expect(panelAt(1440)).toBe(1376);
     expect(GAP).toBe(0.5 * ROOT);
   });
 });
 
 describe('boardLayout : cinq colonnes, comme avant', () => {
-  it('garde les classes et le seuil d’avant les Statuts de relais', () => {
+  it('garde les cinq pistes et le sélecteur fixe sous le seuil', () => {
     expect(boardLayout(5)).toEqual({
       grid: '@min-[60rem]:grid @min-[60rem]:grid-cols-5',
       column: '@min-[60rem]:flex',
       body: null,
-      header: '@min-[60rem]:sticky @min-[60rem]:top-11',
+      header: '@min-[60rem]:sticky @min-[60rem]:top-(--topbar-height)',
       headerRow: '',
       headerIcon: '',
       title: '',
@@ -194,8 +201,8 @@ describe('boardLayout : cinq colonnes, comme avant', () => {
       cards: '@min-[36rem]:grid-cols-2 @min-[60rem]:grid-cols-1',
       card: { item: '', title: '', badges: '', priorityGlyph: '' },
       selector: '@min-[60rem]:hidden',
-      selectorGroup: 'grid grid-cols-5 gap-0.5 rounded-lg border border-line bg-well p-0.5',
-      selectorButton: 'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1.5 text-micro font-medium transition-colors',
+      selectorGroup: 'grid grid-cols-5 gap-0.5 rounded-xl border border-line bg-well p-0.5',
+      selectorButton: 'flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1.5 text-micro font-medium transition-colors',
       selectorLabel: 'text-center wrap-anywhere',
       scrolls: false,
     });
@@ -207,30 +214,31 @@ describe('boardLayout : cinq colonnes, comme avant', () => {
   });
 });
 
-describe('les seuils : 12 rem par colonne à cinq, 7,7 rem de six à huit', () => {
-  it('donne 60 rem à cinq colonnes, puis 46,2, 53,9 et 61,6 rem', () => {
-    expect(COUNTS.map((count) => Number((thresholdPx(count) / ROOT).toFixed(2)))).toEqual([60, 46.2, 53.9, 61.6]);
+describe('les seuils : 12 rem par colonne à cinq, 8,75 rem de six à huit', () => {
+  it('donne 60 rem à cinq colonnes, puis 52,5, 61,25 et 70 rem', () => {
+    expect(COUNTS.map((count) => Number((thresholdPx(count) / ROOT).toFixed(2)))).toEqual([60, 52.5, 61.25, 70]);
   });
 
-  it('fait tenir les huit colonnes côte à côte à 1 440 px, avec la place d’une barre de défilement de 15 px : 1 108,8 px pour 1 125 px', () => {
-    expect(thresholdPx(8)).toBeCloseTo(1108.8);
+  it('fait tenir les huit colonnes côte à côte à 1 440 px, avec la place d’une barre de défilement de 15 px : 1 120 px pour 1 376 px', () => {
+    expect(thresholdPx(8)).toBeCloseTo(1120);
     for (const count of COUNTS) expect(panelAt(1440) - thresholdPx(count), `${count} colonnes`).toBeGreaterThanOrEqual(15);
   });
 
-  it('donne à 1 440 px des colonnes d’environ 133 px à huit ; à cinq, 217,8 px, et 208,8 px au seuil', () => {
-    expect(columnWidth(panelAt(1440), 8)).toBeCloseTo(132.75);
-    expect(columnWidth(panelAt(1440), 5)).toBeCloseTo(217.8);
-    expect(columnWidth(thresholdPx(5), 5)).toBeCloseTo(208.8);
+  it('donne à 1 440 px des colonnes d’environ 165 px à huit ; à cinq, 268,8 px, et 185,6 px au seuil', () => {
+    expect(columnWidth(panelAt(1440), 8)).toBeCloseTo(165);
+    expect(columnWidth(panelAt(1440), 5)).toBeCloseTo(268.8);
+    expect(columnWidth(thresholdPx(5), 5)).toBeCloseTo(185.6);
   });
 
-  it('montre une colonne à la fois à 1 100 px (un panneau de 785 px), avec ou sans colonnes de relais', () => {
-    expect(panelAt(1100)).toBe(785);
-    for (const count of COUNTS) expect(panelAt(1100) >= thresholdPx(count), `${count} colonnes`).toBe(false);
+  it('sur tablette, montre une colonne à la fois sous le seuil propre au nombre de colonnes', () => {
+    expect(panelAt(880)).toBe(816);
+    for (const count of COUNTS) expect(panelAt(880) >= thresholdPx(count), `${count} colonnes`).toBe(false);
+    expect(COUNTS.filter((count) => panelAt(1100) >= thresholdPx(count))).toEqual([5, 6, 7]);
   });
 
-  it('donne au seuil au moins 130,7 px à une colonne parmi six à huit, la plus étroite à huit', () => {
+  it('donne au seuil au moins 133 px à une colonne parmi six à huit, la plus étroite à huit', () => {
     const widths = [6, 7, 8].map((count) => columnWidth(thresholdPx(count), count));
-    expect(Math.min(...widths)).toBeCloseTo(130.7, 1);
+    expect(Math.min(...widths)).toBeCloseTo(133, 1);
     expect(Math.min(...widths)).toBe(widths[2]);
   });
 });
@@ -307,8 +315,8 @@ describe.each(COUNTS)('boardLayout : %i colonnes', (count) => {
       for (const part of [layout.cards, layout.card.item, layout.card.title, layout.card.badges, layout.card.priorityGlyph]) {
         expect(conditionsOf(part).filter((condition) => conditionOf(condition).name === 'column'), part).toEqual(['@container column (width < 9.5rem)']);
       }
-      expect(valueAt(layout.cards, 'padding-inline', narrow)).toBe('calc(var(--spacing) * 0.5)');
-      expect(valueAt(layout.card.item, 'padding-inline', narrow)).toBe('calc(var(--spacing) * 1.5)');
+      expect(valueAt(layout.cards, 'padding-inline', narrow)).toBe('var(--spacing)');
+      expect(valueAt(layout.card.item, 'padding-inline', narrow)).toBe('calc(var(--spacing) * 2)');
       expect(valueAt(layout.card.title, 'hyphens', narrow)).toBe('auto');
       expect(valueAt(layout.card.priorityGlyph, 'display', narrow)).toBe('none');
       // Les pastilles : leur pictogramme masqué, et chacune peut rétrécir, donc passer elle-même à la ligne entre deux mots.
@@ -321,11 +329,11 @@ describe.each(COUNTS)('boardLayout : %i colonnes', (count) => {
       expect(descendantsAt(hidesIcon as string, 'display', roomy)).toEqual([]);
     });
 
-    it('allège la carte au seuil ; à 1 440 px, à sept et huit colonnes, pas à six (178 px de contenu) ; ni à 2 560 px, ni à une colonne seule', () => {
+    it('allège la carte au seuil et conserve la carte complète à 1 440 px, à 2 560 px et à une colonne seule', () => {
       const lightened = (sizes: Sizes) => valueAt(layout.card.priorityGlyph, 'display', sizes) === 'none';
       expect(lightened({ board: wide, column: columnContent(wide, count) })).toBe(true);
-      expect(columnContent(panelAt(1440), count)).toBeCloseTo({ 6: 178, 7: 151, 8: 130.75 }[count] as number, 1);
-      expect(lightened({ board: panelAt(1440), column: columnContent(panelAt(1440), count) })).toBe(count > 6);
+      expect(columnContent(panelAt(1440), count)).toBeCloseTo({ 6: 220.7, 7: 187.7, 8: 163 }[count] as number, 1);
+      expect(lightened({ board: panelAt(1440), column: columnContent(panelAt(1440), count) })).toBe(false);
       // 2 560 px : des colonnes de 367 px à six, 274 px à huit.
       expect(columnContent(panelAt(2560), count)).toBeGreaterThan(NARROW_COLUMN);
       expect(lightened({ board: panelAt(2560), column: columnContent(panelAt(2560), count) })).toBe(false);
@@ -371,13 +379,14 @@ describe('boardLayout : le sélecteur de plus de cinq colonnes', () => {
     lengthOf(sheet, resolved(sheet, atViewport(sheet, value, property, viewport) as string), ROOT, fontSize);
 
   /**
-   * Le bas du sélecteur collant, à cette largeur de fenêtre, refait d'après ses classes : où il colle (`top-12`, `md:top-11`, sous la barre du
+   * Le bas du sélecteur collant, à cette largeur de fenêtre, refait d'après ses classes : où il colle (sous la barre du
    * haut), ses marges (`py-1.5`), la bordure et le remplissage de sa rangée (`border`, `p-1`), et un bouton : ses marges (`py-1.5`), son nom sur
    * une ligne (`text-micro`), l'écart (`gap-0.5`), son compte (`text-xs`).
    */
   function selectorBottom(layout: BoardLayout, viewport: number): number {
     const font = (value: string) => () => lengthAt(value, 'font-size', viewport);
-    const wrapper = lengthAt(SELECTOR, 'top', viewport) + 2 * lengthAt(SELECTOR, 'padding-block', viewport);
+    expect(atViewport(sheet, SELECTOR, 'top', viewport)).toBe('var(--topbar-height)');
+    const wrapper = topBarAt(viewport) + 2 * lengthAt(SELECTOR, 'padding-block', viewport);
     const group = 2 * lengthAt(layout.selectorGroup, 'border-width', viewport) + 2 * lengthAt(layout.selectorGroup, 'padding', viewport);
     const button =
       2 * lengthAt(layout.selectorButton, 'padding-block', viewport) +
@@ -395,10 +404,9 @@ describe('boardLayout : le sélecteur de plus de cinq colonnes', () => {
     expect(valueAt(layout.header, 'position', { board: below, column: below - 2 * BORDER })).toBeUndefined();
     // L'anneau de focus de la carte (`ring-2`) déborde de 2 px au-dessus d'elle.
     const cardRing = Number(matched(/(?:^|:)ring-(\d+)(?:\s|$)/.exec(CARD), 'l’anneau de focus de la carte'));
-    // Au téléphone, la barre du haut est plus haute (`top-12`) qu'à partir de `md` (`top-11`) : 134,5 px et 130 px.
-    const needs = [375, 1440].map((viewport) => selectorBottom(layout, viewport) + cardRing);
-    expect(needs).toEqual([134.5, 130]);
-    const needed = Math.max(...needs);
+    // Inclure les 15 px d’une barre de défilement horizontale non superposée au sélecteur.
+    const needed = Math.max(...[375, 1440].map((viewport) => selectorBottom(layout, viewport) + 15 + cardRing - scrollPadding(viewport)));
+    expect(needed).toBe(77);
     for (const board of [343, below]) {
       const margin = px(valueAt(`${CARD} ${layout.card.item}`, 'scroll-margin-top', { board, column: board - 2 * BORDER }) as string);
       expect(margin, `${margin} px pour ${needed} px, à ${board} px de tableau`).toBeGreaterThanOrEqual(needed);
@@ -407,9 +415,9 @@ describe('boardLayout : le sélecteur de plus de cinq colonnes', () => {
     }
   });
 
-  it('à cinq colonnes, ne change rien à la carte : elle garde la marge d’avant (`scroll-mt-28`, Card.tsx)', () => {
+  it('à cinq colonnes, réserve au sélecteur la hauteur de plusieurs lignes', () => {
     expect(boardLayout(5).card.item).toBe('');
-    expect(valueAt(CARD, 'scroll-margin-top', 0)).toBe('calc(var(--spacing) * 28)');
+    expect(valueAt(CARD, 'scroll-margin-top', 0)).toBe('calc(var(--spacing) * 32)');
   });
 
   it('à cinq colonnes, garde sa grille de cinq boutons, qui ne défile pas : l’anneau en déborde sans être rogné', () => {
@@ -452,15 +460,16 @@ describe.each([6, 7, 8])('à %i colonnes côte à côte, au seuil, une colonne �
   /** Le pictogramme d'une colonne (`size={14}`, Column.tsx), et sa marge à droite dans la ligne de texte. */
   const HEADER_ICON = 14 + spacing('margin-right', layout.headerIcon);
   /** Un compte : chiffres tabulaires, chacun de la largeur du plus large. */
+  const counterWidth = (width: number) => Math.max(spacing('min-width', COUNTER), width + 2 * spacing('padding-inline', COUNTER));
   const digit = Math.max(...[...'0123456789'].map((d) => sans(d, { size: XS })));
   const LANGUAGES: Language[] = ['fr', 'en'];
 
-  it('lit les tailles réelles : 15,75 px pour le libellé, 13,5 px pour le reste, et des colonnes d’au moins 130,7 px, toutes étroites', () => {
-    expect([UI, XS, MICRO, BODY, SEMIBOLD, MEDIUM]).toEqual([15.75, 13.5, 13.5, 15.75, 600, 500]);
-    expect(column).toBeGreaterThanOrEqual(130.7);
+  it('lit les tailles réelles : 14 px pour le libellé, 12 px pour le reste, et des colonnes d’au moins 133 px, toutes étroites', () => {
+    expect([UI, XS, MICRO, BODY, SEMIBOLD, MEDIUM]).toEqual([14, 12, 12, 14, 600, 500]);
+    expect(column).toBeGreaterThanOrEqual(133);
     expect(sizes.column).toBeLessThan(NARROW_COLUMN);
-    expect(header).toBeGreaterThanOrEqual(115.2);
-    expect(card).toBeGreaterThanOrEqual(108.7);
+    expect(header).toBeGreaterThanOrEqual(119);
+    expect(card).toBeGreaterThanOrEqual(105);
   });
 
   /**
@@ -474,7 +483,7 @@ describe.each([6, 7, 8])('à %i colonnes côte à côte, au seuil, une colonne �
     const pieces: { gap: number; width: number }[] = [
       { gap: 0, width: HEADER_ICON },
       ...words.map((word, index) => ({ gap: index === 0 ? 0 : space.label, width: text(word, UI, SEMIBOLD) })),
-      { gap: space.body, width: countWidth },
+      { gap: space.body, width: counterWidth(countWidth) },
       ...(select === undefined ? [] : [{ gap: space.body, width: select }]),
     ];
     let lines = 1;
@@ -559,6 +568,7 @@ describe.each([6, 7, 8])('à %i colonnes côte à côte, au seuil, une colonne �
     const row = Math.max(px(atViewport(sheet, HEADER_ROW, 'min-height', 1440) as string), (lines - 1) * rowLine + lastLine);
     const xsLine = lengthOf(sheet, resolved(sheet, atViewport(sheet, TEXT.xs, 'line-height', 1440) as string), ROOT, () => XS);
     const [top, bottom, gap] = (['padding-top', 'padding-bottom', 'gap'] as const).map((property) => px(atViewport(sheet, HEADER, property, 1440) as string));
+    // Borne haute prudente. Dans Terminé, la durée répète le sélecteur et reste réservée au lecteur d’écran.
     return (top as number) + row + (gap as number) + xsLines(meta.hint(days), header) * xsLine + (bottom as number);
   }
 
@@ -575,10 +585,11 @@ describe.each([6, 7, 8])('à %i colonnes côte à côte, au seuil, une colonne �
     }
     // Ce que mesure Chromium à 1 440 px, avec moins de 100 cartes par colonne : 108 px (bdesk-pz0.4, relecture 3) ; au seuil, avec 9 999 cartes, plus.
     expect(tallest).toBeGreaterThanOrEqual(108);
-    // L'en-tête colle sous la barre du haut (`top-11`) ; l'anneau de focus (`ring-2`) déborde de la carte.
-    const stuckAt = px(valueAt(layout.header, 'top', sizes) as string);
+    // L'en-tête colle sous la barre du haut (`top-(--topbar-height)`) ; l'anneau de focus (`ring-2`) déborde de la carte.
+    expect(valueAt(layout.header, 'top', sizes)).toBe('var(--topbar-height)');
+    const stuckAt = topBarAt(1440);
     const ring = Number(matched(/(?:^|:)ring-(\d+)(?:\s|$)/.exec(CARD), 'l’anneau de focus de la carte'));
-    const needed = stuckAt + tallest + ring;
+    const needed = stuckAt + tallest + ring - scrollPadding(1440);
     const margin = px(valueAt(`${CARD} ${layout.card.item}`, 'scroll-margin-top', sizes) as string);
     expect(margin, `${margin} px pour ${needed.toFixed(2)} px`).toBeGreaterThanOrEqual(needed);
     // Pas plus qu'il ne faut : une carte remontée au clavier ne s'éloigne pas de son en-tête de plus d'une demi-rem.
@@ -593,8 +604,7 @@ describe.each([6, 7, 8])('à %i colonnes côte à côte, au seuil, une colonne �
     const failures: string[] = [];
     // Les Signaux sont nommés en français sur les cartes (`SIGNAL_KINDS`) : les deux langues sont mesurées.
     const words = [kanban.card.agent, shell.signals.kinds.drift, shell.signals.kinds.longBlockage, shell.badges.abandon, shell.badges.decline];
-    const signalsFr = [CATALOGS.fr.shell.signals.kinds.drift, CATALOGS.fr.shell.signals.kinds.longBlockage];
-    for (const value of [...words, ...signalsFr]) {
+    for (const value of words) {
       // Sur une ligne de préférence ; sinon, chaque mot tient, et la pastille, qui peut rétrécir, passe à la ligne entre deux.
       for (const word of value.split(' ')) if (badge(word) > card) failures.push(`« ${word} » (${value}) : ${badge(word).toFixed(1)} px pour ${card.toFixed(1)} px`);
     }
@@ -639,7 +649,7 @@ describe.each([6, 7, 8])('à %i colonnes côte à côte, au seuil, une colonne �
     const code = Math.max(...[0, 1, 2, 3, 4].map((priority) => text(`P${priority}`, XS)));
     const idWidth = card - 14 - 2 * unit(1.5) - code;
     for (const part of ['bdesk-', '38k.109']) expect(mono(part, { size: XS }), part).toBeLessThanOrEqual(idWidth);
-    // Avec les barres (14 px, écart `gap-1.5`), il n'aurait que 43,2 px au seuil de huit colonnes : moins que « bdesk- », coupé en trois lignes.
+    // Avec les barres et leur écart de 6 px, il ne resterait même pas assez de place pour « bdesk- ».
     expect(idWidth - 14 - unit(1.5)).toBeLessThan(mono('bdesk-', { size: XS }));
   });
 });

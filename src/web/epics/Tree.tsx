@@ -37,7 +37,11 @@ export function Tree({
 }) {
   const treeList = useT().epics.children.treeList;
   return (
-    <ul aria-label={depth === 0 ? treeList : undefined} className={cx('flex flex-col', depth > 0 && depth <= MAX_INDENT && 'ml-2.5 border-l border-line pl-2')}>
+    <ul aria-label={depth === 0 ? treeList : undefined} className={cx(
+      'flex min-w-0 flex-col',
+      depth === 0 && 'divide-y divide-line rounded-2xl border border-line bg-panel px-4 py-2 shadow-panel',
+      depth > 0 && depth <= MAX_INDENT && 'ml-1.5 border-l border-line-strong pl-1.5 sm:ml-2.5 sm:pl-2',
+    )}>
       {nodes.map(({ ticket, children }) => (
         <li key={ticket.id} className="min-w-0">
           <ChildRow

@@ -142,7 +142,7 @@ const SITES: Site[] = [
     retry: retryIn(inMain),
     loading: () => screen.findByRole('status', { name: 'Chargement des métriques' }),
     arrived: () => screen.findByRole('heading', { level: 2, name: 'Indicateurs' }),
-    title: () => screen.getByRole('heading', { level: 1, name: 'Métriques' }),
+    title: () => screen.getByRole('heading', { level: 1, name: 'Analyses' }),
     automatic: false,
   },
   {
@@ -153,7 +153,7 @@ const SITES: Site[] = [
     retry: retryIn(inMain),
     loading: () => screen.findByRole('status', { name: 'Chargement des métriques' }),
     arrived: () => screen.findByRole('heading', { level: 2, name: 'Indicateurs' }),
-    title: () => screen.getByRole('heading', { level: 1, name: 'Vue globale' }),
+    title: () => screen.getByRole('heading', { level: 1, name: 'Analyses' }),
     automatic: false,
   },
   {
@@ -243,7 +243,7 @@ const SITES: Site[] = [
     retry: retryIn(inMain),
     loading: () => within(main()).findByRole('status', { name: 'Chargement du Projet' }),
     arrived: () => screen.findByRole('heading', { level: 2, name: 'Indicateurs' }),
-    title: () => screen.getByRole('heading', { level: 1, name: 'Métriques' }),
+    title: () => screen.getByRole('heading', { level: 1, name: 'Analyses' }),
     automatic: true,
   },
   {

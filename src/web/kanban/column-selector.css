@@ -1,0 +1,19 @@
+/* Une extrémité est ombrée seulement si d'autres colonnes sont accessibles de ce côté.
+   L'anneau des boutons reste toujours entier pendant la navigation au clavier. */
+[data-column-strip][data-more-left] { --strip-left: 0.95rem; }
+[data-column-strip][data-more-right] { --strip-right: 0.95rem; }
+[data-column-strip]:not(:focus-within) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--strip-left, 0px),
+    black calc(100% - var(--strip-right, 0px)),
+    transparent
+  );
+}
+
+/* En paysage sur un petit écran, conserver la première carte entre le sélecteur et les onglets. */
+@media (max-height: 24rem) and (max-width: 47.999rem) {
+  [data-column-selector] { padding-block: 0.125rem; }
+  section[data-column] > header { padding-block: 0.25rem; }
+}

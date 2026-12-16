@@ -31,7 +31,9 @@ function Copy({ text, anonymous = false, state, copy }: {
     <div className="min-w-0">
       <button
         type="button" aria-disabled={state === 'copying'} onClick={() => copy(anonymous)}
-        className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-line bg-panel px-3 text-ui font-semibold hover:bg-hover"
+        className={anonymous
+          ? 'inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-line bg-panel px-4 text-ui font-semibold text-accent hover:bg-accent-soft'
+          : 'inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-accent px-4 text-ui font-semibold text-accent-ink hover:brightness-110'}
       >
         <Icon aria-hidden="true" size={16} />
         {state === 'copied' ? copied : action}

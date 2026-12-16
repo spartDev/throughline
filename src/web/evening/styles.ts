@@ -1,4 +1,4 @@
 export const surface = 'fixed inset-0 z-50 m-auto h-fit max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] overflow-y-auto overscroll-contain rounded-2xl bg-float text-ink shadow-float outline-none wrap-anywhere data-[state=open]:animate-[palette-in_140ms_ease-out]';
-export const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 font-semibold text-accent-ink enabled:hover:underline disabled:bg-well disabled:text-ink-2';
-export const action = 'inline-flex min-h-11 min-w-11 max-w-full items-center justify-center gap-2 rounded-lg px-2.5 py-1.5 text-ui font-semibold text-accent hover:bg-accent-soft';
-export const control = 'block w-full min-w-0 rounded-lg border border-ink-3 bg-panel px-2.5 py-2 text-[1rem] leading-6 text-ink placeholder:text-ink-3 focus:outline-2 focus:outline-offset-2 focus:outline-accent sm:text-ui';
+export const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-[.625rem] bg-accent px-4 py-2 font-semibold text-accent-ink enabled:hover:underline disabled:bg-well disabled:text-ink-2';
+export const action = 'inline-flex min-h-11 min-w-11 max-w-full items-center justify-center gap-2 rounded-[.625rem] px-2.5 py-1.5 text-ui font-semibold text-accent hover:bg-accent-soft';
+export const control = 'block w-full min-w-0 rounded-[.625rem] border border-ink-3/70 bg-panel px-3 py-2.5 text-[1rem] leading-6 text-ink placeholder:text-ink-3 focus:outline-2 focus:outline-offset-2 focus:outline-accent sm:text-ui';
