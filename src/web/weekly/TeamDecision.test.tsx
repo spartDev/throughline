@@ -46,6 +46,14 @@ async function prepareNote(linked = true, decided = false) {
   if (decided) await changeDecision(source, week, contribution(), draft);
 }
 
+async function enterDecision(user: ReturnType<typeof renderApp>['user']) {
+  await user.click(await screen.findByRole('button', { name: 'Consigner la décision' }));
+  await user.click(field('Maintenir'));
+  fill('Raison du choix', draft.reason);
+  fill('Plan initial', draft.planBefore);
+  await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+}
+
 function serve() {
   const data: ProjectLearningResponse = { projectOrigin: source.origin, epics: [], traces: [], epicCount: 1 };
   const requests = stubApi({ projects: { projects: [project], ignored: [] } });
@@ -103,6 +111,7 @@ describe('Du bilan à la décision d’équipe', () => {
     await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
     await user.click(button('Enregistrer la décision'));
     await screen.findByText('Consignée ici');
+    await waitFor(() => expect(document.activeElement).toBe(button('Copier pour l’agent de l’Epic')));
     expect(section.textContent).toContain(draft.reason);
     expect(field('Inclure l’observation et la décision').checked).toBe(false);
     expect(region('Aperçu du bilan')).toBe(baseline);
@@ -173,6 +182,36 @@ describe('Du bilan à la décision d’équipe', () => {
     expect(requests.mock.calls).toHaveLength(reads);
   });
 
+  it('propose à l’agent la cible retrouvée et ferme l’aperçu si ce rapprochement change', async () => {
+    await prepareNote(false, true);
+    const { data } = serve();
+    const { user, queryClient } = renderApp(url);
+    const preview = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Copier pour l’agent de l’Epic' }));
+      const text = region('Texte pour l’agent de l’Epic');
+      return JSON.parse(text.slice(text.indexOf('{')));
+    };
+    const { evidence, arbitrations, episode } = await preview();
+    expect(episode).toBeNull();
+    const input = parseLearning({ version: 1, episodes: [{ id: 'ventilation', evidence, arbitrations }] });
+    const update = async (...ids: string[]) => {
+      const epics = ids.map((id) => ({ id, title: 'Mesures', input }));
+      act(() => { queryClient.setQueryData(queryKeys.projectLearning(project.id), { ...data, epics }); });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await update('vent-17');
+    expect(await preview()).toMatchObject({ epic: 'vent-17', episode: 'ventilation' });
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    const copy = button('Copier le texte');
+    // Le clic peut précéder le rendu qui annonce la collision.
+    const changed = update('vent-17', 'vent-24');
+    fireEvent.click(copy);
+    await changed;
+    expect(write).not.toHaveBeenCalled();
+    expect(await preview()).toMatchObject({ epic: null, episode: null });
+    expect(contribution().episode).toBeNull();
+  });
+
   it('en anglais, maintient le plan sans inventer d’épisode ou de disponibilité, même après un refus de copie', async () => {
     setBrowserLanguages(['en']);
     await prepareNote(false);
@@ -207,11 +246,7 @@ describe('Du bilan à la décision d’équipe', () => {
     await prepareNote();
     serve();
     const { user, router } = renderApp(['/', url]);
-    await user.click(await screen.findByRole('button', { name: 'Consigner la décision' }));
-    await user.click(field('Maintenir'));
-    fill('Raison du choix', draft.reason);
-    fill('Plan initial', draft.planBefore);
-    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    await enterDecision(user);
     const unload = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(true);
@@ -239,11 +274,7 @@ describe('Du bilan à la décision d’équipe', () => {
     await prepareNote();
     const { data } = serve();
     const { user, queryClient } = renderApp(url, { languageSwitch: true });
-    await user.click(await screen.findByRole('button', { name: 'Consigner la décision' }));
-    await user.click(field('Maintenir'));
-    fill('Raison du choix', draft.reason);
-    fill('Plan initial', draft.planBefore);
-    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    await enterDecision(user);
     act(() => setBrowserLanguages(['en'], { notify: true }));
     expect(field('Reason for the decision').value).toBe(draft.reason);
     let release!: () => void;
@@ -262,6 +293,75 @@ describe('Du bilan à la décision d’équipe', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'locks');
     }
+  });
+
+  it.each([false, true])('réessaie une écriture invérifiable en protégeant la saisie suivante et toute version concurrente (%s)', async (concurrent) => {
+    await prepareNote();
+    serve();
+    const { user } = renderApp(url);
+    await enterDecision(user);
+    const key = EVENING_KEY + note.id;
+    const read = localStorage.getItem.bind(localStorage);
+    const write = vi.spyOn(localStorage, 'setItem');
+    const get = vi.spyOn(localStorage, 'getItem').mockImplementation((id) => {
+      if (id === key && write.mock.calls.some(([written]) => written === id)) throw Error('Indisponible');
+      return read(id);
+    });
+    await user.click(button('Enregistrer la décision'));
+    expect(screen.getByRole('alert').textContent).toContain('Vous pouvez réessayer');
+    get.mockRestore();
+    const first = stored();
+    expect(first.contribution?.decision?.reason).toBe(draft.reason);
+    fill('Raison du choix', 'Suite de la saisie');
+    if (concurrent) await writeNote(first, { ...first, learned: 'Autre saisie privée' });
+    fireEvent(window, new Event('focus'));
+    await user.click(button('Enregistrer la décision'));
+    if (concurrent) {
+      expect(screen.getByRole('alert').textContent).toContain('Cette contribution a changé');
+      expect(stored()).toEqual({ ...first, learned: 'Autre saisie privée' });
+    } else {
+      await screen.findByText('Suite de la saisie');
+      expect(stored().contribution?.decision).toEqual({ ...first.contribution?.decision, reason: 'Suite de la saisie' });
+    }
+  });
+
+  it('suspend le brouillon si le Projet ou le stockage manque et reprend sur la même origine', async () => {
+    await prepareNote();
+    serve();
+    const { user, queryClient } = renderApp(url);
+    await enterDecision(user);
+    const update = (...projects: Project[]) => act(() => { queryClient.setQueryData(queryKeys.projects, { projects, ignored: [] }); });
+    update();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    update({ ...project, path: '/dev/autre' });
+    await screen.findByText(/Cette contribution a changé/);
+    expect(document.body.textContent).not.toContain(observation);
+    expect(screen.queryByLabelText('Raison du choix')).toBeNull();
+    update(project);
+    await screen.findByText(observation, { selector: '[role=dialog] *' });
+    const get = vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw Error('Indisponible'); });
+    fireEvent(window, new Event('focus'));
+    expect(button('Enregistrer la décision').disabled).toBe(true);
+    get.mockRestore();
+    fireEvent(window, new Event('focus'));
+    expect(field('Raison du choix').value).toBe(draft.reason);
+    expect(button('Enregistrer la décision').disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([false, true])('ferme l’éditeur au Retour entre semaines, après confirmation si nécessaire (%s)', async (dirty) => {
+    await prepareNote();
+    serve();
+    const { user, router } = renderApp(['/p/vent/metrics?week=2026-03-16', url]);
+    await user.click(await screen.findByRole('button', { name: 'Consigner la décision' }));
+    if (dirty) fill('Raison du choix', draft.reason);
+    await act(() => router.navigate(-1));
+    if (dirty) await user.click(button('Quitter sans enregistrer'));
+    await waitFor(() => expect(router.state.location.search).toBe('?week=2026-03-16'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('modifie et retire la décision seule après rechargement et protège la copie contre un changement non signalé', async () => {

@@ -26,6 +26,7 @@ export interface DecisionDraft {
   decidedAt: string;
   availableAt: string;
   confirmed: boolean;
+  proposedAt?: string;
 }
 
 export function freshId() {
@@ -44,6 +45,8 @@ export function decisionDraft(previous: PlanDecision | undefined, now: number): 
     choice: previous?.choice ?? '', reason: previous?.reason ?? '', planBefore: previous?.planBefore ?? '',
     planAfter: previous?.planAfter ?? '', question: previous?.question ?? '', confirmed: false,
     decidedAt: localTime(new Date(previous?.decidedAt ?? now)),
+    // La même minute locale peut désigner deux instants. Garder celui de l'ouverture, même si la saisie dure.
+    proposedAt: previous ? undefined : new Date(Math.floor(now / 60_000) * 60_000).toISOString(),
     availableAt: previous?.availableAt ? localTime(new Date(previous.availableAt)) : '',
   };
 }
@@ -94,7 +97,7 @@ export function reviewDecision(draft: DecisionDraft, now: number, previous?: Pla
   if (!choice(draft.choice) || !text(reason) || !text(planBefore) || (question !== '' && !text(question))
     || (draft.choice !== 'maintain' && !text(planAfter))) return { problem: 'missing' };
   if (draft.choice !== 'maintain' && plan(planBefore) === plan(planAfter)) return { problem: 'samePlan' };
-  const decidedAt = toInstant(draft.decidedAt, previous?.decidedAt);
+  const decidedAt = toInstant(draft.decidedAt, previous?.decidedAt ?? draft.proposedAt);
   const availableAt = draft.availableAt ? toInstant(draft.availableAt, previous?.availableAt) : undefined;
   if (!validInstant(decidedAt, now) || (draft.availableAt && !validInstant(availableAt, now))) return { problem: 'dates' };
   if (availableAt && availableAt >= decidedAt) return { problem: 'order' };

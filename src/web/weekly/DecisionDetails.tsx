@@ -59,7 +59,7 @@ export function DecisionDetails({ item, projectId, epics, busy, edit, preview, r
       )}
       {status === 'mismatch' && <p className="mt-2 rounded-lg bg-danger-soft p-2 text-ui">{words.mismatch}</p>}
       <div className="mt-2 flex flex-wrap gap-x-1 gap-y-1">
-        <button type="button" className={cx(action, 'border border-line-strong bg-panel')} aria-haspopup="dialog" disabled={busy} onClick={preview}>
+        <button type="button" data-decision={item.decision.id} className={cx(action, 'border border-line-strong bg-panel')} aria-haspopup="dialog" disabled={busy} onClick={preview}>
           <ClipboardCopy size={16} aria-hidden="true" className="shrink-0" />{words.copy}
         </button>
         <button type="button" className={action} aria-haspopup="dialog" disabled={busy} onClick={edit}>
@@ -93,7 +93,7 @@ export function AgentPreview({ text, state, copy, close }: {
             <pre className="wrap-anywhere p-3 font-mono text-xs leading-5 whitespace-pre-wrap">{text}</pre>
           </div>
           {state === 'failed' && <p role="alert" className="mt-2 text-danger">{metrics.weekly.failed}</p>}
-          {state === 'copied' && <p role="status" className="mt-2 text-accent">{words.copied}</p>}
+          {state === 'copied' && <p role="status" aria-label={words.preview} className="mt-2 text-accent">{words.copied}</p>}
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Dialog.Close className={action}>{shell.common.close}</Dialog.Close>
             <button type="button" className={primary} aria-disabled={state === 'copying'} onClick={copy}>{words.send}</button>

@@ -49,6 +49,28 @@ describe('La décision prise ensemble', () => {
     ]) expect(reviewDecision({ ...draft, ...invalid }, now).problem).toBeTruthy();
   });
 
+  it('garde la minute proposée au deuxième passage à 02 h 30, même après une longue saisie', () => {
+    const at = Date.parse('2026-10-25T01:30:42.000Z');
+    const proposed = { ...decisionDraft(undefined, at), choice: 'maintain' as const, confirmed: true, reason: 'Stable', planBefore: 'Trier' };
+    expect(proposed.decidedAt).toBe('2026-10-25T02:30');
+    expect(reviewDecision(proposed, at + 7_200_000).value?.decidedAt).toBe('2026-10-25T01:30:00.000Z');
+    expect(reviewDecision({ ...proposed, decidedAt: '2026-10-25T01:15' }, at).value?.decidedAt).toBe('2026-10-24T23:15:00.000Z');
+  });
+
+  it('préserve le carnet si la décision devient future pendant l’attente du verrou', async () => {
+    const base = prepare(note, form, [project])!;
+    await writeNote(null, base);
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request: (_key: string, write: () => unknown) => { vi.setSystemTime(Date.parse('2026-03-29T01:09:59Z')); return write(); },
+    } });
+    try {
+      expect(await changeDecision(project, week, seen(), draft)).toBe('failed');
+      expect(readBook()).toEqual({ notes: [base], problem: null });
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
   it('garde la preuve, ses identifiants et les corrections privées puis retire la décision seule', async () => {
     const base = prepare(note, form, [project])!;
     await writeNote(null, base);

@@ -1,9 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Confirm } from '../evening/Confirm';
 import { ContributionDetails } from '../evening/ContributionDetails';
-import { changeDecision, type ContributionView, proofFits } from '../evening/contributions';
+import { changeDecision, type ContributionView, type DecisionAttempt, proofFits, sameContribution } from '../evening/contributions';
 import { choices, type DecisionDraft, decisionDraft, reviewDecision, textLimit } from '../evening/decision';
 import { action, control, primary, surface } from '../evening/styles';
 import { useDraftGuard } from '../evening/useDraftGuard';
@@ -12,13 +13,11 @@ import { cx } from '../lib/cx';
 import { focusContainer, focusElement } from '../lib/focus';
 import { browserTimeZone } from '../lib/instant';
 import { dialogOverlay } from '../ui/dialog';
-import type { Scope } from './Contributions';
+import { currentLearning, type Scope, useDecisionSession } from './DecisionSession';
 
 interface Props {
   item: ContributionView;
   scope: Scope;
-  current: boolean;
-  close: () => void;
 }
 
 function Fields({ draft, update, zone }: {
@@ -80,7 +79,10 @@ function Fields({ draft, update, zone }: {
 }
 
 /** L'instantané relu et la saisie vivent en dehors de la liste, même si une notification remplace la contribution. */
-export function DecisionEditor({ item, scope, current, close }: Props) {
+export function DecisionEditor({ item, scope }: Props) {
+  const client = useQueryClient();
+  const { review, show } = useDecisionSession();
+  const close = () => show(undefined);
   const { evening, shell } = useT();
   const words = evening.decision;
   const [from] = useState(() => document.activeElement);
@@ -89,7 +91,15 @@ export function DecisionEditor({ item, scope, current, close }: Props) {
   const [discard, setDiscard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'failed' | 'conflict' | 'unverified'>();
-  const dirty = JSON.stringify(initial) !== JSON.stringify(draft) || error === 'unverified';
+  const attempt = useRef<DecisionAttempt | undefined>(undefined);
+  const pending = attempt.current;
+  const dirty = JSON.stringify(initial) !== JSON.stringify(draft) || !!pending;
+  const live = review?.scope;
+  const sameProject = live?.id === scope.id && live.listedOrigin === scope.origin
+    && (live.learningOrigin === undefined || live.learningOrigin === scope.origin);
+  // Une lecture temporairement impossible suspend la saisie. Seule la même version peut la réactiver.
+  const current = sameProject && live.origin === scope.origin && live.zone === scope.zone && live.monday === scope.monday
+    && !!review?.items.some((entry) => sameContribution(entry, item) || (pending && sameContribution(entry, pending.item)));
   const blocker = useDraftGuard(dirty);
   const blocking = blocker.state === 'blocked' && !busy;
   const active = useRef(current);
@@ -98,7 +108,7 @@ export function DecisionEditor({ item, scope, current, close }: Props) {
     return () => { active.current = false; };
   }, [current]);
 
-  const { problem } = reviewDecision(draft, Date.now(), item.decision);
+  const { problem } = reviewDecision(draft, Date.now(), pending?.item.decision ?? item.decision);
   const fits = proofFits(item);
   const conflict = error === 'conflict' || !current;
   const message = conflict ? words.conflict : !fits ? words.tooLong : error ? evening[error]
@@ -113,14 +123,23 @@ export function DecisionEditor({ item, scope, current, close }: Props) {
   async function save() {
     const { id, origin, monday, zone } = scope;
     if (!origin || problem || busy || conflict || !fits) return;
-    const safe = () => active.current && zone === browserTimeZone();
+    const safe = () => active.current && zone === browserTimeZone() && !!currentLearning(client, scope);
     if (!safe()) return setError('conflict');
     setBusy(true);
-    const result = await changeDecision({ id, origin }, monday, item, draft, safe);
+    const result = await changeDecision({ id, origin }, monday, item, draft, safe, {
+      pending, remember: (next) => { attempt.current = next; },
+    });
     setBusy(false);
     if (result === 'ok') close();
     else setError(result);
   }
+
+  const confirmation = (discard || blocking) && (
+    <Confirm intent={pending ? 'unverified' : 'discard'}
+      cancel={() => { setDiscard(false); if (blocking) blocker.reset(); }}
+      accept={() => { if (blocking) blocker.proceed(); close(); }} />
+  );
+  if (!review) return confirmation;
 
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) cancel(); }}>
@@ -135,7 +154,10 @@ export function DecisionEditor({ item, scope, current, close }: Props) {
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (!focusElement(from)) focusContainer(document.getElementById('weekly-copy'));
+            const id = attempt.current?.item.decision?.id;
+            const action = id ? document.querySelector(`[data-decision="${id}"]`) : null;
+            if (focusElement(action)) action?.scrollIntoView?.({ block: 'nearest' });
+            else if (!focusElement(from)) focusContainer(document.getElementById('weekly-copy'));
           }}>
           <div className="flex min-w-0 items-center justify-between gap-2">
             <Dialog.Title className="text-xl font-bold">{item.decision ? words.edit : words.record}</Dialog.Title>
@@ -147,7 +169,7 @@ export function DecisionEditor({ item, scope, current, close }: Props) {
           <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <fieldset className="flex min-w-0 flex-col gap-3" disabled={busy}>
               {!conflict && <div className="min-w-0 rounded-xl bg-well p-3"><ContributionDetails item={item} /></div>}
-              {fits && <Fields draft={draft} update={setDraft} zone={scope.zone} />}
+              {sameProject && fits && <Fields draft={draft} update={setDraft} zone={scope.zone} />}
             </fieldset>
             {message && <p role="alert" className="mt-2 rounded-lg bg-danger-soft p-2 text-ui text-ink">{message}</p>}
             <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -155,11 +177,7 @@ export function DecisionEditor({ item, scope, current, close }: Props) {
               <button type="submit" className={primary} disabled={!!problem || conflict || !fits || busy}>{busy ? evening.saving : words.save}</button>
             </div>
           </form>
-          {(discard || blocking) && (
-            <Confirm intent={error === 'unverified' ? 'unverified' : 'discard'}
-              cancel={() => { setDiscard(false); if (blocking) blocker.reset(); }}
-              accept={() => { if (blocking) blocker.proceed(); else close(); }} />
-          )}
+          {confirmation}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

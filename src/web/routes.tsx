@@ -11,6 +11,7 @@ import { ProjectGate } from './pages/ProjectGate';
 import { RouteError } from './pages/RouteError';
 import { METRICS_PARAMS, paths } from './paths';
 import { AppShell } from './shell/AppShell';
+import { DecisionSession } from './weekly/DecisionSession';
 
 /** L'ancienne adresse de « À regarder » tous Projets confondus, devenue l'accueil. */
 function RedirectToHome() {
@@ -55,7 +56,7 @@ export const routes: RouteObject[] = [
           { path: 'signals', element: <RedirectToHome /> },
           {
             path: 'p/:projectId',
-            element: <ProjectGate />,
+            element: <DecisionSession><ProjectGate /></DecisionSession>,
             children: [
               { index: true, element: <RedirectToKanban /> },
               {

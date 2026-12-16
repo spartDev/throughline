@@ -100,10 +100,21 @@ export async function withdraw(project: Destination, monday: string, seen: Contr
 
 export const proofFits = (item: ContributionView) => item.observation.length <= textLimit && item.reference.length <= textLimit;
 
+/** Le formulaire peut reconnaître son écriture sans jamais recevoir la note privée. */
+export interface DecisionAttempt {
+  item: ContributionView;
+  matches: (other: Note) => boolean;
+}
+
 /** Garder la dernière version privée, mais refuser toute autre version de la contribution relue. */
-export async function changeDecision(project: Destination, monday: string, seen: ContributionView, draft?: DecisionDraft, stillCurrent?: () => boolean) {
-  const note = current(project, monday, seen);
+export async function changeDecision(
+  project: Destination, monday: string, seen: ContributionView, draft?: DecisionDraft, stillCurrent?: () => boolean,
+  retry?: { pending?: DecisionAttempt; remember: (attempt: DecisionAttempt) => void },
+) {
+  const pending = retry?.pending;
+  const note = current(project, monday, pending?.item ?? seen);
   if (typeof note === 'string') return note;
+  if (pending && !pending.matches(note)) return 'conflict' as const;
   const { day, observation, sourceKind, reference, context, decision } = note.contribution;
   const snapshot = { day, observation, sourceKind, reference, context, revision: freshId() };
   if (!draft) {
@@ -113,7 +124,15 @@ export async function changeDecision(project: Destination, monday: string, seen:
   const { value } = reviewDecision(draft, Date.now(), decision);
   if (!value || !proofFits(seen)) return 'failed' as const;
   const next = { id: decision?.id ?? 'a-' + freshId(), evidenceId: decision?.evidenceId ?? 'e-' + freshId(), ...value };
-  return writeNote(note, { ...note, version: 3, contribution: { ...snapshot, decision: next } }, undefined, stillCurrent);
+  // Une vérification tardive peut suffire. Si la saisie a continué, garder les identifiants déjà écrits.
+  if (pending && JSON.stringify(decisionView(next)) === JSON.stringify(pending.item.decision)) return 'ok' as const;
+  const after = { ...note, version: 3 as const, contribution: { ...snapshot, decision: next } };
+  const result = await writeNote(note, after, undefined, stillCurrent);
+  if (retry && (result === 'unverified' || result === 'ok')) {
+    const expected = JSON.stringify(after);
+    retry.remember({ item: viewOf(after.contribution), matches: (other) => JSON.stringify(other) === expected });
+  }
+  return result;
 }
 
 /** Le retrait de quatre espaces forme un bloc littéral Markdown, y compris pour les retours à la ligne collés. */

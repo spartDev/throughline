@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { MoonStar, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ProjectLearning } from '../../domain/weekly';
@@ -12,30 +13,14 @@ import { focusContainer } from '../lib/focus';
 import { browserTimeZone } from '../lib/instant';
 import { keepFocusIn } from '../lib/zoneFocus';
 import { DecisionDetails } from './DecisionDetails';
-import { agentText, type Decided, hasDecision } from './decisionHandoff';
-
-export interface Scope {
-  id: string;
-  origin?: string;
-  monday: string;
-  zone: string;
-}
-
-export interface Editing {
-  item: ContributionView;
-  scope: Scope;
-  stale?: boolean;
-}
-
-export interface Editor {
-  editing?: Editing;
-  setEditing: (value?: Editing) => void;
-}
+import { DecisionEditor } from './DecisionEditor';
+import { agentText, type Decided, hasDecision, locateDecision } from './decisionHandoff';
+import { currentLearning, type Scope, useDecisionSession } from './DecisionSession';
 
 interface Selection {
   items: ContributionView[];
   chosen: Set<string>;
-  feedback?: 'changed' | 'withdrawn' | 'removed' | 'conflict' | 'failed' | 'unverified';
+  feedback?: 'changed' | 'targetChanged' | 'withdrawn' | 'removed' | 'conflict' | 'failed' | 'unverified';
 }
 
 /** Une révision disparue ou réécrite perd sa coche. La revoir plus tard ne la rétablit pas. */
@@ -50,12 +35,22 @@ function reconcile(previous: Selection, items: ContributionView[]): Selection {
   return { items, chosen, feedback: chosen.size < previous.chosen.size ? 'changed' : replaced ? undefined : previous.feedback };
 }
 
+interface Handoff {
+  item: Decided;
+  status: ReturnType<typeof locateDecision>;
+}
+
+const sameTarget = (agent: Handoff, epics: ProjectLearning['epics']) =>
+  JSON.stringify(locateDecision(agent.item, epics)) === JSON.stringify(agent.status);
+
 const focusShare = () => focusContainer(document.getElementById('weekly-copy'));
 const keepShareFocus = keepFocusIn(focusShare);
 const present = (items: ContributionView[], seen: ContributionView) => items.some((item) => sameContribution(item, seen));
 
 /** Les cases et le texte ont la même durée de vie que la semaine affichée. */
-export function useContributions(scope: Scope, epics: ProjectLearning['epics'], { editing, setEditing }: Editor) {
+export function useContributions(scope: Scope, epics: ProjectLearning['epics']) {
+  const client = useQueryClient();
+  const { open, show, publish } = useDecisionSession();
   const { id, origin, monday, zone } = scope;
   const t = useT();
   const { evening } = t;
@@ -63,7 +58,7 @@ export function useContributions(scope: Scope, epics: ProjectLearning['epics'], 
   const read = useCallback(() => origin && zone === browserTimeZone() ? readContributions({ id, origin }, monday) : [], [id, origin, monday, zone]);
   const [selection, setSelection] = useState<Selection>(() => ({ items: read(), chosen: new Set() }));
   const [confirmation, setConfirmation] = useState<{ item: ContributionView; decisionOnly: boolean }>();
-  const [agent, setAgent] = useState<Decided>();
+  const [agent, setAgent] = useState<Handoff>();
   const [busy, setBusy] = useState(false);
   const { items, chosen, feedback } = selection;
   const heading = useId();
@@ -77,17 +72,23 @@ export function useContributions(scope: Scope, epics: ProjectLearning['epics'], 
     setSelection((current) => reconcile(current, latest));
     return latest;
   }, [read]);
-  // La saisie survit à la disparition de l'instantané. Ne jamais rattacher le brouillon à une autre lecture.
+  // L'aperçu reste celui qui a été relu, y compris si une nouvelle lecture de l'Epic change la cible.
+  const targetChanged = agent && !sameTarget(agent, epics);
+  const verified = agent && !targetChanged && present(items, agent.item);
   useLayoutEffect(() => {
-    if (editing && !editing.stale && !present(items, editing.item)) setEditing({ ...editing, stale: true });
-    if (agent && !present(items, agent)) {
+    if (agent && !verified) {
       setAgent(undefined);
-      setSelection((current) => ({ ...current, feedback: 'changed' }));
+      setSelection((current) => ({ ...current, feedback: targetChanged ? 'targetChanged' : 'changed' }));
     }
-  }, [editing, setEditing, items, agent]);
+  }, [agent, verified, targetChanged]);
   useLayoutEffect(() => {
-    if (!editing) refresh();
-  }, [editing, refresh]);
+    if (!open) return;
+    publish({ scope, items });
+    return () => publish(undefined);
+  }, [open, publish, scope, items]);
+  useLayoutEffect(() => {
+    if (!open) refresh();
+  }, [open, refresh]);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith(EVENING_KEY)) refresh();
@@ -114,7 +115,7 @@ export function useContributions(scope: Scope, epics: ProjectLearning['epics'], 
   async function remove({ item, decisionOnly }: NonNullable<typeof confirmation>) {
     setConfirmation(undefined);
     if (!origin) return;
-    const safe = () => active.current && zone === browserTimeZone();
+    const safe = () => active.current && zone === browserTimeZone() && !!currentLearning(client, scope);
     setBusy(true);
     const result = decisionOnly ? await changeDecision({ id, origin }, monday, item, undefined, safe)
       : await withdraw({ id, origin }, monday, item, safe);
@@ -127,27 +128,30 @@ export function useContributions(scope: Scope, epics: ProjectLearning['epics'], 
   /** L'événement storage peut arriver après le clic. Relire sans attendre, avant toute écriture du presse-papiers. */
   function verify() {
     if (!chosen.size) return true;
-    const next = reconcile(selection, read());
+    const next = reconcile(selection, currentLearning(client, scope) ? read() : []);
     if (next.chosen.size === chosen.size) return !busy;
     setSelection(next);
     return false;
   }
 
-  function verifyItem(item: ContributionView) {
+  function verifyItem(item: ContributionView, handoff?: Handoff) {
     if (busy) return false;
-    const latest = read();
-    if (present(latest, item)) return true;
-    setSelection((current) => ({ ...reconcile(current, latest), feedback: 'changed' }));
+    const data = currentLearning(client, scope);
+    const latest = data ? read() : [];
+    const changed = handoff && data && !sameTarget(handoff, data.epics);
+    if (!changed && present(latest, item)) return true;
+    setSelection((current) => ({ ...reconcile(current, latest), feedback: changed ? 'targetChanged' : 'changed' }));
     setAgent(undefined);
     return false;
   }
 
   function edit(item: ContributionView) {
-    if (verifyItem(item)) setEditing({ item, scope });
+    if (!open && verifyItem(item)) show(<DecisionEditor item={item} scope={scope} />);
   }
 
-  const preview = agent && present(items, agent) ? {
-    text: agentText(agent, t), verify: () => verifyItem(agent), close: () => setAgent(undefined),
+  const preview = agent && verified ? {
+    text: agentText(typeof agent.status === 'object' ? { ...agent.item, episode: agent.status } : agent.item, t),
+    verify: () => verifyItem(agent.item, agent), close: () => setAgent(undefined),
   } : undefined;
   const text = contributionsText(items.filter((item) => chosen.has(item.revision)), t);
   const panel = (
@@ -166,7 +170,7 @@ export function useContributions(scope: Scope, epics: ProjectLearning['epics'], 
                 {hasDecision(item) && (
                   <DecisionDetails item={item} epics={epics} projectId={id} busy={busy}
                     edit={() => edit(item)}
-                    preview={() => { if (verifyItem(item)) setAgent(item); }}
+                    preview={() => { if (verifyItem(item)) setAgent({ item, status: locateDecision(item, epics) }); }}
                     remove={() => setConfirmation({ item, decisionOnly: true })} />
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -192,7 +196,9 @@ export function useContributions(scope: Scope, epics: ProjectLearning['epics'], 
       {feedback === 'withdrawn' || feedback === 'removed' ? (
         <p role="status" aria-label={words.from} className="text-ui text-ink-2">{feedback === 'removed' ? evening.decision.removed : words.withdrawn}</p>
       ) : feedback ? (
-        <p role="alert" className="rounded-lg bg-danger-soft p-2 text-ink">{feedback === 'changed' ? words.changed : evening[feedback]}</p>
+        <p role="alert" className="rounded-lg bg-danger-soft p-2 text-ink">{
+          feedback === 'changed' ? words.changed : feedback === 'targetChanged' ? evening.decision.targetChanged : evening[feedback]
+        }</p>
       ) : null}
       {confirmation && (
         <Confirm intent={confirmation.decisionOnly ? 'decision' : 'withdraw'} fallbackFocus={focusShare}

@@ -7,9 +7,9 @@ import type { Project } from '../data/types';
 import { useLanguage, useT } from '../i18n';
 import { focusContainer, focusIsAdrift } from '../lib/focus';
 import { SectionTitle } from '../pages/Page';
-import { type Editing, type Editor, type Scope, useContributions } from './Contributions';
+import { useContributions } from './Contributions';
 import { AgentPreview } from './DecisionDetails';
-import { DecisionEditor } from './DecisionEditor';
+import type { Scope } from './DecisionSession';
 
 type Target = 'full' | 'anonymous' | 'agent';
 
@@ -51,11 +51,11 @@ function Copy({ text, anonymous = false, state, copy }: {
 
 interface Texts { full: string; anonymous: string; epics: ProjectLearning['epics'] }
 
-function Copies({ scope, epics, editor, full, anonymous, result, write }: Texts & {
-  scope: Scope; editor: Editor; result?: Result; write: (target: Target, text: string) => void;
+function Copies({ scope, epics, full, anonymous, result, write }: Texts & {
+  scope: Scope; result?: Result; write: (target: Target, text: string) => void;
 }) {
   const words = useT().metrics.weekly;
-  const contributions = useContributions(scope, epics, editor);
+  const contributions = useContributions(scope, epics);
   const { preview } = contributions;
   const complete = contributions.text ? [full, contributions.text].join('\n\n') : full;
 
@@ -98,10 +98,9 @@ export function ReviewCopies({ project, week, learningOrigin, epics, full, anony
   // Les faits et la liste des Projets peuvent se rafraîchir séparément, y compris à la reconnexion.
   const listedOrigin = projectOrigin(project);
   const origin = learningOrigin === listedOrigin ? learningOrigin : undefined;
-  const scope = { id: project.id, origin, monday: week.from, zone: week.timeZone };
-  const scopeKey = JSON.stringify([scope, language, listedOrigin, learningOrigin]);
+  const scope = { id: project.id, listedOrigin, learningOrigin, origin, monday: week.from, zone: week.timeZone };
+  const scopeKey = JSON.stringify([scope, language]);
   const [result, setResult] = useState<Result>();
-  const [editing, setEditing] = useState<Editing>();
   const changed = result && result.state !== 'copying' && result.scope !== scopeKey;
   const writing = useRef(false);
   const { hash, key } = useLocation();
@@ -140,12 +139,8 @@ export function ReviewCopies({ project, week, learningOrigin, epics, full, anony
   return (
     <>
       {changed && result.state === 'failed' && <p role="alert" className="text-danger">{words.previousFailed}</p>}
-      <Copies key={scopeKey} scope={scope} epics={epics} editor={{ editing, setEditing }}
+      <Copies key={scopeKey} scope={scope} epics={epics}
         full={full} anonymous={anonymous} result={changed ? undefined : result} write={copy} />
-      {editing && (
-        <DecisionEditor item={editing.item} scope={editing.scope} close={() => setEditing(undefined)}
-          current={!editing.stale && JSON.stringify(scope) === JSON.stringify(editing.scope)} />
-      )}
     </>
   );
 }

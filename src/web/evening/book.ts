@@ -103,13 +103,15 @@ function sameProof(a: Contribution, b: Contribution) {
 /** Une clé par note, y compris entre onglets. Comparer à la version réellement lue avant d'écrire ou de supprimer. */
 export async function writeNote(before: Note | null, after: Note | null, pending?: Note, stillCurrent?: () => boolean): Promise<Result> {
   const id = before?.id ?? after?.id;
-  if (!id || (after && (after.id !== id || !valid(after)))) return 'failed';
+  if (!id || (after && after.id !== id)) return 'failed';
   if (before?.contribution && after?.contribution && (before.version === 3 || after.version === 3)
     && !sameProof(before.contribution, after.contribution)) return 'failed';
   const key = EVENING_KEY + id;
   const write = (): Result => withStorage<Result>((storage) => {
     // L'origine du Projet peut être devenue incertaine pendant l'attente d'un verrou.
     if (stillCurrent && !stillCurrent()) return 'conflict';
+    // L'horloge a pu reculer : une décision devenue future rendrait toute la note illisible.
+    if (after && !valid(after)) return 'failed';
     const current = storage.getItem(key);
     // Au réessai, l'écriture précédente peut déjà être là. Si le texte a évolué depuis,
     // remplacer cette version précise, jamais celle qu'un autre onglet aurait modifiée.
