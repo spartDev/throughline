@@ -1,6 +1,7 @@
 import type { CivilDay } from '../../domain/calendar';
 import type { IssueEpic, Project } from '../data/types';
 import { isInvisibleText } from '../lib/invisibleText';
+import type { PlanDecision } from './decision';
 
 export { projectOrigin } from '../../shared/project-origin';
 
@@ -41,9 +42,14 @@ export interface Contribution {
   observation: string;
   sourceKind: SourceKind;
   reference: string;
+  decision?: PlanDecision;
 }
 
-export type Note = ({ version: 1; contribution?: never } | { version: 2; contribution: Contribution }) & {
+export type Note = (
+  | { version: 1; contribution?: never }
+  | { version: 2; contribution: Contribution }
+  | { version: 3; contribution: Contribution & { decision: PlanDecision } }
+) & {
   id: string;
   created: number;
   day: CivilDay;

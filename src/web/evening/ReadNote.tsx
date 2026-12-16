@@ -146,18 +146,18 @@ function ForReview({ note, projects, prepare, withdraw, today, prepared }: Omit<
               <Check size={16} aria-hidden="true" />{words.saved}
             </p>
           )}
-          <p className="mt-2 text-ui text-ink-2">{words.local(metrics.weekly.share)}</p>
+          <p className="mt-2 text-ui text-ink-2">{item.decision ? evening.decision.locked : words.local(metrics.weekly.share)}</p>
         </>
       ) : !problem && <p className="text-ui text-ink-2">{words.hint}</p>}
       {problem && <p className="mt-1 text-ui font-medium text-ink-2">{problem}</p>}
       <div className="mt-1 flex flex-wrap items-center gap-x-1">
         {item && known && !problem && (
-          <SignalsLink to={{ pathname: paths.metrics(known.id), search: new URLSearchParams({ week: monday }).toString() }}
+          <SignalsLink to={{ pathname: paths.metrics(known.id), search: new URLSearchParams({ week: monday }).toString(), hash: '#weekly-copy' }}
             className={cx(action, 'border border-line-strong bg-panel')}>
             {words.see}<ArrowUpRight size={16} aria-hidden="true" />
           </SignalsLink>
         )}
-        {available.length > 0 && !wrongWeek && (
+        {available.length > 0 && !wrongWeek && !item?.decision && (
           <button type="button" className={cx(action, !item && 'border border-line-strong bg-panel')} onClick={prepare}>
             {item ? <Pencil size={15} aria-hidden="true" /> : <CalendarDays size={16} aria-hidden="true" />}
             {item ? words.edit : words.prepare}

@@ -1,0 +1,329 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseLearning } from '../../domain/learning-input';
+import { queryKeys } from '../data/hooks';
+import type { Project, ProjectLearningResponse } from '../data/types';
+import { EVENING_KEY, readBook, writeNote } from '../evening/book';
+import { changeDecision, contributionDraft, prepare, readContributions } from '../evening/contributions';
+import { type Note, projectOrigin } from '../evening/notes';
+import { withAsyncTimeout } from '../test/asyncTimeout';
+import { installFakeEventSource } from '../test/eventSource';
+import { setBrowserLanguages } from '../test/languages';
+import { renderApp, stubApi } from '../test/render';
+import { withTimeZone } from '../test/timeZone';
+
+withAsyncTimeout(5_000);
+withTimeZone('Europe/Paris');
+const now = new Date('2026-03-30T10:05:00Z');
+const project: Project = { id: 'vent', name: 'Les moulins', path: '/dev/moulins', prefix: 'vent', mode: 'embedded', status: 'ok' };
+const source = { ...project, origin: projectOrigin(project), canLink: true };
+const week = '2026-03-23';
+const url = '/p/vent/metrics?week=' + week;
+const note: Note = {
+  id: 'ma-cle-privee', version: 1, day: '2026-03-26', created: 10, learned: 'Premier texte confidentiel', decisions: 'Choix confidentiel',
+  questions: [{ text: 'Demander au voisin ?', resolved: false }],
+  context: { project: project.id, origin: source.origin, episode: { epic: 'vent-5', id: 'vitesse' } },
+};
+const observation = 'Le relevé varie de 3 à 9.';
+const reference = 'Feuille 87';
+const draft = {
+  choice: 'adjust' as const, reason: 'Les rafales faussent le relevé.', planBefore: 'Mesurer à midi', planAfter: 'Faire la moyenne',
+  question: 'Quel écart demain ?', decidedAt: '2026-03-30T11:35', availableAt: '2026-03-27T12:40', confirmed: true,
+};
+const contribution = () => readContributions(source, week)[0]!;
+const stored = () => readBook().notes[0]!;
+const changed = () => fireEvent(window, new StorageEvent('storage', { key: EVENING_KEY + note.id }));
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+const fill = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+const region = (name: string) => screen.getByRole('region', { name }).textContent!;
+const secrets = [note.id, note.learned, note.decisions, note.questions[0]!.text, project.path, source.origin];
+
+async function prepareNote(linked = true, decided = false) {
+  const base = linked ? note : { ...note, context: { ...note.context!, episode: null } };
+  const form = { ...contributionDraft(base, [source]), sourceKind: 'metric' as const, observation, reference };
+  await writeNote(null, prepare(base, form, [source])!);
+  if (decided) await changeDecision(source, week, contribution(), draft);
+}
+
+function serve() {
+  const data: ProjectLearningResponse = { projectOrigin: source.origin, epics: [], traces: [], epicCount: 1 };
+  const requests = stubApi({ projects: { projects: [project], ignored: [] } });
+  const fallback = requests.getMockImplementation()!;
+  requests.mockImplementation(async (input) => input === '/api/projects/vent/learning' ? Response.json(data) : fallback(input));
+  return { data, requests };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now });
+  installFakeEventSource();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('Du bilan à la décision d’équipe', () => {
+  it('consigne au clavier depuis une observation décochée, puis copie uniquement à la demande', async () => {
+    await prepareNote();
+    const { requests } = serve();
+    const { user, router } = renderApp(url + '#weekly-copy', { strict: true });
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const section = await screen.findByRole('region', { name: 'Du Brief du soir' });
+    expect(document.activeElement).toBe(within(section).getByRole('heading'));
+    const reads = requests.mock.calls.length;
+    await user.click(screen.getByText('Aperçu du bilan'));
+    await user.click(screen.getByText('Aperçu de la version anonyme'));
+    const baseline = region('Aperçu du bilan');
+    const anonymous = region('Aperçu de la version anonyme');
+    expect(field('Inclure dans le bilan').checked).toBe(false);
+    button('Consigner la décision').focus();
+    await user.keyboard('{Enter}');
+    const editor = screen.getByRole('dialog');
+    expect(editor.textContent).toContain(observation);
+    expect(editor.textContent).toContain(reference);
+    const options = screen.getAllByRole<HTMLInputElement>('radio');
+    expect(options).toHaveLength(5);
+    expect(options.some((radio) => radio.checked)).toBe(false);
+    expect(field('Date de la décision').value).toBe('2026-03-30T12:05');
+    expect(field('Preuve disponible le').value).toBe('');
+    await user.click(field('Ajuster'));
+    fill('Raison du choix', draft.reason);
+    fill('Plan initial', draft.planBefore);
+    fill('Nouveau plan', draft.planBefore);
+    expect(screen.getByRole('alert').textContent).toContain('ce qui change');
+    fill('Nouveau plan', draft.planAfter);
+    fill('Que vérifier ensuite ?', draft.question);
+    fill('Date de la décision', draft.decidedAt);
+    fill('Preuve disponible le', draft.decidedAt);
+    expect(screen.getByRole('alert').textContent).toContain('avant la décision');
+    fill('Preuve disponible le', draft.availableAt);
+    expect(button('Enregistrer la décision').disabled).toBe(true);
+    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    await user.click(button('Enregistrer la décision'));
+    await screen.findByText('Consignée ici');
+    expect(section.textContent).toContain(draft.reason);
+    expect(field('Inclure l’observation et la décision').checked).toBe(false);
+    expect(region('Aperçu du bilan')).toBe(baseline);
+    expect(write).not.toHaveBeenCalled();
+    await user.click(field('Inclure l’observation et la décision'));
+    const complete = region('Aperçu du bilan');
+    expect(region('Aperçu de la version anonyme')).toBe(anonymous);
+    for (const text of [observation, reference, draft.reason, draft.planBefore, draft.planAfter, draft.question, 'Ajuster']) {
+      expect(complete).toContain(text);
+      expect(anonymous).not.toContain(text);
+    }
+    await user.click(button('Copier le bilan'));
+    expect(write).toHaveBeenLastCalledWith(complete);
+    await user.click(button('Copier la version anonyme'));
+    expect(write).toHaveBeenLastCalledWith(anonymous);
+    await user.click(button('Copier pour l’agent de l’Epic'));
+    const preview = region('Texte pour l’agent de l’Epic');
+    expect(write).toHaveBeenCalledTimes(2);
+    for (const secret of [...secrets, contribution().revision]) {
+      expect(complete).not.toContain(secret);
+      expect(preview).not.toContain(secret);
+      expect(JSON.stringify(router.state.location)).not.toContain(secret);
+      expect(JSON.stringify(requests.mock.calls)).not.toContain(secret);
+    }
+    expect(complete).not.toContain(contribution().decision!.id);
+    await user.click(button('Copier le texte'));
+    expect(write).toHaveBeenLastCalledWith(preview);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Retrouvée sur l’Epic')).toBeNull();
+    expect(requests.mock.calls).toHaveLength(reads);
+    expect(contribution().decision).toMatchObject({ decidedAt: '2026-03-30T09:35:00.000Z', availableAt: '2026-03-27T11:40:00.000Z' });
+  });
+
+  it('retrouve le fragment relu après la semaine et perd le rapprochement si la preuve ou l’origine change', async () => {
+    await prepareNote(true, true);
+    const { data, requests } = serve();
+    const { user, queryClient } = renderApp(url + '&range=90d#weekly-copy');
+    await screen.findByText('Consignée ici');
+    const reads = requests.mock.calls.length;
+    await user.click(button('Copier pour l’agent de l’Epic'));
+    const preview = region('Texte pour l’agent de l’Epic');
+    const json = JSON.parse(preview.slice(preview.indexOf('{')));
+    await user.click(button('Fermer'));
+    const box = field('Inclure l’observation et la décision');
+    await user.click(box);
+    const update = (origin: string, reference: string) => {
+      const entry = { id: json.episode, evidence: [{ ...json.evidence[0], reference }], arbitrations: json.arbitrations };
+      const input = parseLearning({ version: 1, episodes: [entry] });
+      expect(input.invalid).toBe(false);
+      const epics = [{ id: json.epic, title: 'Mesures', input }];
+      act(() => { queryClient.setQueryData(queryKeys.projectLearning(project.id), { ...data, epics, projectOrigin: origin }); });
+    };
+    update(source.origin, reference);
+    await screen.findByText('Retrouvée sur l’Epic');
+    const area = within(screen.getByRole('region', { name: 'Du Brief du soir' }));
+    expect(area.getByRole('link').getAttribute('href')).toBe('/p/vent/epics?epic=vent-5&episode=vitesse&week=2026-03-23&range=90d');
+    expect(document.activeElement).toBe(box);
+    expect(region('Faits de la semaine')).not.toContain(draft.reason);
+    update(source.origin, 'Feuille 88');
+    await screen.findByText(/Des identifiants/);
+    expect(screen.queryByText('Retrouvée sur l’Epic')).toBeNull();
+    update('0000000000000000', reference);
+    await waitFor(() => expect(screen.queryByText('Du Brief du soir')).toBeNull());
+    expect(document.body.textContent).not.toContain(draft.reason);
+    update(source.origin, reference);
+    await screen.findByText('Retrouvée sur l’Epic');
+    expect(field('Inclure l’observation et la décision').checked).toBe(false);
+    expect(requests.mock.calls).toHaveLength(reads);
+  });
+
+  it('en anglais, maintient le plan sans inventer d’épisode ou de disponibilité, même après un refus de copie', async () => {
+    setBrowserLanguages(['en']);
+    await prepareNote(false);
+    serve();
+    const { user } = renderApp(url, { languageSwitch: true });
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new DOMException('Refus')).mockResolvedValue(undefined);
+    await user.click(await screen.findByRole('checkbox', { name: 'Include in the review' }));
+    await user.click(button('Record the decision'));
+    await user.click(field('Maintain'));
+    expect(screen.queryByText('New plan')).toBeNull();
+    fill('Reason for the decision', 'It works');
+    fill('Previous plan', 'Keep measuring');
+    await user.click(field('I confirm that we made this decision together.'));
+    await user.click(button('Save the decision'));
+    await screen.findByText('Recorded here');
+    expect(field('Include the observation and decision').checked).toBe(false);
+    await user.click(button('Copy for the Epic’s agent'));
+    const preview = region('Text for the Epic’s agent');
+    expect(preview).toContain('Ask me to confirm');
+    expect(preview).toContain('"epic": null');
+    expect(preview).not.toContain('availableAt');
+    expect(preview).not.toContain('planAfter');
+    await user.click(button('Copy text'));
+    await screen.findByText(/Copy failed/);
+    expect(region('Text for the Epic’s agent')).toBe(preview);
+    await user.click(button('Copy text'));
+    expect(write).toHaveBeenLastCalledWith(preview);
+    await screen.findByText(/Text copied/);
+  });
+
+  it('garde la saisie en cas d’abandon, de quota et de conflit avec une autre fenêtre', async () => {
+    await prepareNote();
+    serve();
+    const { user, router } = renderApp(['/', url]);
+    await user.click(await screen.findByRole('button', { name: 'Consigner la décision' }));
+    await user.click(field('Maintenir'));
+    fill('Raison du choix', draft.reason);
+    fill('Plan initial', draft.planBefore);
+    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    await user.keyboard('{Escape}');
+    await user.click(button('Continuer à écrire'));
+    await act(() => router.navigate(-1));
+    await user.click(button('Continuer à écrire'));
+    const quota = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Quota'); });
+    await user.click(button('Enregistrer la décision'));
+    await screen.findByText(/Modification non enregistrée/);
+    expect(stored().version).toBe(2);
+    quota.mockRestore();
+    await changeDecision(source, week, contribution(), { ...draft, reason: 'La version de l’autre fenêtre' });
+    changed();
+    expect(screen.getByRole('alert').textContent).toContain('Cette contribution a changé');
+    expect(button('Enregistrer la décision').disabled).toBe(true);
+    expect(field('Raison du choix').value).toBe(draft.reason);
+    expect(screen.getByRole('dialog').textContent).not.toContain(observation);
+    await user.click(button('Annuler'));
+    await user.click(button('Quitter sans enregistrer'));
+    await screen.findByText('La version de l’autre fenêtre');
+  });
+
+  it('garde le brouillon mais masque la preuve quand l’origine devient incertaine, même pendant un verrou', async () => {
+    await prepareNote();
+    const { data } = serve();
+    const { user, queryClient } = renderApp(url, { languageSwitch: true });
+    await user.click(await screen.findByRole('button', { name: 'Consigner la décision' }));
+    await user.click(field('Maintenir'));
+    fill('Raison du choix', draft.reason);
+    fill('Plan initial', draft.planBefore);
+    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    act(() => setBrowserLanguages(['en'], { notify: true }));
+    expect(field('Reason for the decision').value).toBe(draft.reason);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const request = async (_key: string, operation: () => string) => { await pending; return operation(); };
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    try {
+      await user.click(button('Save the decision'));
+      act(() => { queryClient.setQueryData(queryKeys.projectLearning(project.id), { ...data, projectOrigin: undefined }); });
+      await screen.findByText(/This contribution changed/);
+      expect(document.body.textContent).not.toContain(observation);
+      expect(field('Reason for the decision').value).toBe(draft.reason);
+      await act(async () => release());
+      expect(button('Save the decision').disabled).toBe(true);
+      expect(stored().version).toBe(2);
+    } finally {
+      Reflect.deleteProperty(navigator, 'locks');
+    }
+  });
+
+  it('modifie et retire la décision seule après rechargement et protège la copie contre un changement non signalé', async () => {
+    await prepareNote(true, true);
+    serve();
+    const { user } = renderApp(url);
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    await screen.findByText(draft.reason);
+    const before = contribution();
+    await user.click(field('Inclure l’observation et la décision'));
+    await user.click(button('Modifier la décision'));
+    expect(field('Je confirme que nous avons pris cette décision ensemble.').checked).toBe(false);
+    fill('Raison du choix', 'Raison corrigée');
+    await user.click(field('Je confirme que nous avons pris cette décision ensemble.'));
+    await user.click(button('Enregistrer la décision'));
+    await screen.findByText('Raison corrigée');
+    expect(field('Inclure l’observation et la décision').checked).toBe(false);
+    expect(contribution().decision?.id).toBe(before.decision?.id);
+    await user.click(field('Inclure l’observation et la décision'));
+    await user.click(button('Copier pour l’agent de l’Epic'));
+    await changeDecision(source, week, contribution(), draft);
+    await user.click(button('Copier le texte'));
+    expect(write).not.toHaveBeenCalled();
+    expect(field('Inclure l’observation et la décision').checked).toBe(false);
+    await user.click(button('Retirer du bilan'));
+    expect(screen.getByRole('alertdialog').textContent).toContain('La décision d’équipe sera aussi retirée');
+    await user.click(button('Annuler'));
+    await user.click(button('Retirer la décision'));
+    await user.click(button('Confirmer le retrait'));
+    await screen.findByText(/Décision retirée/);
+    expect(button('Consigner la décision')).toBeTruthy();
+    expect(stored().version).toBe(2);
+    expect(stored().contribution?.observation).toBe(observation);
+    expect(stored().learned).toBe(note.learned);
+  });
+
+  it('protège la preuve dans le Brief et conserve la copie strictement privée', async () => {
+    await prepareNote(true, true);
+    const before = contribution();
+    serve();
+    const { user } = renderApp('/');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    await user.click(await screen.findByRole('button', { name: /Demander au voisin/ }));
+    await screen.findByText(/Pour modifier la contribution/);
+    expect(screen.queryByRole('button', { name: 'Modifier la contribution' })).toBeNull();
+    await user.click(button('Modifier'));
+    fill('Ce qu’on a appris', 'Saisie suivante');
+    await user.click(button('Enregistrer'));
+    await screen.findByText('Note enregistrée.');
+    expect(contribution()).toEqual(before);
+    await user.click(button('Copier pour l’agent'));
+    const privateText = write.mock.calls[0]![0];
+    expect(privateText).toContain('Saisie suivante');
+    expect(privateText).not.toContain(draft.reason);
+    expect(privateText).not.toContain(observation);
+    await user.click(button('Supprimer'));
+    expect(screen.getByRole('alertdialog').textContent).toContain('La décision d’équipe sera aussi retirée');
+    await user.click(button('Annuler'));
+    await user.click(button('Retirer du bilan'));
+    expect(screen.getByRole('alertdialog').textContent).toContain('La décision d’équipe sera aussi retirée');
+    await user.click(button('Confirmer le retrait'));
+    await screen.findByText('Contribution retirée du bilan.');
+    expect(stored().version).toBe(1);
+  });
+});
