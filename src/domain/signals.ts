@@ -1,18 +1,24 @@
 import { calendarElapsed } from './calendar';
+import { sinceLastReopening } from './decisions';
 import { type Drift, driftsOf } from './drift';
 import { STAGNANT_READY_AFTER } from './health';
 import { type MetricsInput, percentile, type ProjectAnalysis, type TrackedTicket } from './metrics';
 import { reviewOf } from './review';
 import { risingStockAt } from './risingStock';
 import { stalledFlowAt } from './stalledFlow';
-import { isWorking } from './timeline';
+import { isWorking, type Step } from './timeline';
 
 const DAY = 86_400_000;
 
 /** Un Blocage dont la phase en cours de travail dure plus que cela est long : plus de 3 jours de Durée écoulée, pas 3 jours pile. */
 export const LONG_BLOCKAGE_AFTER = 3 * DAY;
-/** Un ticket À valider depuis plus que cela est une Validation qui attend : plus de 24 heures de Durée écoulée, pas 24 heures pile. */
+/** Un ticket À valider qui attend depuis plus que cela (`validationWaitOf`) est une Validation qui attend : plus de 24 heures de Durée écoulée, pas 24 heures pile. */
 export const WAITING_VALIDATION_AFTER = DAY;
+/**
+ * L'écart toléré entre deux maintiens par une Barrière humaine qui se relaient, ou entre la levée d'une Barrière et l'entrée À valider qu'elle précède
+ * (`validationWaitOf`) : deux commandes d'un même relais, 1,1 s d'écart dans le cas observé. Au-delà, la question a pu recevoir sa réponse et le travail reprendre.
+ */
+export const HUMAN_GATE_TOLERANCE = 60_000;
 /** Un ticket non fermé qui a subi au moins ce nombre de Retours est une Boucle de Retours. */
 export const SEND_BACK_LOOP_FROM = 3;
 /** Le WIP habituel se lit sur les relevés des 90 derniers jours, un toutes les 24 heures, à la même heure que maintenant. */
@@ -48,14 +54,12 @@ export type Signal =
       /** Âge calendaire, dans le fuseau de l'utilisateur. */
       age: number;
     }
-  | {
+  | ({
       kind: 'waitingValidation';
       project: string;
       ticket: SignalTicket;
-      /** Depuis quand il est À valider : sa dernière Transition vers ce statut, ou sa création dans ce statut. */
-      since: number;
       duration: number;
-    }
+    } & ValidationWait)
   | {
       kind: 'sendBackLoop';
       project: string;
@@ -133,9 +137,9 @@ export function signalsOf(projects: MetricsInput[], { now, timeZone }: SignalsOp
   });
   const waitingValidations = projects.flatMap((project) =>
     project.analysis.tickets.flatMap((ticket): Signal[] => {
-      const since = awaitingHumanSince(ticket, now);
-      if (since === null || now - since <= WAITING_VALIDATION_AFTER) return [];
-      return [{ kind: 'waitingValidation', project: project.id, ticket: named(ticket), since, duration: now - since }];
+      const wait = validationWaitOf(ticket, stepsUntil(ticket, now));
+      if (wait === null || now - wait.since <= WAITING_VALIDATION_AFTER) return [];
+      return [{ kind: 'waitingValidation', project: project.id, ticket: named(ticket), ...wait, duration: now - wait.since }];
     }),
   );
   // Les Retours se comptent sur tout l'historique (la règle de `reviewOf`) : le glossaire ne borne pas « a subi au moins 3 Retours » à la dernière
@@ -156,12 +160,42 @@ export function signalsOf(projects: MetricsInput[], { now, timeZone }: SignalsOp
 const stepsUntil = (ticket: TrackedTicket, now: number) => ticket.timeline.steps.filter((step) => step.at <= now);
 
 /**
- * Depuis quand le ticket est À valider à `now`, s'il l'est : la date de son dernier statut, puisque deux statuts qui se suivent ne se répètent jamais
- * (`recordedTransitions`). Le statut seul compte : un ticket À valider en Blocage attend tout autant l'utilisateur.
+ * L'attente d'un ticket À valider (CONTEXT.md, File de décisions et Validation qui attend, ADR 0011). `since` : son début ; `gate`, présent seulement quand elle
+ * part d'une Barrière humaine : son identifiant, et l'entrée dans le séjour courant À valider (`validationSince`). Instants en ms.
  */
-function awaitingHumanSince(ticket: TrackedTicket, now: number): number | null {
-  const current = stepsUntil(ticket, now).at(-1);
-  return current?.status === 'awaiting_human' ? current.at : null;
+export interface ValidationWait {
+  since: number;
+  gate?: { id: string; validationSince: number };
+}
+
+/**
+ * Le début de l'attente d'un ticket dont le dernier statut de `steps` est À valider ; null sinon. `steps` : ses statuts datés (`TicketTimeline.steps`), jusqu'au
+ * Dernier commit qu'on lit : tous pour la File de décisions, ceux d'avant l'instant du calcul pour la Validation qui attend (`stepsUntil`). Le statut seul compte :
+ * un ticket À valider en Blocage attend tout autant l'utilisateur.
+ *
+ * E, l'entrée dans le séjour courant À valider, est la date du dernier statut : deux statuts qui se suivent ne se répètent jamais (`recordedTransitions`).
+ * Quand une Barrière humaine posait déjà la question, l'attente part d'elle (bdesk-3e9.12) : parmi les maintiens du ticket (`humanGateHolds`), tant qu'un
+ * maintien commence avant le début courant `s` (E d'abord) et dure au moins jusqu'à `s` moins la tolérance (`HUMAN_GATE_TOLERANCE`), `s` recule à son début ;
+ * une Barrière encore ouverte compte, une Barrière levée juste avant le passage aussi, et des Barrières qui se relaient font une seule attente. `s` ne recule ni
+ * avant la dernière sortie d'À valider qui précède E (une Décision), ni avant le début de la tentative en cours (`sinceLastReopening`). La Barrière nommée est
+ * celle du maintien qui donne `s` (à égalité de début, la première par identifiant). Une Barrière posée après E, ou levée plus de la tolérance avant lui, n'y
+ * change rien.
+ */
+export function validationWaitOf(ticket: Pick<TrackedTicket, 'humanGateHolds'>, steps: readonly Step[]): ValidationWait | null {
+  const entry = steps.at(-1);
+  if (entry?.status !== 'awaiting_human') return null;
+  const exit = steps.findLast((_, index) => steps[index - 1]?.status === 'awaiting_human');
+  const floor = Math.max(exit?.at ?? Number.NEGATIVE_INFINITY, (sinceLastReopening(steps)[0] as Step).at);
+  let since = entry.at;
+  let gate: string | undefined;
+  while (since > floor) {
+    const reaching = ticket.humanGateHolds.filter(({ from, to }) => from < since && to >= since - HUMAN_GATE_TOLERANCE);
+    const earliest = reaching.sort((a, b) => a.from - b.from || (a.gate < b.gate ? -1 : a.gate > b.gate ? 1 : 0))[0];
+    if (!earliest) break;
+    since = Math.max(floor, earliest.from);
+    gate = earliest.gate;
+  }
+  return gate === undefined ? { since: entry.at } : { since, gate: { id: gate, validationSince: entry.at } };
 }
 
 /**

@@ -607,6 +607,53 @@ describe('les textes difficiles (A18)', () => {
   });
 });
 
+describe('une attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => {
+  /**
+   * rivage-17 : la question (la Barrière rivage-18) posée il y a 200 h, le 6 décembre, À valider depuis le 12 ; at-12 : la question posée il y a 100 h, le
+   * 10 décembre, À valider depuis le 13 ; at-13, sans Barrière, À valider depuis 2 h.
+   */
+  const ITEMS = [
+    request('rivage', 'rivage-17', 200, { gate: { id: 'rivage-18', validationSince: '2026-12-12T12:00:00.000Z' } }),
+    request('atelier', 'at-12', 100, { gate: { id: 'at-20', validationSince: '2026-12-13T12:00:00.000Z' } }),
+    request('atelier', 'at-13', 2),
+  ];
+  const UNDER: DecisionLoad = { observed: 3, capacity: 5, state: 'under', counted: 3, unreadable: 0 };
+
+  it('la carte du Brief et les lignes disent « Vous attend » depuis la question, le jour de la question et celui du passage À valider, et mènent à la Barrière', async () => {
+    serve({ items: ITEMS, global: UNDER });
+    renderApp('/');
+
+    const [card, row, plain] = rows(await queueRegion());
+    expect(text(card!)).toContain('Vous attend depuis 8,3 j, soit plus de 24 h');
+    expect(card!.querySelector('time')?.title).toMatch(/^Vous attend depuis plus de 24 h · /);
+    expect(text(card!)).toContain('Question posée le 6 déc. · À valider depuis le 12 déc. · Barrière rivage-18');
+    expect(text(card!)).not.toContain('À valider depuis 8,3 j');
+    expect(within(card!).getByRole('link', { name: 'Barrière rivage-18' }).getAttribute('href')).toBe('/p/rivage/t/rivage-18');
+    expect(text(row!)).toContain('Vous attend depuis 4,2 j, soit plus de 24 h');
+    expect(text(row!)).toContain('Question posée le 10 déc. · À valider depuis le 13 déc. · Barrière at-20');
+    expect(within(row!).getByRole('link', { name: 'Barrière at-20' }).getAttribute('href')).toBe('/p/atelier/t/at-20');
+    // Sans Barrière, rien ne change.
+    expect(text(plain!)).toContain('À valider depuis 2 h');
+    expect(text(plain!)).not.toMatch(/Question posée|Vous attend/);
+    expect(within(plain!).queryByRole('link', { name: /Barrière/ })).toBeNull();
+    // La plus ancienne attente, dans « Votre attention », est la même que celle de la carte.
+    expect(text(await screen.findByRole('region', { name: 'Votre attention' }))).toContain('La plus ancienne attend depuis 8,3 j.');
+  });
+
+  it('se dit en anglais, sans le mot de l’outil', async () => {
+    setBrowserLanguages(['en-US']);
+    serve({ items: ITEMS, global: UNDER });
+    renderApp('/', { languageSwitch: true });
+
+    const [card, , plain] = rows(await screen.findByRole('region', { name: 'Yours to decide' }));
+    expect(text(card!)).toContain('Awaiting you for 8.3 d, over 24 hours');
+    expect(text(card!)).toContain('Question asked on Dec 6 · awaiting validation since Dec 12 · Barrier rivage-18');
+    expect(within(card!).getByRole('link', { name: 'Barrier rivage-18' }).getAttribute('href')).toBe('/p/rivage/t/rivage-18');
+    expect(text(plain!)).toContain('Awaiting validation for 2');
+    expect(text(plain!)).not.toMatch(/Question asked|Awaiting you/);
+  });
+});
+
 describe('lecture partielle, Projets illisibles et demandes sans ligne (bdesk-3e9.6, relecture 1)', () => {
   const read = (counted: number, unreadable: number, observed = 0): DecisionLoad => ({ observed, capacity: 5, state: observed > 5 ? 'over' : 'unknown', counted, unreadable });
 

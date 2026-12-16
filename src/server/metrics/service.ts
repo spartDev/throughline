@@ -7,13 +7,14 @@ import { computeHealth } from '../../domain/health';
 import { compareHumanGates, humanGatesOf } from '../../domain/humanGates';
 import { longTrendOf } from '../../domain/longTrend';
 import { analyzeProject, computeMetrics, type MetricsInput, type ProjectAnalysis } from '../../domain/metrics';
-import { type Signal, signalsOf } from '../../domain/signals';
+import { type Signal, signalsOf, type ValidationWait } from '../../domain/signals';
 import { computeReview } from '../../domain/review';
 import { lastVisitWindow, type SinceGroup, sinceLastVisit } from '../../domain/sinceLastVisit';
 import { NO_DECLARED_STATUSES } from '../../domain/statuses';
 import type {
   ApiSignal,
   DecisionQueue,
+  DecisionQueueGate,
   DecisionQueueItem,
   HumanGate,
   MetricsResponse,
@@ -182,13 +183,13 @@ export function createMetricsService(
     if (historyReads.get(projectId)?.read === history) historyReads.delete(projectId); // l'historique est recueilli : seul le résultat de l'analyse reste en cache
     const current = new Map(issues.map((issue) => [issue.id, issue]));
     const analysis = analyzeProject(
-      // Ce que l'historique ne dit pas vient du tableau, au Dernier commit : titre et priorité, et le parent et l'Outcome visé d'où se tire la part des Epics
-      // démarrées qui en ont un.
+      // Ce que l'historique ne dit pas vient du tableau, au Dernier commit : titre et priorité, le parent et l'Outcome visé d'où se tire la part des Epics
+      // démarrées qui en ont un, et ce qu'attend une Barrière, d'où se tirent les maintiens par une Barrière humaine (`TrackedTicket.humanGateHolds`).
       rows.flatMap((row) => {
         const issue = current.get(row.id);
         if (!issue) return [];
-        const { title, priority, parentId, targetOutcome } = issue;
-        return [{ ...row, title, priority, parentId, ...(targetOutcome === undefined ? {} : { targetOutcome }) }];
+        const { title, priority, parentId, targetOutcome, gate } = issue;
+        return [{ ...row, title, priority, parentId, ...(targetOutcome === undefined ? {} : { targetOutcome }), ...(gate === undefined ? {} : { awaits: gate.awaits }) }];
       }),
       // Lus avec l'historique, dans le même état : les tickets du tableau (`issues`) ne donnent que ce qui est joint plus haut. Absents : le Projet n'en déclare aucun.
       rows.declaredStatuses ?? NO_DECLARED_STATUSES,
@@ -441,15 +442,22 @@ function toApiSignal(signal: Signal): ApiSignal {
     case 'stagnantReady':
     case 'stalledFlow':
     case 'risingStock':
-    case 'waitingValidation':
       return { ...signal, since: new Date(signal.since).toISOString() };
+    case 'waitingValidation': {
+      const { gate, ...waiting } = signal;
+      return { ...waiting, since: new Date(signal.since).toISOString(), ...toApiGate(gate) };
+    }
     default:
       return signal;
   }
 }
 
-/** Une demande de la File de décisions telle que l'API l'envoie : son début en ISO. */
-const toApiRequest = (request: DecisionRequest): DecisionQueueItem => ({ ...request, since: new Date(request.since).toISOString() });
+/** La Barrière d'où part une attente (`ValidationWait.gate`) telle que l'API l'envoie, son instant en ISO ; rien quand l'attente part de l'entrée À valider. */
+const toApiGate = (gate: ValidationWait['gate']): { gate?: DecisionQueueGate } =>
+  gate === undefined ? {} : { gate: { id: gate.id, validationSince: new Date(gate.validationSince).toISOString() } };
+
+/** Une demande de la File de décisions telle que l'API l'envoie : ses instants en ISO. */
+const toApiRequest = ({ gate, ...request }: DecisionRequest): DecisionQueueItem => ({ ...request, since: new Date(request.since).toISOString(), ...toApiGate(gate) });
 
 /** Un genre du domaine tel que l'API l'envoie : les instants en ISO. */
 function toApiGroup(group: SinceGroup): SinceLastVisitGroup {

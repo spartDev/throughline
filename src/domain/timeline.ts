@@ -1,6 +1,6 @@
 import type { DeclaredStatuses } from '../shared/api';
 import { type Column, columnFor } from './columns';
-import { isWork, type TicketHistory, type TicketId, type Transition } from './flow';
+import { type DependencyHistory, isWork, type TicketHistory, type TicketId, type Transition } from './flow';
 import { type Interval, intersect, union } from './intervals';
 
 /**
@@ -112,12 +112,33 @@ function periodsOf(steps: Step[], matches: (status: string) => boolean): Interva
 
 /** Blocage par dépendance : `blocks` actif, vers une cible connue, pendant que la cible n'est pas fermée. */
 function dependencyBlockage(ticket: TicketHistory, stepsById: Map<TicketId, Step[]>): Interval[] {
+  return ticket.dependencies.filter((d) => d.type === 'blocks').flatMap((d) => heldBy(d, stepsById));
+}
+
+/** Les périodes où une dépendance `blocks` retient le ticket : active, vers une cible connue, pendant que la cible n'est pas fermée. */
+function heldBy(dependency: DependencyHistory, stepsById: Map<TicketId, Step[]>): Interval[] {
+  const target = stepsById.get(dependency.target);
+  if (!target) return [];
+  const active: Interval = [dependency.addedAt.getTime(), dependency.removedAt?.getTime() ?? END];
+  return intersect([active], periodsOf(target, (status) => status !== 'closed'));
+}
+
+/** Un maintien (bdesk-3e9.12) : `[from, to)`, une période où la Barrière humaine `gate` retenait le ticket ; `to` infini s'il dure encore. */
+export interface HumanGateHold {
+  gate: TicketId;
+  from: number;
+  to: number;
+}
+
+/**
+ * Les maintiens d'un ticket par les Barrières humaines du Projet (`humanGates`, leurs identifiants) : son Blocage par dépendance (`dependencyBlockage`), restreint
+ * aux dépendances vers elles et, comme lui, arrêté à la clôture du ticket. Un par période, avec sa Barrière. Seules les dépendances directes comptent : une
+ * Barrière humaine qui retient une Barrière d'un délai, qui retient le ticket, n'en donne pas. Ce que la File de décisions lit pour savoir depuis quand la question
+ * attend l'utilisateur (`validationWaitOf`).
+ */
+export function humanGateHoldsOf(ticket: TicketHistory, steps: Step[], stepsById: Map<TicketId, Step[]>, humanGates: ReadonlySet<TicketId>): HumanGateHold[] {
+  const open = periodsOf(steps, (status) => status !== 'closed');
   return ticket.dependencies
-    .filter((d) => d.type === 'blocks')
-    .flatMap((d) => {
-      const target = stepsById.get(d.target);
-      if (!target) return [];
-      const active: Interval = [d.addedAt.getTime(), d.removedAt?.getTime() ?? END];
-      return intersect([active], periodsOf(target, (status) => status !== 'closed'));
-    });
+    .filter((d) => d.type === 'blocks' && humanGates.has(d.target))
+    .flatMap((d) => intersect(heldBy(d, stepsById), open).map(([from, to]) => ({ gate: d.target, from, to })));
 }

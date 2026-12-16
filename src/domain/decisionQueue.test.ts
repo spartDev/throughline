@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { GateAwait } from '../shared/api';
 import { cycleTimePartsOf } from './cycleTimeBreakdown';
 import { decisionLoadState, decisionQueueOf, DEFAULT_DECISION_CAPACITY, awaitingValidationCount, hasDecisionQueue } from './decisionQueue';
 import { decisionsOf } from './decisions';
@@ -250,6 +251,143 @@ describe('decisionQueueOf : l’ordre de la file', () => {
       { ticket: { id: 'p-old' }, duration: HOUR },
       { ticket: { id: 'p-late' }, since: NOW + 5 * MINUTE, duration: 0, waitingValidation: false },
     ]);
+  });
+});
+
+describe('decisionQueueOf et la Validation qui attend : l’attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => {
+  const SECOND = 1_000;
+  /** Une Barrière posée à `posed`, levée à `lifted` s'il y en a une ; `awaits` : ce qu'elle attend au Dernier commit. */
+  const barrier = (id: string, posed: number, lifted?: number, awaits: GateAwait = 'human') =>
+    ticket(id, [['open', posed], ...(lifted === undefined ? [] : [['closed', lifted] as Snapshot])], { type: 'gate', awaits });
+  /** Une dépendance `blocks` vers `target`, posée à `addedAt`. */
+  const blocks = (target: string, addedAt: number) => ({ type: 'blocks', target, addedAt: new Date(addedAt) });
+  /** L'entrée À valider des tickets de ces cas : il y a 12 heures, sous le seuil de la Validation qui attend. */
+  const ENTRY = ago(12 * HOUR);
+  /** Un ticket créé il y a cinq jours, démarré il y a quatre, À valider depuis `ENTRY`, qui dépend de `dependencies`. */
+  const held = (id: string, dependencies: MetricsTicket['dependencies'], statuses: Snapshot[] = [['open', ago(5 * DAY)], ['in_progress', ago(4 * DAY), true], ['awaiting_human', ENTRY]]) =>
+    ticket(id, statuses, { dependencies });
+  const waitingSignals = (projects: MetricsInput[], now = NOW) => signalsOf(projects, { now, timeZone: PARIS }).filter((signal) => signal.kind === 'waitingValidation');
+  const requestOf = (projects: MetricsInput[], id: string, now = NOW) => queueAt(projects, now).find((request) => request.ticket.id === id);
+
+  it('le cas d’origine : la question posée le 7 décembre, À valider le 14, la Barrière levée une seconde après ; le 16 au matin, l’attente part du 7 (8,4 j)', () => {
+    const now = Date.parse('2026-12-16T07:10:00Z');
+    const posed = Date.parse('2026-12-07T22:37:28Z');
+    const entry = Date.parse('2026-12-14T11:29:22Z');
+    const rivage = project('rivage', [
+      barrier('rivage-18', posed, Date.parse('2026-12-14T11:29:23Z')),
+      ticket(
+        'rivage-17',
+        [
+          ['open', Date.parse('2026-12-05T09:00:00Z')],
+          ['in_progress', Date.parse('2026-12-06T09:00:00Z'), true],
+          ['awaiting_human', entry],
+        ],
+        { dependencies: [blocks('rivage-18', posed)] },
+      ),
+    ]);
+
+    const [request] = queueAt([rivage], now);
+    expect(request).toMatchObject({ ticket: { id: 'rivage-17' }, since: posed, duration: now - posed, waitingValidation: true, gate: { id: 'rivage-18', validationSince: entry } });
+    expect(request!.duration / DAY).toBeCloseTo(8.4, 1);
+    expect(waitingSignals([rivage], now)).toEqual([
+      expect.objectContaining({ ticket: expect.objectContaining({ id: 'rivage-17' }), since: posed, duration: now - posed, gate: { id: 'rivage-18', validationSince: entry } }),
+    ]);
+  });
+
+  it('une Barrière encore ouverte pendant À valider : l’attente part de sa pose, et le ticket reste en Blocage', () => {
+    const projects = [project('p', [barrier('g-1', ago(3 * DAY)), held('p-1', [blocks('g-1', ago(3 * DAY))])])];
+
+    expect(queueAt(projects)).toMatchObject([{ since: ago(3 * DAY), duration: 3 * DAY, waitingValidation: true, blocked: true, gate: { id: 'g-1', validationSince: ENTRY } }]);
+    expect(waitingSignals(projects)).toMatchObject([{ ticket: { id: 'p-1' }, since: ago(3 * DAY), duration: 3 * DAY }]);
+  });
+
+  it('tolérance de 60 s : une Barrière levée 30 s ou 60 s pile avant l’entrée compte ; 60 s et 1 ms, ou 2 min avant, non', () => {
+    const liftedBefore = (id: string, before: number) => [barrier(`g-${id}`, ago(3 * DAY), ENTRY - before), held(id, [blocks(`g-${id}`, ago(3 * DAY))])];
+    const projects = [project('p', [...liftedBefore('p-30s', 30 * SECOND), ...liftedBefore('p-60s', 60 * SECOND), ...liftedBefore('p-60s1', 60 * SECOND + 1), ...liftedBefore('p-2min', 2 * MINUTE)])];
+
+    expect(requestOf(projects, 'p-30s')).toMatchObject({ since: ago(3 * DAY), waitingValidation: true, gate: { id: 'g-p-30s', validationSince: ENTRY } });
+    expect(requestOf(projects, 'p-60s')).toMatchObject({ since: ago(3 * DAY), gate: { id: 'g-p-60s' } });
+    for (const id of ['p-60s1', 'p-2min']) {
+      expect(requestOf(projects, id), id).toMatchObject({ since: ENTRY, duration: 12 * HOUR, waitingValidation: false });
+      expect(requestOf(projects, id), id).not.toHaveProperty('gate');
+    }
+    expect(waitingSignals(projects).map((signal) => signal.ticket.id).sort()).toEqual(['p-30s', 'p-60s']);
+  });
+
+  it('deux Barrières humaines qui se relaient, la seconde posée 30 s après la levée de la première : l’attente part de la première', () => {
+    const projects = [
+      project('p', [barrier('g-1', ago(3 * DAY), ago(2 * DAY)), barrier('g-2', ago(2 * DAY) + 30 * SECOND), held('p-1', [blocks('g-1', ago(3 * DAY)), blocks('g-2', ago(2 * DAY) + 30 * SECOND)])]),
+    ];
+
+    expect(queueAt(projects)).toMatchObject([{ since: ago(3 * DAY), gate: { id: 'g-1', validationSince: ENTRY } }]);
+  });
+
+  it('une Barrière d’un autre type ne compte jamais, ni une Barrière humaine qui retient le ticket à travers une autre', () => {
+    const timer = barrier('g-timer', ago(3 * DAY), undefined, 'timer');
+    const human = barrier('g-human', ago(3 * DAY));
+    const relay = ticket('g-relay', [['open', ago(3 * DAY)]], { type: 'gate', awaits: 'timer', dependencies: [blocks('g-human', ago(3 * DAY))] });
+    const projects = [project('p', [timer, human, relay, held('p-1', [blocks('g-timer', ago(3 * DAY))]), held('p-2', [blocks('g-relay', ago(3 * DAY))])])];
+
+    for (const id of ['p-1', 'p-2']) {
+      expect(requestOf(projects, id), id).toMatchObject({ since: ENTRY, blocked: true, waitingValidation: false });
+      expect(requestOf(projects, id), id).not.toHaveProperty('gate');
+    }
+    expect(waitingSignals(projects)).toEqual([]);
+  });
+
+  it('une Barrière posée après l’entrée À valider ne change rien', () => {
+    const projects = [project('p', [barrier('g-1', ENTRY + HOUR), held('p-1', [blocks('g-1', ENTRY + HOUR)])])];
+
+    expect(queueAt(projects)).toMatchObject([{ since: ENTRY, duration: 12 * HOUR, blocked: true }]);
+    expect(queueAt(projects)[0]).not.toHaveProperty('gate');
+  });
+
+  it('ne remonte pas avant la dernière sortie d’À valider, qui reste une Décision', () => {
+    const relaunched = held(
+      'p-1',
+      [blocks('g-1', ago(4 * DAY))],
+      [
+        ['open', ago(5 * DAY)],
+        ['in_progress', ago(4 * DAY), true],
+        ['awaiting_human', ago(3 * DAY)],
+        ['in_progress', ago(2 * DAY)],
+        ['awaiting_human', ENTRY],
+      ],
+    );
+    const analysed = project('p', [barrier('g-1', ago(4 * DAY)), relaunched]);
+
+    expect(queueAt([analysed])).toMatchObject([{ since: ago(2 * DAY), duration: 2 * DAY, gate: { id: 'g-1', validationSince: ENTRY } }]);
+    const tracked = analysed.analysis.tickets.find((candidate) => candidate.id === 'p-1');
+    expect(decisionsOf(tracked!.timeline.steps, tracked!, NO_DECLARED_STATUSES)).toEqual([{ at: ago(2 * DAY), sense: 'rerun' }]);
+  });
+
+  it('ne remonte pas avant la dernière Réouverture, même quand la Barrière retenait le ticket 30 s avant elle', () => {
+    const reopened = held(
+      'p-1',
+      [blocks('g-1', ago(4 * DAY))],
+      [
+        ['open', ago(5 * DAY)],
+        ['in_progress', ago(4 * DAY), true],
+        ['closed', ago(3 * DAY)],
+        ['in_progress', ago(3 * DAY) + 30 * SECOND],
+        ['awaiting_human', ENTRY],
+      ],
+    );
+
+    expect(queueAt([project('p', [barrier('g-1', ago(4 * DAY)), reopened])])).toMatchObject([{ since: ago(3 * DAY) + 30 * SECOND, gate: { id: 'g-1', validationSince: ENTRY } }]);
+  });
+
+  it('l’ordre de la File et des Signaux suit le nouveau départ : la demande entrée il y a une heure, sous une question de trois jours, passe devant celle de deux jours', () => {
+    const projects = [
+      project('p', [
+        awaitingSince('p-old', ago(2 * DAY)),
+        barrier('g-1', ago(3 * DAY)),
+        held('p-asked', [blocks('g-1', ago(3 * DAY))], [['open', ago(5 * DAY)], ['in_progress', ago(4 * DAY), true], ['awaiting_human', ago(HOUR)]]),
+      ]),
+    ];
+
+    expect(queueAt(projects).map((request) => request.ticket.id)).toEqual(['p-asked', 'p-old']);
+    expect(waitingSignals(projects).map((signal) => signal.ticket.id)).toEqual(['p-asked', 'p-old']);
   });
 });
 

@@ -155,6 +155,8 @@ const fr = {
     risingStock: (stock: readonly string[]) =>
       `Stock de ${stock[0]} à ${stock.at(-1)} tickets en ${stock.length - 1} semaines (${stock.join(' → ')}), en hausse chaque semaine`,
     waitingValidation: (duration: string) => `À valider depuis ${duration}`,
+    /** Une Validation qui attend dont l'attente part d'une Barrière humaine (ADR 0011) : `duration` depuis la question, `validation` depuis le passage À valider. */
+    waitingSinceQuestion: (duration: string, validation: string) => `Vous attend depuis ${duration}, dont ${validation} À valider`,
     /** `count` : le nombre écrit, toujours au moins 3 (le seuil de la Boucle de Retours) : toujours au pluriel. */
     sendBackLoop: (count: string) => `${count} Retours au développement, sans être fermé`,
     /** La Porte humaine saturée (CONTEXT.md) : un Signal de l'utilisateur, pas d'un Projet, hors des sortes de `kinds`. */
@@ -372,7 +374,7 @@ const fr = {
   decisionQueue: {
     title: 'File de décisions',
     help:
-      'Les tickets À valider, du plus ancien au plus récent, chacun avec son attente et ses preuves. Les Tours de relecture, les Retours et le passage En intégration sont ceux de la tentative en cours : depuis la dernière Réouverture, ou la création. L’Intention écrite se lit à son premier démarrage. Un passage En intégration observé ne prouve ni un test réussi ni une CI verte. L’attente est la durée continue dans le statut, Blocages compris : l’Attente humaine des métriques, elle, les retranche.',
+      'Les tickets À valider, du plus ancien au plus récent, chacun avec son attente et ses preuves. Les Tours de relecture, les Retours et le passage En intégration sont ceux de la tentative en cours : depuis la dernière Réouverture, ou la création. L’Intention écrite se lit à son premier démarrage. Un passage En intégration observé ne prouve ni un test réussi ni une CI verte. L’attente est la durée continue depuis le passage À valider, Blocages compris : l’Attente humaine des métriques, elle, les retranche. Quand une Barrière humaine posait déjà la question à ce passage, l’attente part de la question.',
     /** Le nom de la portée du compte global, partout où il est dit. */
     allProjects: 'Tous Projets',
     /** Le compte de tous les Projets suivis contre la capacité, lecture complète. */
@@ -406,6 +408,17 @@ const fr = {
     waiting: (duration: string) => `À valider depuis ${duration}`,
     /** La marque de la Validation qui attend, sur sa ligne. */
     overdue: 'À valider depuis plus de 24 h',
+    /**
+     * L'attente d'une demande dont une Barrière humaine posait déjà la question à son passage À valider (`DecisionQueueItem.gate`, ADR 0011) : depuis la question,
+     * `duration` écrite (`formatDuration`). Sa marque, au-delà de 24 h, est `overdueSinceQuestion`.
+     */
+    waitingSinceQuestion: (duration: string) => `Vous attend depuis ${duration}`,
+    overdueSinceQuestion: 'Vous attend depuis plus de 24 h',
+    /** Sous une telle attente : le jour de la question et celui du passage À valider, écrits (`formatDay`). */
+    asked: (day: string) => `Question posée le ${day}`,
+    validationSince: (day: string) => `À valider depuis le ${day}`,
+    /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
+    questionLink: 'Barrière',
     writtenIntent: { present: 'Intention écrite', absent: 'Sans Intention écrite', unknown: 'Intention écrite inconnue' },
     rounds: (count: string, n: number) => (n === 0 ? 'Aucun Tour de relecture' : n >= 2 ? `${count} Tours de relecture` : `${count} Tour de relecture`),
     /** Les Retours de la tentative, par origine : `parts` déjà écrites (« 1 de relecture »), dans l'ordre relecture, intégration, validation. */
@@ -604,6 +617,7 @@ const en: typeof fr = {
     risingStock: (stock: readonly string[]) =>
       `Inventory up from ${stock[0]} to ${stock.at(-1)} tickets in ${stock.length - 1} weeks (${stock.join(' → ')}), rising every week`,
     waitingValidation: (duration: string) => `Awaiting validation for ${duration}`,
+    waitingSinceQuestion: (duration: string, validation: string) => `Awaiting you for ${duration}, ${validation} of it awaiting validation`,
     sendBackLoop: (count: string) => `${count} Send-backs to development, still not closed`,
     // Le terme anglais du glossaire, « Saturated human gate », dit le mot de l'outil (`noUnderlyingTool.test.ts`, ADR 0010) : l'interface anglaise dit le dépassement de la capacité.
     saturatedGate: 'Decision capacity exceeded',
@@ -765,7 +779,7 @@ const en: typeof fr = {
   decisionQueue: {
     title: 'Decision queue',
     help:
-      'Tickets awaiting validation, oldest first, each with its wait and its evidence. Review rounds, send-backs and passage through In integration are those of the current attempt: since the last reopen, or creation. Written intent is read at the first start. An observed passage through In integration proves neither a passing test nor a green CI. The wait is the continuous time in the status, blockages included: the human wait of the metrics leaves them out.',
+      'Tickets awaiting validation, oldest first, each with its wait and its evidence. Review rounds, send-backs and passage through In integration are those of the current attempt: since the last reopen, or creation. Written intent is read at the first start. An observed passage through In integration proves neither a passing test nor a green CI. The wait is the continuous time since the move to Awaiting validation, blockages included: the human wait of the metrics leaves them out. When a human Barrier had already asked the question at that move, the wait starts from the question.',
     allProjects: 'All projects',
     load: (observed: string, _n: number, capacity: string) => `${observed} awaiting validation, capacity ${capacity}`,
     loadAtLeast: (observed: string, _n: number, capacity: string) => `At least ${observed} awaiting validation, capacity ${capacity}`,
@@ -783,6 +797,11 @@ const en: typeof fr = {
     list: 'Requests, oldest first',
     waiting: (duration: string) => `Awaiting validation for ${duration}`,
     overdue: 'Awaiting validation for over 24 hours',
+    waitingSinceQuestion: (duration: string) => `Awaiting you for ${duration}`,
+    overdueSinceQuestion: 'Awaiting you for over 24 hours',
+    asked: (day: string) => `Question asked on ${day}`,
+    validationSince: (day: string) => `awaiting validation since ${day}`,
+    questionLink: 'Barrier',
     writtenIntent: { present: 'Written intent', absent: 'No written intent', unknown: 'Written intent unknown' },
     rounds: (count: string, n: number) => (n === 0 ? 'No review round' : n === 1 ? `${count} review round` : `${count} review rounds`),
     sendBacks: (parts: readonly string[]) => (parts.length === 0 ? 'No send-back' : `Send-backs: ${parts.join(', ')}`),

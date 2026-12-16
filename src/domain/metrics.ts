@@ -1,5 +1,6 @@
 import type {
   DeclaredStatuses,
+  GateAwait,
   HandoffStatus,
   MetricsBucket,
   MetricsCfdPoint,
@@ -29,7 +30,7 @@ import { type AbandonCause, analyzeFlow, isWork, type TicketHistory } from './fl
 import { isMeasured } from './measured';
 import { isSoundDelivery } from './sound';
 import { HANDOFF_STATUSES, visibleHandoffStatuses } from './statuses';
-import { buildTimeline, columnAt, isWorking, statusAt, stepsOf, type TicketTimeline } from './timeline';
+import { buildTimeline, columnAt, type HumanGateHold, humanGateHoldsOf, isWorking, statusAt, stepsOf, type TicketTimeline } from './timeline';
 
 /**
  * Métriques de flux, DORA transposées : Débit, Débit sain, Lead Time, Cycle Time, Taux d'échec, Temps de rétablissement, WIP,
@@ -58,6 +59,11 @@ export interface MetricsTicket extends TicketHistory {
   parentId?: string | null;
   /** L'Outcome visé d'une Epic, au Dernier commit (`Issue.targetOutcome`) ; absent si elle n'en a pas. */
   targetOutcome?: string;
+  /**
+   * Ce qu'attend une Barrière, au Dernier commit (`Issue.gate.awaits`) ; absent de tout autre ticket. Seuls les maintiens par une Barrière humaine le lisent
+   * (`TrackedTicket.humanGateHolds`).
+   */
+  awaits?: GateAwait;
 }
 
 /** Un ticket mesuré (`isMeasured` : ni Epic ni Barrière, avec un historique) et tout ce qu'il faut pour l'agréger. Dates en ms epoch. */
@@ -104,6 +110,11 @@ export interface TrackedTicket {
   /** Attente de dépendance (Backlog avant le premier démarrage), pour une Livraison. */
   dependencyWait: number | null;
   timeline: TicketTimeline;
+  /**
+   * Ses maintiens par une Barrière humaine (`humanGateHoldsOf`) : les périodes où il dépendait (`blocks`) d'une Barrière dont le type d'attente au Dernier commit
+   * est `human`, tant qu'elle n'était pas fermée et que lui ne l'était pas. Vide s'il n'en a jamais eu. D'où part l'attente d'une demande (`validationWaitOf`).
+   */
+  humanGateHolds: HumanGateHold[];
 }
 
 /** Ce que l'historique d'un Projet donne, une fois pour toutes : indépendant de la période et de l'heure. */
@@ -179,6 +190,8 @@ export function analyzeProject(tickets: MetricsTicket[], declared: DeclaredStatu
   const flows = analyzeFlow(tickets, declared);
   const failures = analyzeFailures(tickets, flows);
   const stepsById = new Map([...flows].map(([id, flow]) => [id, stepsOf(flow.transitions)]));
+  // Les Barrières humaines du Projet, à ce qu'elles attendent au Dernier commit, comme leur titre et leur priorité.
+  const humanGates = new Set(tickets.flatMap(({ id, awaits }) => (awaits === 'human' ? [id] : [])));
 
   const tracked = tickets.flatMap((ticket): TrackedTicket[] => {
     const flow = flows.get(ticket.id);
@@ -209,6 +222,7 @@ export function analyzeProject(tickets: MetricsTicket[], declared: DeclaredStatu
         blockedTime: deliveredAt === null ? null : flow.blockedTime,
         dependencyWait: deliveredAt === null ? null : flow.dependencyWait,
         timeline: buildTimeline(ticket, steps, stepsById, declared),
+        humanGateHolds: humanGateHoldsOf(ticket, steps, stepsById, humanGates),
       },
     ];
   });

@@ -45,8 +45,12 @@ export function signalSentence(signal: ApiSignal, language: Language = 'fr'): st
       return t.stalledFlow(formatCount(signal.ready), formatDuration(signal.duration));
     case 'risingStock':
       return t.risingStock(signal.stock.map(formatCount));
-    case 'waitingValidation':
-      return t.waitingValidation(formatDuration(signal.duration));
+    case 'waitingValidation': {
+      // L'attente qui part d'une Barrière humaine (ADR 0011) dit aussi sa part À valider : de l'entrée dans le statut à l'instant du Signal.
+      if (!signal.gate) return t.waitingValidation(formatDuration(signal.duration));
+      const validation = signal.duration - (Date.parse(signal.gate.validationSince) - Date.parse(signal.since));
+      return t.waitingSinceQuestion(formatDuration(signal.duration), formatDuration(validation));
+    }
     case 'sendBackLoop':
       return t.sendBackLoop(formatCount(signal.sendBacks));
   }
