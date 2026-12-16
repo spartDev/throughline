@@ -55,12 +55,12 @@ describe('the kanban, in English', () => {
       expect(screen.getByRole('heading', { level: 2, name })).toBeTruthy();
     }
     const rules: [column: string, hint: string, rule: string][] = [
-      ['Backlog', 'Open, Blocked', 'Open ticket that is Blocked: it depends on at least one ticket that isn’t closed.'],
-      ['Ready', 'Open, not Blocked', 'Open ticket with no pending dependency.'],
-      ['In progress', 'In progress, not Blocked', 'Ticket in progress, hooked to an agent or in another status the Project declares as work, with no pending dependency.'],
+      ['Backlog', 'Waiting on a ticket', 'Open ticket that is Blocked: it depends on at least one ticket that isn’t closed.'],
+      ['Ready', 'Can start', 'Open ticket with no pending dependency.'],
+      ['In progress', 'Work underway', 'Ticket in progress, hooked to an agent or in another status the Project declares as work, with no pending dependency.'],
       [
         'Blocked',
-        'Blockage or blocked status',
+        'Needs unblocking',
         // Cinq colonnes : aucun Statut de relais à citer.
         'Ticket with the blocked status, or in a work status but Blocked (it depends on a ticket that isn’t closed): in progress, hooked to an agent or another status the Project declares as work.',
       ],
@@ -69,7 +69,7 @@ describe('the kanban, in English', () => {
       expect(within(screen.getByRole('region', { name: column })).getByText(hint).getAttribute('title'), column).toBe(rule);
     }
     expect(screen.getByRole('heading', { level: 1, name: 'Kanban' })).toBeTruthy();
-    expect(screen.getByText(/^The tickets of .+, in columns, read-only\.$/)).toBeTruthy();
+    expect(screen.getByText(/^View tickets in .+ in read-only mode\.$/)).toBeTruthy();
     const done = screen.getByRole('region', { name: 'Done' });
     expect(within(done).getByText('Closed in the last 14 days').getAttribute('title')).toBe(
       'Ticket closed in the last 14 days, today included, that is since midnight on Tue, Oct 13 (calendar days, your browser’s time).',

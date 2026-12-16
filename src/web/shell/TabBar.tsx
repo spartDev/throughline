@@ -1,28 +1,21 @@
 import { House, type LucideIcon } from 'lucide-react';
-import { Link, useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { useT } from '../i18n';
 import { cx } from '../lib/cx';
 import { paths, sectionPath } from '../paths';
-import { allProjectsPage, SECTIONS, useRouteInfo, useTabsProject } from './navigation';
+import { SECTIONS, useRouteInfo, useTabsProject } from './navigation';
 
-/**
- * Barre d'onglets du mobile : la barre latérale repliée, en cinq cases. L'accueil, puis les onglets du Projet courant (ou, depuis une page de tous les
- * Projets, du dernier Projet visité). La première case réunit les deux pages de tous les Projets, l'accueil (« À regarder ») et la Vue globale : elle est
- * l'onglet courant sur l'une comme sur l'autre, et chacune porte en tête les liens qui mènent de l'une à l'autre (`GlobalTabs`). Une sixième case ne
- * tiendrait pas à 375 px, et deux cases « À regarder » (celle de tous les Projets, celle du Projet) se confondraient. Sur l'accueil, elle est la page courante
- * (`aria-current="page"`) ; sur la Vue globale, où elle ne mène pas, elle est seulement l'onglet courant (`aria-current="true"`).
- */
+/** Sur mobile, une seule navigation à la fois. Ces onglets concernent le Projet explicitement choisi. */
 export function TabBar() {
-  const { pathname } = useLocation();
   const { projectId, section } = useRouteInfo();
   const project = useTabsProject();
   const t = useT();
-  const allProjects = allProjectsPage(pathname);
+  if (!projectId) return null;
 
   return (
     <nav
       aria-label={t.shell.layout.tabs}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
     >
       <ul className="grid grid-cols-5">
         <li>
@@ -30,13 +23,13 @@ export function TabBar() {
             to={paths.home()}
             icon={House}
             label={t.shell.layout.home}
-            current={allProjects === 'home' ? 'page' : allProjects === 'overview' ? 'true' : false}
+            current={false}
           />
         </li>
         {SECTIONS.map(({ id, icon }) => (
           <li key={id}>
             <Tab
-              to={project ? sectionPath(id, project.id) : undefined}
+              to={project?.id === projectId ? sectionPath(id, projectId) : undefined}
               icon={icon}
               label={t.shell.sections[id]}
               current={project?.id === projectId && (section === id || (id === 'kanban' && section === 'issue')) ? 'page' : false}
@@ -59,11 +52,11 @@ function Tab({
   icon: LucideIcon;
   label: string;
   /** La valeur d'`aria-current` : `page` quand l'onglet mène à la page affichée, `true` quand il en est seulement l'onglet ; `false` sinon. */
-  current: 'page' | 'true' | false;
+  current: 'page' | false;
 }) {
   const className = cx(
-    'group relative flex h-14 flex-col items-center justify-center gap-1 text-micro font-medium',
-    current ? 'text-ink' : 'text-ink-3',
+    'group relative flex h-14 min-w-0 flex-col items-center justify-center gap-1 text-[clamp(0.625rem,2.8vw,0.75rem)] font-medium',
+    current ? 'text-accent' : 'text-ink-3',
   );
   const content = (
     <>

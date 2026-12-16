@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider, useLanguage } from '../i18n';
 import { LANGUAGE_STORAGE_KEY } from '../i18n/language';
 import type { PeriodChoice } from './params';
-import { MetricsToolbar, type MetricsToolbarProps } from './Toolbar';
+import { DimensionPicker, MetricsToolbar, type MetricsToolbarProps } from './Toolbar';
 
 const TODAY = '2026-11-02';
 
@@ -40,11 +40,9 @@ function listenToAnnouncements(): () => string[] {
 }
 
 function setup(overrides: Partial<MetricsToolbarProps> = {}) {
-  const handlers = { onPeriodChange: vi.fn(), onDimensionChange: vi.fn(), onRefresh: vi.fn() };
+  const handlers = { onPeriodChange: vi.fn(), onRefresh: vi.fn() };
   const props: MetricsToolbarProps = {
-    scope: 'project',
     period: { kind: 'preset', range: '30d' },
-    by: 'type',
     today: TODAY,
     fetching: false,
     ...handlers,
@@ -62,13 +60,10 @@ function Controlled({ initial }: { initial: PeriodChoice }) {
   const [period, setPeriod] = useState<PeriodChoice>(initial);
   return (
     <MetricsToolbar
-      scope="project"
       period={period}
-      by="type"
       today={TODAY}
       fetching={false}
       onPeriodChange={setPeriod}
-      onDimensionChange={() => undefined}
       onRefresh={() => undefined}
     />
   );
@@ -531,7 +526,7 @@ describe('MetricsToolbar : la plage personnalisée', () => {
 
 describe('MetricsToolbar : le découpage', () => {
   it('propose type et priorité dans un Projet', () => {
-    setup({ scope: 'project', by: 'priority' });
+    render(<DimensionPicker scope="project" by="priority" onChange={vi.fn()} />);
 
     const radios = within(split()).getAllByRole('radio');
     expect(radios.map((radio) => radio.parentElement?.textContent)).toEqual(['Type', 'Priorité']);
@@ -539,12 +534,14 @@ describe('MetricsToolbar : le découpage', () => {
   });
 
   it('propose aussi le Projet en Vue globale', () => {
-    setup({ scope: 'global', by: 'project' });
+    render(<DimensionPicker scope="global" by="project" onChange={vi.fn()} />);
     expect(within(split()).getAllByRole('radio').map((radio) => radio.parentElement?.textContent)).toEqual(['Type', 'Priorité', 'Projet']);
   });
 
   it('change de découpage au clic', async () => {
-    const { user, onDimensionChange } = setup({ scope: 'global', by: 'project' });
+    const user = userEvent.setup();
+    const onDimensionChange = vi.fn();
+    render(<DimensionPicker scope="global" by="project" onChange={onDimensionChange} />);
 
     await user.click(within(split()).getByRole('radio', { name: 'Priorité' }));
 
@@ -630,15 +627,13 @@ describe('en anglais', () => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'en');
     render(
       <LanguageProvider switchEnabled>
+        <DimensionPicker scope="global" by="project" onChange={vi.fn()} />
         <MetricsToolbar
-          scope="global"
           period={{ kind: 'custom', from: '2026-10-01', to: '2026-10-15' }}
-          by="project"
           today={TODAY}
           computed={{ at: '2026-11-02T19:00:15.242Z', timeZone: 'Europe/Paris' }}
           fetching={false}
           onPeriodChange={vi.fn()}
-          onDimensionChange={vi.fn()}
           onRefresh={vi.fn()}
         />
       </LanguageProvider>,
@@ -667,13 +662,10 @@ describe('en anglais', () => {
         <LanguageProvider switchEnabled>
           <Switch />
           <MetricsToolbar
-            scope="project"
             period={{ kind: 'custom', from: '2026-10-01', to: '2026-10-15' }}
-            by="type"
             today={TODAY}
             fetching={false}
             onPeriodChange={vi.fn()}
-            onDimensionChange={vi.fn()}
             onRefresh={vi.fn()}
           />
         </LanguageProvider>,

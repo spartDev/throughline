@@ -82,7 +82,7 @@ export function CopyRetrospectiveButton({ build, disabled }: { build: () => Prom
         onClick={() => void copy()}
         disabled={disabled || state === 'copying'}
         title={texts.copyTitle}
-        className="inline-flex h-9 items-center gap-2 rounded-xl border border-line bg-panel px-3 text-ui font-semibold text-ink transition-colors hover:border-line-strong disabled:opacity-60"
+        className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-ui font-semibold text-accent transition-colors hover:bg-accent-soft disabled:opacity-60"
       >
         <Icon size={14} aria-hidden="true" className={state === 'failed' ? 'text-danger' : undefined} />
         {label}

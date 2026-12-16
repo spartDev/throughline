@@ -5,6 +5,7 @@ import { useT } from '../i18n';
 import { cx } from '../lib/cx';
 import { focusElement } from '../lib/focus';
 import { dialogOverlay } from '../ui/dialog';
+import { Landscape } from '../ui/Landscape';
 import { ActionButton } from './ActionButton';
 import { type Book, nextCreated, writeNote } from './book';
 import { Confirm } from './Confirm';
@@ -165,7 +166,7 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
       <Dialog.Portal>
         <Dialog.Overlay className={dialogOverlay} />
         <Dialog.Content
-          ref={content} className={cx(surface, 'max-w-[36rem]')} aria-busy={busy}
+          ref={content} className={cx(surface, 'max-w-[38rem]')} aria-busy={busy}
           onClickCapture={(event) => { if (busy) { event.preventDefault(); event.stopPropagation(); } }}
           onOpenAutoFocus={(event) => { event.preventDefault(); focusStart(); }}
           onCloseAutoFocus={(event) => {
@@ -179,19 +180,22 @@ export default function EveningDialog({ book, day, projects, episodes, from, ini
             }
           }}
         >
-          <header className="on-side bg-side px-3 py-2 text-side-ink sm:px-5 sm:py-3">
+          <header className="relative isolate overflow-hidden border-b border-line bg-(--forest) px-4 py-3 text-white sm:px-6 sm:py-4">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 opacity-30 [--sky:var(--forest)] [--landscape-width:49%] [color-scheme:dark]">
+              <Landscape />
+            </div>
             <div className="flex items-center justify-between gap-2">
-              <Dialog.Title className="flex items-center gap-2 text-xl font-bold tracking-tight">
-                <MoonStar size={23} aria-hidden="true" className="shrink-0 text-mark" />{evening.title}
+              <Dialog.Title className="flex items-center gap-2.5 font-(family-name:--book) text-[1.875rem] leading-tight tracking-[-.035em]">
+                <MoonStar size={23} aria-hidden="true" className="shrink-0 text-(--seed)" />{evening.title}
               </Dialog.Title>
-              <Dialog.Close aria-label={shell.common.close} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-side-hover">
+              <Dialog.Close aria-label={shell.common.close} className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-white/10 focus-visible:outline-white">
                 <X size={20} aria-hidden="true" />
               </Dialog.Close>
             </div>
-            <Dialog.Description className="mb-1 text-xs text-side-ink-2">{evening.privacy}</Dialog.Description>
+            <Dialog.Description className="mt-1 max-w-[42ch] text-xs leading-relaxed text-(--faint)">{evening.privacy}</Dialog.Description>
           </header>
 
-          <div className="flex min-w-0 flex-col gap-3 px-3 pt-2 pb-4 sm:px-5 sm:pb-5">
+          <div className="flex min-w-0 flex-col gap-4 px-4 pt-2 pb-4 sm:px-6 sm:pb-6">
             <div className="flex flex-wrap justify-between gap-x-2">
               {panel.kind !== 'history' && (
                 <button type="button" className={action} onClick={() => leave('history')}>

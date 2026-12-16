@@ -62,7 +62,7 @@ function Action({ item, projects }: { item: Item; projects: NamedProject[] }) {
       to={to}
       row={{ briefTarget: target }}
       data-brief-link={target}
-      className="group flex min-h-11 min-w-0 scroll-mt-16 scroll-mb-20 items-start gap-2 rounded-lg px-3 py-2 wrap-anywhere text-ink hover:bg-hover"
+      className="group flex min-h-11 min-w-0 scroll-mt-16 scroll-mb-20 items-start gap-2 rounded-xl px-4 py-3 wrap-anywhere text-ink hover:bg-hover"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-baseline gap-1.5 text-xs text-ink-2">
@@ -101,10 +101,10 @@ function Group({ items, partial, projects }: { items: Item[]; partial: boolean; 
   const plan = 'arbitrationId' in first;
   const Icon = plan ? ListChecks : ScanEye;
   return (
-    <section aria-labelledby={heading} aria-describedby={count} className="min-w-0 basis-72 grow rounded-xl border border-line bg-panel pt-2.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 wrap-anywhere">
+    <section aria-labelledby={heading} aria-describedby={count} className="min-w-0 basis-72 grow rounded-2xl border border-line bg-panel pt-4 shadow-panel">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 wrap-anywhere">
         <Icon size={16} className="shrink-0 text-accent" aria-hidden="true" />
-        <h2 id={heading} className="text-ui font-bold text-ink">{plan ? words.apply : words.effect}</h2>
+        <h2 id={heading} className="text-base font-semibold tracking-tight text-ink">{plan ? words.apply : words.effect}</h2>
         <span id={count} className="tnum rounded-md bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent">
           {words.count(formatCount(items.length), partial)}
         </span>
@@ -112,7 +112,7 @@ function Group({ items, partial, projects }: { items: Item[]; partial: boolean; 
       <Action key={rowOf(first)} item={first} projects={projects} />
       {rest.length ? (
         <details className="border-t border-line">
-          <summary className="min-h-11 cursor-pointer rounded-b-xl px-3 py-3 wrap-anywhere text-ui font-medium leading-5 text-accent hover:underline">
+          <summary className="min-h-11 cursor-pointer rounded-b-xl px-4 py-3 wrap-anywhere text-ui font-medium leading-5 text-accent hover:underline">
             {plan ? words.morePlans : words.moreEffects}
           </summary>
           <ol className="divide-y divide-line">
@@ -124,8 +124,14 @@ function Group({ items, partial, projects }: { items: Item[]; partial: boolean; 
   );
 }
 
-/** Un aperçu par geste, avant la File de décisions. Sur une page sans apprentissage, rien à réserver. */
-export function BriefActions({ actions, projects, loading, failed = false }: { actions?: Actions; projects: NamedProject[]; loading: boolean; failed?: boolean }) {
+/** Un aperçu par geste, après la File de décisions. Sur une page sans apprentissage, rien à réserver. */
+export function BriefActions({ actions, projects, loading, failed = false, projectsMissing = false }: {
+  actions?: Actions;
+  projects: NamedProject[];
+  loading: boolean;
+  failed?: boolean;
+  projectsMissing?: boolean;
+}) {
   const slot = useBriefFocus(loading, failed);
   const words = useT().shell.brief.actions;
   return (
@@ -135,9 +141,9 @@ export function BriefActions({ actions, projects, loading, failed = false }: { a
           <Group items={actions.apply} partial={actions.partial} projects={projects} />
           <Group items={actions.effects} partial={actions.partial} projects={projects} />
           {actions.partial ? (
-            <p className="flex min-w-0 basis-full items-start gap-2 wrap-anywhere text-ui text-ink-2">
-              <TriangleAlert size={14} aria-hidden="true" className="mt-1 shrink-0 text-danger" />
-              {words.partial}
+            <p className="flex min-w-0 basis-full items-start gap-2 rounded-xl bg-well px-4 py-3 wrap-anywhere text-ui text-ink-2">
+              <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-(--warn)" />
+              {projectsMissing ? words.projectsMissing : words.partial}
             </p>
           ) : null}
         </div>

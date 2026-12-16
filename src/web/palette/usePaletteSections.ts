@@ -179,7 +179,7 @@ function usePaletteCommands(go: (to: string) => void, close: () => void) {
       {
         value: 'nav:global',
         label: t.shell.overview.title,
-        keywords: t.shell.palette.overviewKeywords,
+        keywords: tabsProject ? t.shell.palette.overviewKeywords : [...t.shell.palette.overviewKeywords, ...t.shell.palette.metricsKeywords],
         icon: LayoutGrid,
         shortcut: OVERVIEW_SHORTCUT,
         run: () => go(paths.global()),
@@ -189,6 +189,7 @@ function usePaletteCommands(go: (to: string) => void, close: () => void) {
             (section): CommandEntry => ({
               value: `nav:${section.id}`,
               label: t.shell.sections[section.id],
+              ...(section.id === 'metrics' ? { keywords: t.shell.palette.metricsKeywords } : {}),
               hint: tabsProject.name,
               icon: section.icon,
               shortcut: section.shortcut,

@@ -11,12 +11,14 @@ export function ProgressBar({
   label,
   valueText,
   className,
+  featured = false,
 }: {
   delivered: number;
   total: number;
   label: string;
   valueText: string;
   className?: string;
+  featured?: boolean;
 }) {
   const share = Math.min(1, Math.max(0, delivered / total));
   return (
@@ -27,9 +29,9 @@ export function ProgressBar({
       aria-valuemax={total}
       aria-valuenow={delivered}
       aria-valuetext={valueText}
-      className={cx('h-2 w-full overflow-hidden rounded-full bg-press', className)}
+      className={cx('w-full overflow-hidden rounded-md', featured ? 'h-3 bg-white/20' : 'h-2 bg-press', className)}
     >
-      <div className="h-full rounded-full bg-accent" style={{ width: `${share * 100}%` }} />
+      <div className={cx('h-full rounded-md', featured ? 'bg-seed' : 'bg-accent')} style={{ width: `${share * 100}%` }} />
     </div>
   );
 }

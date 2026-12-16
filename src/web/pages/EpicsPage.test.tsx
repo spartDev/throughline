@@ -593,8 +593,12 @@ describe('la page Epic : la prévision de fin', () => {
   });
 
   it('explique sa méthode, qu’elle soit affichée ou masquée', async () => {
-    const { unmount } = await openEpic(withThroughput(8, 6));
-    const method = () => within(section('Lead Time et prévision')).getByText(/^Méthode/).closest('p')?.textContent ?? '';
+    const { unmount, user } = await openEpic(withThroughput(8, 6));
+    const summary = () => within(section('Lead Time et prévision')).getByText(/^Comment la prévision/);
+    const method = () => summary().closest('details')?.textContent ?? '';
+    expect(summary().closest('details')?.open).toBe(false);
+    await user.click(summary());
+    expect(summary().closest('details')?.open).toBe(true);
 
     for (const expected of [
       'Débit récent',
@@ -1101,26 +1105,31 @@ describe('la page Epic : d’une Epic à l’autre', () => {
 
   it('revient en haut de la page quand on passe à une autre Epic : le panneau de contenu garde sinon son défilement', async () => {
     const { user } = await openEpic(PROJECT, '/p/bdesk/epics?epic=bdesk-e1&view=tree');
-    const main = screen.getByRole('main');
-    let offset = 480;
-    Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => offset, set: (value: number) => void (offset = value) });
+    const pane = screen.getByRole('main').closest('[data-scroll-area]')!;
+    const mobile = document.scrollingElement ?? document.documentElement;
+    pane.scrollTop = 480;
+    mobile.scrollTop = 480;
 
     await user.click(within(screen.getByRole('list', { name: 'Arborescence' })).getByRole('link', { name: /Sous-Epic/ }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Sous-Epic' })).toBeTruthy();
-    expect(offset).toBe(0);
+    expect(pane.scrollTop).toBe(0);
+    expect(mobile.scrollTop).toBe(0);
   });
 
   it('ne touche pas au défilement quand seule la façon de lire les Enfants change', async () => {
     const { user } = await openEpic(PROJECT);
-    const main = screen.getByRole('main');
-    let offset = 480;
-    Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => offset, set: (value: number) => void (offset = value) });
+    const pane = screen.getByRole('main').closest('[data-scroll-area]')!;
+    const mobile = document.scrollingElement ?? document.documentElement;
+    pane.scrollTop = 480;
+    mobile.scrollTop = 480;
 
     await user.click(screen.getByRole('button', { name: 'Arbre' }));
 
     expect(screen.getByRole('list', { name: 'Arborescence' })).toBeTruthy();
-    expect(offset).toBe(480);
+    expect(pane.scrollTop).toBe(480);
+    expect(mobile.scrollTop).toBe(480);
+    mobile.scrollTop = 0;
   });
 });
 

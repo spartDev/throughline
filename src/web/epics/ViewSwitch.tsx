@@ -15,7 +15,7 @@ const OPTIONS: readonly { id: EpicView; label: 'byColumn' | 'tree'; icon: Lucide
 export function ViewSwitch({ value, onChange }: { value: EpicView; onChange: (view: EpicView) => void }) {
   const words = useT().epics.children;
   return (
-    <div role="group" aria-label={words.viewGroup} className="inline-flex rounded-md border border-line bg-well p-0.5">
+    <div role="group" aria-label={words.viewGroup} className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-line bg-panel p-1">
       {OPTIONS.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
@@ -23,8 +23,8 @@ export function ViewSwitch({ value, onChange }: { value: EpicView; onChange: (vi
           aria-pressed={value === id}
           onClick={() => onChange(id)}
           className={cx(
-            'inline-flex h-7 items-center gap-1.5 rounded px-2 text-ui font-medium transition-colors',
-            value === id ? 'bg-panel text-ink shadow-panel' : 'text-ink-2 hover:text-ink',
+            'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-ui font-medium transition-colors',
+            value === id ? 'bg-accent-soft font-semibold text-accent' : 'text-ink-2 hover:bg-well hover:text-ink',
           )}
         >
           <Icon size={13} strokeWidth={2} aria-hidden="true" />

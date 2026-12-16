@@ -51,7 +51,7 @@ export function DecisionsTab({
   const { byWrittenIntent, minReviewed } = data.review.firstPassAcceptance;
   return (
     <>
-      <DecisionsSection heading={texts.heldHeading} intro={texts.heldIntro}>
+      <DecisionsSection detail="attention" heading={texts.heldHeading} intro={texts.heldIntro}>
         <HeldDecisionsPanel weeks={decisions.weeks} />
         <div className="grid min-w-0 gap-3 @min-[36rem]:grid-cols-2 @min-[68rem]:grid-cols-4">
           <HeldDecisionsTile decisions={decisions} />
@@ -79,7 +79,7 @@ export function DecisionsTab({
         </div>
       </DecisionsSection>
 
-      <DecisionsSection heading={texts.intentHeading} intro={texts.intentIntro}>
+      <DecisionsSection detail="goals" heading={texts.intentHeading} intro={texts.intentIntro}>
         <div className="grid min-w-0 gap-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-3">
           <IntentAcceptanceTile which="withIntent" acceptance={byWrittenIntent.withIntent} minReviewed={minReviewed} />
           <IntentAcceptanceTile which="withoutIntent" acceptance={byWrittenIntent.withoutIntent} minReviewed={minReviewed} />
@@ -102,10 +102,10 @@ export function DecisionsTab({
 }
 
 /** Une section de l'onglet : son intertitre, la phrase qui dit ce qu'elle mesure, et ses tuiles et cartes. */
-function DecisionsSection({ heading, intro, children }: { heading: string; intro: string; children: ReactNode }) {
+function DecisionsSection({ detail, heading, intro, children }: { detail?: string; heading: string; intro: string; children: ReactNode }) {
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3">
+    <section tabIndex={detail ? -1 : undefined} data-analysis-detail={detail} aria-labelledby={titleId} className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-0.5">
         <SectionHeading id={titleId}>{heading}</SectionHeading>
         <p className="max-w-[90ch] text-micro text-ink-2">{intro}</p>

@@ -1,0 +1,13 @@
+/* Une extrémité est ombrée seulement si d'autres colonnes sont accessibles de ce côté.
+   L'anneau des boutons reste toujours entier pendant la navigation au clavier. */
+[data-column-strip][data-more-left] { --strip-left: 0.95rem; }
+[data-column-strip][data-more-right] { --strip-right: 0.95rem; }
+[data-column-strip]:not(:focus-within) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--strip-left, 0px),
+    black calc(100% - var(--strip-right, 0px)),
+    transparent
+  );
+}

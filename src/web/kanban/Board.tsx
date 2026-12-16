@@ -1,4 +1,4 @@
-import { CirclePause, SearchX } from 'lucide-react';
+import { ChevronDown, CirclePause, Info, SearchX } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { epicOf } from '../../domain/epics';
 import { awaitedGates } from '../data/gates';
@@ -18,7 +18,7 @@ import { buildBoard, defaultColumn, doneSince, onlyPaused, type Lane } from './c
 import { EpicFilter } from './EpicFilter';
 import { epicChoices, indexById } from './epics';
 import { boardLayout } from './layout';
-import { countLabel, onlyPausedNotice } from './meta';
+import { columnMeta, countLabel, onlyPausedNotice } from './meta';
 import { PausedDrawer } from './PausedDrawer';
 import { useBoardParams } from './useBoardParams';
 import { useBoardShortcuts, type Lanes } from './useBoardShortcuts';
@@ -27,9 +27,9 @@ import { useBoardShortcuts, type Lanes } from './useBoardShortcuts';
  * Le kanban d'un Projet : ses colonnes (Backlog, Prêt, En cours, Bloqué, Terminé, et celles de ses Statuts de relais, En relecture, En intégration et
  * À valider, entre En cours et Bloqué : `boardColumns`) et le tiroir « En pause ».
  *
- * - Le panneau est assez large (12 rem par colonne à cinq, 60 rem ; 7,7 rem de six à huit, 61,6 rem pour huit, à 18 px le rem : voir `layout.ts`) :
+ * - Le panneau est assez large (12 rem par colonne à cinq, 60 rem ; 8,75 rem de six à huit, 70 rem pour huit, à 16 px le rem : voir `layout.ts`) :
  *   toutes les colonnes côte à côte, à largeurs égales. Sinon, une colonne à la fois, avec un sélecteur : la page ne défile jamais horizontalement.
- *   La largeur se mesure sur le panneau, pas sur l'écran : la barre latérale en prend une partie.
+ *   La largeur se mesure sur le panneau pour tenir compte des marges et de la barre de défilement.
  * - Le filtre Epic, la durée de Terminé et la colonne affichée vivent dans l'adresse (`params.ts`). Terminé couvre les
  *   N derniers jours calendaires, aujourd'hui compris (`columns.ts`).
  * - Sans `?col=`, la colonne affichée sur mobile est choisie à l'ouverture et gardée : un rafraîchissement des données
@@ -51,6 +51,7 @@ export function Board({ project, issues, declared }: { project: Project; issues:
   const rootRef = useRef<HTMLDivElement>(null);
   const pausedToggle = useRef<HTMLButtonElement>(null);
   const [pausedOpen, setPausedOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const byId = useMemo(() => indexById(issues), [issues]);
   const signals = useTicketSignals(project.id).data;
@@ -66,6 +67,7 @@ export function Board({ project, issues, declared }: { project: Project; issues:
   // Minuit du premier jour de Terminé, pour écrire la règle en toutes lettres.
   const since = doneSince(now, params.doneDays);
   const layout = boardLayout(board.columnIds.length);
+  const meta = columnMeta(language);
   // Choisie une fois, au premier rendu avec des données : le composant est remonté pour un autre Projet (voir la page). Une colonne que le Projet n'a
   // pas (`?col=` d'une colonne de relais absente, ou disparue depuis l'ouverture) n'est jamais celle qu'on affiche. Si la colonne d'ouverture
   // disparaît, elle est remplacée une seule fois, au rendu, et le remplaçant est gardé : un rafraîchissement suivant ne la fait pas sauter ailleurs.
@@ -125,21 +127,48 @@ export function Board({ project, issues, declared }: { project: Project; issues:
   // (`layout.body`), et la liste qu'il contient vise le tableau par son nom (`layout.ts`). Une classe sans nom vise le conteneur le plus proche.
   return (
     <div ref={rootRef} className="@container/board flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {hasEpics ? (
           <EpicFilter open={choices.open} closed={choices.closed} value={epic?.id ?? ''} onChange={params.setEpic} />
         ) : null}
-        <p aria-live="polite" className="tnum text-ui text-ink-2 sm:ml-auto">
+        <p aria-live="polite" className="tnum text-ui font-semibold text-ink">
           {countLabel(board.total, language)}
           {/* Une Epic regroupe des tickets sans être une carte : on dit où la trouver, tant que le tableau n'est pas filtré. */}
           {hasEpics && !epic ? (
-            <span className="text-ink-3">
+            <span className="font-normal text-ink-2">
               {' '}
               {t.kanban.board.epicsInFilter(format.formatCount(epicCount), epicCount)}
             </span>
           ) : null}
         </p>
+        <button
+          type="button"
+          id="kanban-guide-toggle"
+          aria-expanded={guideOpen}
+          aria-controls={guideOpen ? 'kanban-guide' : undefined}
+          className="group ml-auto inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-ui font-medium text-accent hover:bg-accent-soft"
+          onClick={() => setGuideOpen((open) => !open)}
+        >
+          <Info size={15} aria-hidden="true" />
+          {t.kanban.board.guide}
+          <ChevronDown size={14} aria-hidden="true" className="group-aria-expanded:rotate-180" />
+        </button>
       </div>
+
+      {/* Les infobulles des colonnes restent consultables au clavier et sur écran tactile. */}
+      {guideOpen ? (
+        <dl id="kanban-guide" aria-labelledby="kanban-guide-toggle" className="grid min-w-0 gap-x-6 gap-y-4 rounded-2xl border border-line bg-panel p-4 text-ui sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+          {board.columnIds.map((id) => {
+            const { label, rule, icon: Icon } = meta[id];
+            return (
+              <div key={id} className="flex min-w-0 flex-col gap-1">
+                <dt className="flex items-center gap-1.5 font-semibold text-ink"><Icon size={14} aria-hidden="true" className="text-accent" />{label}</dt>
+                <dd className="text-ink-2">{rule(params.doneDays, since, board.columnIds)}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : null}
 
       {params.epicId && !epic ? (
         <Notice

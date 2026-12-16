@@ -39,13 +39,14 @@ export function ByColumn({
   gateOf: (id: string) => IssueGate | undefined;
 }) {
   const t = useT();
+  const { language } = useLanguage();
   const format = useFormat();
   const { formatCount } = format;
   const groupMeta = useGroupMeta();
   // Les titres d'une colonne commencent au même endroit : l'identifiant a la largeur du plus long de la page.
   const idChars = [...EPIC_GROUPS.flatMap((group) => groups[group]), ...nestedEpics].reduce((longest, { id }) => Math.max(longest, id.length), 0);
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-3">
       {EPIC_GROUPS.map((group) => {
         const issues = [...groups[group]].sort(group === 'done' ? compareClosed : compareIssues);
         if (issues.length === 0) return null;
@@ -57,20 +58,20 @@ export function ByColumn({
             aria-labelledby={idOf(group, 'title')}
             aria-describedby={idOf(group, 'count')}
             data-epic-group={group}
-            className="flex flex-col gap-1"
+            className="flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel px-4 py-3 shadow-panel sm:px-5"
           >
-            <h3 className="flex flex-wrap items-center gap-x-2 text-ui font-semibold text-ink">
-              <Icon size={14} strokeWidth={2} aria-hidden="true" className={cx('shrink-0', group === 'blocked' ? 'text-danger' : 'text-ink-3')} />
+            <h3 className="flex flex-wrap items-center gap-x-2 border-b border-line pb-2.5 text-ui font-semibold text-ink">
+              <Icon size={14} strokeWidth={2} aria-hidden="true" className={cx('shrink-0', group === 'blocked' ? 'text-danger' : 'text-accent')} />
               <span id={idOf(group, 'title')}>{label}</span>
-              <span id={idOf(group, 'count')} className="tnum text-xs font-normal text-ink-2">
+              <span id={idOf(group, 'count')} className="tnum min-w-5 rounded-[7px] bg-accent-soft px-1.5 text-center text-xs leading-5 font-semibold text-accent">
                 {formatCount(issues.length)}
-                <span className="sr-only"> {ticketNoun(issues.length)}</span>
+                <span className="sr-only"> {ticketNoun(issues.length, language)}</span>
               </span>
               {closed.abandoned + closed.declined > 0 ? (
                 <span className="text-xs font-normal text-ink-3">{t.epics.progress.including(closedUndelivered(closed, t, format))}</span>
               ) : null}
             </h3>
-            <ul className="flex flex-col">
+            <ul className="flex flex-col divide-y divide-line">
               {issues.map((issue) => (
                 <li key={issue.id} className="min-w-0">
                   <ChildRow issue={issue} projectId={projectId} now={now} idChars={idChars} gateOf={gateOf} />
@@ -82,13 +83,13 @@ export function ByColumn({
       })}
 
       {nestedEpics.length > 0 ? (
-        <section aria-labelledby="epic-nested-title" className="flex flex-col gap-1">
-          <h3 className="flex items-center gap-2 text-ui font-semibold text-ink">
+        <section aria-labelledby="epic-nested-title" className="flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-panel px-4 py-3 shadow-panel sm:px-5">
+          <h3 className="flex items-center gap-2 border-b border-line pb-2.5 text-ui font-semibold text-ink">
             <Layers size={14} strokeWidth={2} aria-hidden="true" className="shrink-0 text-ink-3" />
             <span id="epic-nested-title">{t.epics.children.nestedEpics}</span>
-            <span className="tnum text-xs font-normal text-ink-2">{formatCount(nestedEpics.length)}</span>
+            <span className="tnum min-w-5 rounded-[7px] bg-accent-soft px-1.5 text-center text-xs leading-5 font-semibold text-accent">{formatCount(nestedEpics.length)}</span>
           </h3>
-          <ul className="flex flex-col">
+          <ul className="flex flex-col divide-y divide-line">
             {nestedEpics.map((epic) => (
               <li key={epic.id} className="min-w-0">
                 <ChildRow issue={epic} projectId={projectId} now={now} idChars={idChars} nested={progressOf(epic.id)} gateOf={gateOf} />

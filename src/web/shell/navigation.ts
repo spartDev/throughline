@@ -30,7 +30,7 @@ export const OVERVIEW_SHORTCUT = 'g v';
 
 /**
  * La page de tous les Projets que montre `pathname` : l'accueil (`home`) ou la Vue globale (`overview`) ; `undefined` ailleurs. Ni une barre oblique finale
- * (`/overview/`) ni la casse (`/Overview`) ne changent la page, comme pour le routeur. Le premier onglet du mobile les réunit (voir `TabBar`, `GlobalTabs`).
+ * (`/overview/`) ni la casse (`/Overview`) ne changent la page, comme pour le routeur. Sur mobile, ces deux pages ont leur propre navigation (`GlobalTabs`).
  */
 export function allProjectsPage(pathname: string): 'home' | 'overview' | undefined {
   const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
@@ -68,7 +68,20 @@ export function useTabsProject(): Project | undefined {
   }, [data, projectId]);
 }
 
-/** Chemin de l'onglet affiché pour un Projet ; la section courante est conservée quand on change de Projet. */
-export function sectionHref(section: ProjectSection | 'issue' | undefined, projectId: string): string {
-  return sectionPath(section && section !== 'issue' ? section : 'kanban', projectId);
+/**
+ * Changer de Projet garde le point de comparaison dans les Analyses. On ne transporte jamais
+ * l'identifiant d'un ticket ou d'une Epic, ni un découpage par Projet vers un seul Projet.
+ */
+export function projectDestination({ pathname, search }: { pathname: string; search: string }, projectId: string): string {
+  const { section } = parsePath(pathname);
+  if (section !== 'metrics' && allProjectsPage(pathname) !== 'overview') {
+    return sectionPath(section && section !== 'issue' ? section : 'kanban', projectId);
+  }
+  const keep = new URLSearchParams();
+  const keys = ['range', 'from', 'to', 'topic', 'tab', 'by'];
+  if (section === 'metrics') keys.push('week', 'velocity', 'velocityRange');
+  for (const [key, value] of new URLSearchParams(search)) {
+    if (keys.includes(key) && !(key === 'by' && value === 'project')) keep.append(key, value);
+  }
+  return paths.metrics(projectId) + (keep.size ? '?' + keep.toString() : '');
 }

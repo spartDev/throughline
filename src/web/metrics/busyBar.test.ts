@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 const read = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');
 const css = read('metrics.css');
 const topBar = read('../shell/TopBar.tsx');
+const base = read('../styles.css');
 
 interface Rule {
   selectors: string[];
@@ -75,8 +76,12 @@ describe('le trait du calcul en cours : épinglé sous la barre du haut', () => 
   it('s’épingle juste sous la barre du haut, sur mobile et dès `md` : sa hauteur, plus de combien le trait est posé au-dessus de son point d’ancrage', () => {
     const lift = 'var(--metrics-busy-lift)';
     expect(anchor['--metrics-busy-lift']).toBeTruthy();
-    expect(anchor['top']).toBe(`calc(${mobile}rem + ${lift})`);
-    expect(styleOf('.metrics-busy', '@media (min-width: 48rem)')['top']).toBe(`calc(${desktop}rem + ${lift})`);
+    expect(anchor['top']).toBe(`calc(var(--topbar-height, 4rem) + ${lift})`);
+    expect(base.match(/--topbar-height:\s*([.\d]+)rem;/g)).toEqual([
+      `--topbar-height: ${mobile}rem;`,
+      `--topbar-height: ${desktop}rem;`,
+    ]);
+    expect(styleOf('.metrics-busy', '@media (min-width: 48rem)')['top']).toBeUndefined();
     // Et la piste et le segment sont posés de ce même décalage au-dessus : épinglé, le trait est exactement sous la barre, ni recouvert par elle ni écarté d'elle.
     expect(styleOf('.metrics-busy::before')['top']).toBe(`calc(${lift} * -1)`);
     expect(styleOf('.metrics-busy::after')['top']).toBe(`calc(${lift} * -1)`);

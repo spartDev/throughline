@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Eye, LayoutGrid, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, LayoutGrid, Search, Settings2 } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { useProjects } from '../data/hooks';
 import { useT } from '../i18n';
@@ -10,6 +10,8 @@ import { ProjectTile } from '../ui/ProjectTile';
 import { Tip } from '../ui/Tip';
 import { allProjectsPage, useRouteInfo } from './navigation';
 import { usePalette } from './OverlayProvider';
+import { HeaderMenu } from './HeaderMenu';
+import { DesktopNavigation } from './DesktopNavigation';
 import { ThemeToggle } from './ThemeToggle';
 
 /** Bandeau du haut : fil d'Ariane sur desktop ; sélecteur de Projet, recherche et thème sur mobile. */
@@ -18,21 +20,23 @@ export function TopBar() {
   const t = useT();
 
   return (
-    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-canvas/85 px-3 backdrop-blur-md md:h-11 md:px-5">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 md:h-16 md:px-8">
+      <DesktopNavigation context={<Breadcrumb />} />
       <MobileSwitcher />
-      <Breadcrumb />
-      <div className="ml-auto flex items-center gap-2 md:hidden">
+      <div className="ml-auto flex items-center gap-1 md:hidden">
         <Tip label={t.shell.layout.search} side="bottom">
           <button
             type="button"
             aria-label={t.shell.layout.search}
             onClick={(event) => openPalette('all', event.currentTarget)}
-            className="grid size-8 place-items-center rounded-lg border border-line bg-panel text-ink-2 transition-colors hover:text-ink"
+            className="grid size-9 place-items-center rounded-lg bg-well text-ink-2 transition-colors hover:text-ink"
           >
             <Search size={15} strokeWidth={2} aria-hidden="true" />
           </button>
         </Tip>
-        <ThemeToggle />
+        <HeaderMenu end trigger={<><Settings2 size={18} aria-hidden="true" /><span className="sr-only">{t.shell.layout.options}</span></>}>
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2 text-ui">{t.shell.theme.group}<ThemeToggle /></div>
+        </HeaderMenu>
       </div>
     </header>
   );
@@ -56,11 +60,7 @@ function MobileSwitcher() {
   const page = allProjectsPage(pathname);
   const label = projectId
     ? (project?.name ?? projectId)
-    : page === 'home'
-      ? t.shell.sections.signals
-      : page === 'overview'
-        ? t.shell.overview.title
-        : APP_NAME;
+    : page ? t.shell.layout.allProjects : APP_NAME;
 
   return (
     <button
@@ -68,9 +68,9 @@ function MobileSwitcher() {
       onClick={(event) => openPalette('projects', event.currentTarget)}
       // 24 px libres entre ce bouton et la recherche (WCAG 2.5.8 : la zone que `target-size` d'axe veut voir à côté de lui quand une cible passe sous la barre collante), moins le `gap-2` de la barre (0,5 rem) :
       // 24 px en px, pas en rem. Le bouton remplit la place que la recherche lui laisse (`min-w-0`) : la marge se prend sur son nom, dès 11 rem de large (plus étroite, la barre n'a plus la place de la marge).
-      className="-ml-1.5 min-[11rem]:mr-[calc(24px-0.5rem)] flex h-8 min-w-0 items-center gap-2 rounded-lg px-1.5 text-ui font-semibold text-ink transition-colors hover:bg-hover md:hidden"
+      className="-ml-1.5 min-[11rem]:mr-[calc(24px-0.5rem)] flex h-10 min-w-0 items-center gap-2 rounded-lg px-1.5 text-ui font-semibold text-ink transition-colors hover:bg-hover md:hidden"
     >
-      {project ? <ProjectTile project={project} size={20} /> : <BrandMark size={20} />}
+      {project ? <ProjectTile project={project} size={20} /> : <BrandMark size={23} className="shrink-0" />}
       <span className="truncate">{label}</span>
       {/* Le nom accessible commence par le texte visible (WCAG 2.5.3) ; un aria-label qui le remplacerait ferait échouer axe. */}
       <span className="sr-only">{t.shell.layout.switchProject}</span>

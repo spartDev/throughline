@@ -4,9 +4,9 @@
  */
 const fr = {
   metricsPage: {
-    title: 'Métriques',
+    title: 'Analyses',
     /** `project` : le Projet tel qu'une phrase le nomme (`projectInSentence`). */
-    description: (project: string) => `Le flux de livraison de ${project}, mesuré depuis l’historique Dolt, comparé à la période précédente.`,
+    description: (project: string) => `Livraisons et décisions pour ${project}, comparées à la période précédente.`,
   },
   metricsView: {
     /** Le périmètre de la Vue globale, tel que le titre du Rapport de rétrospective le nomme. */
@@ -150,8 +150,8 @@ const fr = {
 
 const en: typeof fr = {
   metricsPage: {
-    title: 'Metrics',
-    description: (project) => `The delivery flow of ${project}, measured from the Dolt history, compared with the previous period.`,
+    title: 'Analytics',
+    description: (project) => `Deliveries and decisions for ${project} compared with the previous period.`,
   },
   metricsView: {
     overview: 'Overview',

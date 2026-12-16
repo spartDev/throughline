@@ -41,12 +41,14 @@ const tile = (name: string) => within(panel()).getByRole('article', { name });
 /** La page est prête quand ses chiffres sont là : le Parcours d'un ticket, commun aux deux onglets, est au-dessus d'eux. */
 async function loaded(path: string, options?: Parameters<typeof renderApp>[1]) {
   const app = renderApp(path, options);
-  await screen.findByRole('region', { name: /^(Le parcours d’un ticket|Ticket journey)$/ });
+  const journey = await screen.findByRole('region', { name: /^(Le parcours d’un ticket|Ticket journey)$/ });
+  const details = journey.closest('details');
+  if (details && !details.open && !path.includes('topic=')) fireEvent.click(details.querySelector('summary')!);
   return app;
 }
 
 /** Les intertitres de la page d'un Projet sans Statut de relais, tels qu'ils étaient avant les onglets. */
-const BEFORE_TABS = ['Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Analyse du flux', 'Découpage par type'];
+const BEFORE_TABS = ['Le travail s’accumule-t-il ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Analyse du flux', 'Découpage par type'];
 const DECISIONS_SECTIONS = ['Décisions tenues', 'Livraisons prouvées', 'Coût d’attention', 'Intention', 'Les deux horloges'];
 
 describe('sans Statut de relais : pas d’onglets', () => {
@@ -89,7 +91,7 @@ describe('avec les Statuts de relais : les onglets Décisions et Flux', () => {
     expect(within(tablist()).getAllByRole('tab').map((element) => element.textContent)).toEqual(['Décisions', 'Flux']);
     expect(tab('Décisions').getAttribute('aria-selected')).toBe('true');
     expect(tab('Flux').getAttribute('aria-selected')).toBe('false');
-    expect(sections()).toEqual(['Le parcours d’un ticket', ...DECISIONS_SECTIONS]);
+    expect(sections()).toEqual(['D’où vient l’attente humaine ?', 'Le parcours d’un ticket', ...DECISIONS_SECTIONS]);
     // La période et le Parcours d'un ticket précèdent les onglets, hors du panneau.
     const toolbar = screen.getByRole('group', { name: 'Période' });
     const journey = screen.getByRole('region', { name: 'Le parcours d’un ticket' });
@@ -272,14 +274,14 @@ describe('avec les Statuts de relais : les onglets Décisions et Flux', () => {
     await waitFor(() => expect(pathname(router)).toBe('/p/bdesk/metrics?tab=flow'));
     expect(router.state.historyAction).toBe('REPLACE');
     expect(tab('Flux').getAttribute('aria-selected')).toBe('true');
-    expect(sections()).toEqual(['Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Chaîne d’agents', 'Analyse du flux', 'Découpage par type']);
+    expect(sections()).toEqual(['Le travail s’accumule-t-il ?', 'Le parcours d’un ticket', 'Indicateurs', 'Graphiques', 'Santé du flux', 'Chaîne d’agents', 'Analyse du flux', 'Découpage par type']);
     expect(within(panel()).getByRole('article', { name: 'Débit sain' })).toBeTruthy();
     expect(within(panel()).queryByRole('article', { name: 'Attente humaine' })).toBeNull();
 
     // Revenir sur Décisions efface l'onglet de l'adresse : c'est celui par défaut.
     await user.click(tab('Décisions'));
     await waitFor(() => expect(pathname(router)).toBe('/p/bdesk/metrics'));
-    expect(sections()).toEqual(['Le parcours d’un ticket', ...DECISIONS_SECTIONS]);
+    expect(sections()).toEqual(['D’où vient l’attente humaine ?', 'Le parcours d’un ticket', ...DECISIONS_SECTIONS]);
   });
 
   it('un lien partage l’onglet : l’adresse ?tab=flow ouvre sur le Flux', async () => {
@@ -320,7 +322,7 @@ describe('avec les Statuts de relais : les onglets Décisions et Flux', () => {
 
     expect(tab('Décisions').getAttribute('aria-selected')).toBe('true');
     // Sous les métriques, la Vue globale liste ses Projets : hors des onglets.
-    expect(sections()).toEqual(['Le parcours d’un ticket', ...DECISIONS_SECTIONS, 'Projets suivis']);
+    expect(sections()).toEqual(['D’où vient l’attente humaine ?', 'Le parcours d’un ticket', ...DECISIONS_SECTIONS, 'Projets suivis']);
   });
 });
 
@@ -403,7 +405,7 @@ describe('en anglais', () => {
     const headings = main()
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent);
-    expect(headings.slice(1)).toEqual(['Held decisions', 'Evidenced deliveries', 'Attention cost', 'Intent', 'The two clocks']);
+    expect(headings).toEqual(['Where does human wait time come from?', 'Ticket journey', 'Held decisions', 'Evidenced deliveries', 'Attention cost', 'Intent', 'The two clocks']);
     for (const name of ['Held decisions', 'Decisions by direction', 'Declines', 'Human wait', 'Evidenced deliveries', 'Attention cost', 'With Written intent', 'Without Written intent', 'Epics with Target outcome']) {
       expect(within(panel()).getByRole('article', { name })).toBeTruthy();
     }
@@ -415,5 +417,60 @@ describe('en anglais', () => {
     expect(plain(spokenText(within(panel()).getByRole('region', { name: 'Held decisions per week' })))).toContain(
       'Week of Nov 2 – Nov 8, 2026: 1 held, provisional: nothing has contradicted it yet',
     );
+  });
+});
+
+
+describe('lecture par question', () => {
+  it('ouvre une famille et son détail, sans relire les chiffres ni perdre les filtres', async () => {
+    const fetch = api(agentChainFixture({ projects: ONE_PROJECT }));
+    const { user, router } = await loaded('/p/bdesk/metrics?range=7d&by=priority&topic=attention');
+    const calls = () => fetch.mock.calls.filter(([url]) => String(url).startsWith('/api/metrics')).length;
+    const before = calls();
+    const picker = within(main().getByRole('navigation', { name: 'Familles de mesures' }));
+    const overview = main().getByRole('region', { name: 'D’où vient l’attente humaine ?' });
+    const disclosure = main().getByText('Graphiques et mesures détaillées').closest('details');
+    expect(disclosure?.open).toBe(false);
+    expect(plain(overview.textContent)).toContain('12,9 %');
+    expect(plain(overview.textContent)).toContain('1,5 par livraison');
+    expect(picker.getByRole('button', { name: 'Mon attention' }).getAttribute('aria-current')).toBe('true');
+
+    await user.click(picker.getByRole('button', { name: 'Relectures' }));
+    expect(pathname(router)).toBe('/p/bdesk/metrics?range=7d&by=priority&topic=review&tab=flow');
+    expect(tab('Flux').getAttribute('aria-selected')).toBe('true');
+    const review = main().getByRole('region', { name: 'Que faut-il reprendre après relecture ?' });
+    expect(plain(review.textContent)).toContain('9 / 12');
+    await user.click(within(review).getByText('Couverture de relecture'));
+    expect(within(review).getByText('Couverture de relecture').closest('details')?.open).toBe(true);
+    await user.click(within(review).getByRole('button', { name: 'Voir le détail' }));
+    expect(disclosure?.open).toBe(true);
+    expect(document.activeElement).toBe(main().getByRole('region', { name: 'Chaîne d’agents' }));
+    expect(calls()).toBe(before);
+  });
+
+  it('propose les mêmes sujets dans le sélecteur compact et dans le rail, sans inventer de validation', async () => {
+    api(metricsFixture({ projects: ONE_PROJECT }));
+    const { user } = await loaded('/p/bdesk/metrics?topic=attention');
+    const picker = main().getByRole('navigation', { name: 'Familles de mesures' });
+    const compact = main().getByRole('combobox', { name: 'Quelle analyse ouvrir ?' });
+    expect(within(picker).getAllByRole('button').map((b) => b.textContent)).toEqual(within(compact).getAllByRole('option').map((o) => o.textContent));
+    expect(within(picker).queryByRole('button', { name: 'Mon attention' })).toBeNull();
+    await user.selectOptions(compact, 'goals');
+    expect(main().getByRole('region', { name: 'Sait-on ce qu’on cherche à changer ?' }).textContent).toContain('Aucune mesure disponible');
+    expect(main().queryByRole('button', { name: 'Voir le détail' })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('l’index rend le focus à la question choisie et garde sa famille lors du changement de période', async () => {
+    api(agentChainFixture({ projects: ONE_PROJECT }));
+    const { user, router } = await loaded('/p/bdesk/metrics?topic=all');
+    const index = main().getByRole('region', { name: 'Toutes les mesures' });
+    await user.click(within(index).getByRole('button', { name: 'Objectifs' }));
+    const heading = main().getByRole('heading', { name: 'Sait-on ce qu’on cherche à changer ?' });
+    expect(document.activeElement).toBe(heading);
+    expect(plain(heading.closest('section')?.textContent)).toContain('3 / 4');
+    await user.click(within(screen.getByRole('group', { name: 'Période' })).getByRole('radio', { name: '7 jours' }));
+    expect(pathname(router)).toBe('/p/bdesk/metrics?topic=goals&range=7d');
+    expect(tab('Décisions').getAttribute('aria-selected')).toBe('true');
   });
 });

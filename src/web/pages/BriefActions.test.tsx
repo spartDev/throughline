@@ -131,6 +131,18 @@ describe('Suites du Brief à l’accueil', () => {
     expect(screen.queryByText(/apprentissages.*incomplets ou invérifiables/)).toBeNull();
   });
 
+  it('explique une lecture partielle sans inventer d’apprentissage en présence d’un Projet illisible', async () => {
+    stubApi({
+      projects: { projects: [atelier, { ...atelier, name: 'Plateau', id: 'pl', status: 'unreadable', reason: 'Dossier inaccessible' }], ignored: [] },
+      issues: { at: [] },
+      brief: () => ({ ...empty, partial: true }),
+    });
+    renderApp('/');
+    expect(await screen.findByText('Lecture partielle des Projets. Des actions peuvent manquer.')).toBeTruthy();
+    expect(screen.queryByText(/apprentissages.*incomplets ou invérifiables/)).toBeNull();
+    expect(screen.queryByText('Rien à regarder')).toBeNull();
+  });
+
   it('avertit d’un relevé prématuré sans inventer d’effet ni conclure que rien ne demande attention', async () => {
     const input = parseLearning({ version: 1, episodes: [{
       id: origin.episodeId,

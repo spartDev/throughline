@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useT } from '../i18n';
 import { cx } from '../lib/cx';
 import { isInvisibleText } from '../lib/invisibleText';
+import { Landscape } from '../ui/Landscape';
 import { Skeleton } from '../ui/states';
 
 /** Un titre qui s'ajuste à son texte, et un contour de focus qui l'épouse de près : voir `SectionTitle` et `Page`. */
@@ -57,34 +58,35 @@ export function Page({
   // Ce qui n'est pas un texte (un `as` a contourné le type) est rendu tel quel, comme avant : la règle ne vaut que pour un texte.
   const text = typeof title === 'string' && isInvisibleText(title) ? t.shell.common.untitled : title;
   return (
-    <div
-      className={cx(
-        'mx-auto flex w-full min-w-0 flex-col px-4',
-        banner ? 'gap-4 pb-6 pt-2 md:gap-5 md:py-5' : 'py-6 md:py-8',
-        wide ? 'gap-4 md:px-5' : 'max-w-4xl md:px-8',
-        !banner && !wide && 'gap-7',
-      )}
-    >
-      <header className="min-w-0">
-        {eyebrow ? <div className="mb-2 text-ui">{eyebrow}</div> : null}
-        {/* wrap-anywhere : un id, un chemin ou un nom de fichier sans espace passe à la ligne au lieu d'être rogné. */}
-        <h1
-          data-skeleton={loading ? '' : undefined}
-          aria-label={loading ? t.shell.pages.loadingTitle : undefined}
-          aria-describedby={banner?.summaryId}
-          className={cx(
-            'wrap-anywhere text-2xl font-extrabold tracking-[-0.015em] text-ink md:text-[1.75rem] md:leading-9',
-            // Le titre prend le focus par programme à l'arrivée d'une page qu'un « Réessayer » a rechargée (voir `useRetryFocus`) : son contour (au clavier
-            // seulement) entoure le texte, pas toute la largeur de l'en-tête. Pas pour un squelette, dont la largeur en pourcentage tomberait à zéro.
-            !loading && TIGHT_OUTLINE,
-            banner && 'sr-only focus:not-sr-only',
+    <div className="page-frame min-w-0" data-wide={wide || undefined}>
+      <header className={banner ? 'page-brief' : 'page-heading'}>
+        {!banner && <Landscape />}
+        <div className={banner ? undefined : 'page-intro'}>
+          {eyebrow ? <div className="mb-2 text-ui">{eyebrow}</div> : null}
+          <h1
+            data-skeleton={loading ? '' : undefined}
+            data-punctuated={text && /[.?!…]\s*$/u.test(text) ? '' : undefined}
+            aria-label={loading ? t.shell.pages.loadingTitle : undefined}
+            aria-describedby={banner?.summaryId}
+            className={cx(
+              'wrap-anywhere font-book font-normal text-ink',
+              !loading && TIGHT_OUTLINE,
+              banner && 'sr-only focus:not-sr-only',
+            )}
+          >
+            {loading ? <Skeleton className={cx('h-7', loadingWidth)} /> : text}
+          </h1>
+          {banner ? banner.content : description && (
+            <p className="mt-1.5 max-w-[68ch] wrap-anywhere text-ui text-ink-2">{description}</p>
           )}
-        >
-          {loading ? <Skeleton className={cx('h-7', loadingWidth)} /> : text}
-        </h1>
-        {banner ? banner.content : description ? <p className="mt-1.5 max-w-[68ch] wrap-anywhere text-[0.9375rem] leading-6 text-ink-2">{description}</p> : null}
+        </div>
       </header>
-      {children}
+      <div className={cx(
+        'page-body mx-auto flex w-full min-w-0 flex-col px-4 md:px-8',
+        wide ? 'gap-5' : 'gap-6 max-w-[75rem]',
+      )}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -107,7 +109,7 @@ export function ComingSoon({ ticket, children }: { ticket: string; children: Rea
 /** Intertitre d'une section de page. Même contour resserré que le titre de la page : celui d'une section prend le focus quand elle se recharge. */
 export function SectionTitle({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <h2 id={id} className={cx('text-lg font-bold tracking-[-0.01em] text-ink', TIGHT_OUTLINE)}>
+    <h2 id={id} className={cx('text-lg font-semibold tracking-[-0.03em] text-ink', TIGHT_OUTLINE)}>
       {children}
     </h2>
   );

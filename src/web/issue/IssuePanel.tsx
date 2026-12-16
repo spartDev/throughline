@@ -6,7 +6,7 @@ import { isEpic, ticketTitle } from '../data/helpers';
 import { useIssue } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
 import { TargetOutcomeText } from '../epics/TargetOutcome';
-import { useT } from '../i18n';
+import { useLanguage, useT } from '../i18n';
 import { focusCardOrZone, panelOpener } from '../kanban/boardFocus';
 import { focusElement, focusIsAdrift } from '../lib/focus';
 import { inertOutside } from '../lib/inert';
@@ -18,6 +18,7 @@ import { usePalette, useShortcutsHelp } from '../shell/OverlayProvider';
 import { useShortcut } from '../shortcuts/ShortcutsProvider';
 import { Button } from '../ui/Button';
 import { ShortcutKeys } from '../ui/Kbd';
+import { ProjectTile } from '../ui/ProjectTile';
 import { ErrorNotice, Notice, Skeleton } from '../ui/states';
 import { Chronology } from './Chronology';
 import { Comments } from './Comments';
@@ -62,6 +63,8 @@ const NARROW_SCREEN = '(max-width: 767.98px)';
  */
 export function IssuePanel() {
   const project = useProject();
+  const { language } = useLanguage();
+  const projectName = projectInSentence(project, language);
   const { issueId = '' } = useParams();
   const query = useIssue(project.id, issueId);
   const issue = query.data;
@@ -173,32 +176,12 @@ export function IssuePanel() {
       aria-labelledby={loading ? idId : `${idId} ${titleId}`}
       aria-modal={narrow}
       tabIndex={-1}
-      className="fixed inset-0 z-40 flex animate-[panel-fade-in_140ms_ease-out] flex-col bg-panel outline-none md:inset-y-2 md:left-auto md:right-2 md:w-[min(42rem,calc(100vw-1rem))] md:animate-[panel-in_160ms_cubic-bezier(0.2,0.8,0.2,1)] md:rounded-xl md:border md:border-line md:shadow-float"
+      className="fixed inset-0 z-40 flex animate-[panel-fade-in_140ms_ease-out] flex-col bg-panel outline-none md:inset-y-2 md:left-auto md:right-2 md:w-[min(42rem,calc(100vw-1rem))] md:animate-[panel-in_160ms_cubic-bezier(0.2,0.8,0.2,1)] md:rounded-[20px] md:border md:border-line md:shadow-float"
     >
-      <header className="flex items-start gap-3 border-b border-line px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="min-w-0 flex-1">
-          <p id={idId} className="wrap-anywhere font-mono text-xs font-medium text-ink-3">
-            {issueId}
-          </p>
-          {loading ? (
-            // Pas de `<h2>` avant le titre : vide, il serait une violation (axe `empty-heading`). Le squelette prend sa place, avec sa
-            // marge et sa hauteur d'une ligne (`leading-6`) : l'en-tête garde sa forme quand le titre arrive.
-            <Skeleton className="mt-0.5 h-6 w-2/3" />
-          ) : (
-            // Focalisable par programme seulement (`tabIndex={-1}`) : `retry` lui donne le focus quand la fiche arrive. Il garde le contour de base des
-            // éléments à `tabindex` (l'accent du thème, au clavier seulement : `:focus-visible`, jamais après un clic) pour que l'utilisateur au clavier voie où
-            // le focus est allé ; resserré sur le texte (`w-fit`, `rounded-sm`, un pixel d'écart) : pas de cadre sur toute la largeur de l'en-tête.
-            <h2
-              ref={titleRef}
-              id={titleId}
-              tabIndex={-1}
-              className="mt-0.5 w-fit max-w-full wrap-anywhere rounded-sm text-[1.1875rem] font-bold leading-7 tracking-[-0.01em] text-ink focus-visible:outline-offset-1"
-            >
-              {gone ? t.kanban.panel.notFound : issue ? ticketTitle(issue) : t.kanban.panel.unavailable}
-            </h2>
-          )}
-        </div>
-        <div className="-mr-1.5 -mt-0.5 flex shrink-0 items-center gap-1">
+      <header className="flex items-center gap-2 rounded-t-[inherit] border-b border-line bg-canvas px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:px-6">
+        <ProjectTile project={project} size={26} />
+        <p className="min-w-0 flex-1 truncate text-ui font-semibold text-ink" title={projectName}>{projectName}</p>
+        <div className="flex shrink-0 items-center gap-2">
           {/* À côté du bouton, pas dedans : le texte visible d'un bouton doit figurer dans son nom (WCAG 2.5.3), et celui-ci n'en a pas. */}
           <span aria-hidden="true" className="max-md:hidden">
             <ShortcutKeys keys="escape" />
@@ -207,9 +190,9 @@ export function IssuePanel() {
             type="button"
             aria-label={t.kanban.panel.close}
             onClick={close}
-            className="inline-flex size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            className="inline-flex size-10 items-center justify-center rounded-lg border border-line bg-panel text-ink-2 transition-colors hover:border-accent hover:text-accent sm:size-9"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -221,15 +204,31 @@ export function IssuePanel() {
         aria-label={focusable ? t.kanban.panel.content : undefined}
         tabIndex={focusable ? 0 : undefined}
         // Le contour reste à l'intérieur : le panneau rogne ce qui le dépasse.
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:-outline-offset-2"
+        className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain rounded-b-[inherit] px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] focus-visible:-outline-offset-2 sm:px-6 sm:pt-6"
       >
+        {/* Même un identifiant et un titre très longs défilent avec la fiche. Le Projet et le bouton de fermeture restent accessibles. */}
+        <div>
+          <p id={idId} className="wrap-anywhere font-mono text-xs font-medium text-accent">{issueId}</p>
+          {loading ? (
+            <Skeleton className="mt-1.5 h-8 w-2/3" />
+          ) : (
+            <h2
+              ref={titleRef}
+              id={titleId}
+              tabIndex={-1}
+              className="mt-1.5 w-fit max-w-full rounded-sm text-[1.375rem] leading-[1.2] font-semibold tracking-[-0.035em] text-balance wrap-anywhere text-ink focus-visible:outline-offset-1 sm:text-[1.625rem]"
+            >
+              {gone ? t.kanban.panel.notFound : issue ? ticketTitle(issue) : t.kanban.panel.unavailable}
+            </h2>
+          )}
+        </div>
         {/* Une enveloppe par état (`key`) : quand l'état change, elle part avec ce qu'elle contient, et `keepFocusInPanel` rend au panneau le focus qu'elle y avait.
             `contents` : elle ne dessine aucune boîte, ce qu'elle contient reste dans le flux du corps. */}
         <div key={bodyState} ref={keepFocusInPanel} className="contents">
           {gone ? (
             <Notice
               icon={SearchX}
-              title={t.kanban.panel.gone.title(issueId, projectInSentence(project))}
+              title={t.kanban.panel.gone.title(issueId, projectName)}
               action={<Button onClick={close}>{back}</Button>}
             >
               <p>{t.kanban.panel.gone.otherProject}</p>
@@ -244,8 +243,8 @@ export function IssuePanel() {
                   <TargetOutcomeText outcome={issue.targetOutcome} />
                 </Section>
               ) : null}
-              <Chronology projectId={project.id} issueId={issueId} />
               <TextSections issue={issue} />
+              <Chronology projectId={project.id} issueId={issueId} />
               <Relations issue={issue} projectId={project.id} />
               <Comments comments={issue.comments} />
             </>

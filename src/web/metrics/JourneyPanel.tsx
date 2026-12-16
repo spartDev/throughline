@@ -47,7 +47,7 @@ export function JourneyPanel({
   ) as CSSProperties;
 
   return (
-    <section aria-labelledby={titleId} className="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-panel p-4 @md:p-6">
+    <section tabIndex={-1} data-analysis-detail="time" aria-labelledby={titleId} className="flex min-w-0 flex-col gap-5 rounded-2xl border border-line bg-panel p-4 shadow-panel @md:p-6">
       <header>
         <SectionHeading id={titleId}>{texts.heading}</SectionHeading>
         <p className="mt-1 max-w-[70ch] text-ui text-ink-2">{texts.intro}</p>
@@ -85,7 +85,7 @@ export function JourneyPanel({
           <p data-flow="arrivals" className="journey-count">
             {formatCount(view.arrivals)}
           </p>
-          <h3 className="text-[1.0625rem] font-bold text-ink">{texts.arrivals}</h3>
+          <h3 className="text-base font-semibold text-ink">{texts.arrivals}</h3>
           <p className="text-ui text-ink-2">{texts.created(view.arrivals)}</p>
         </div>
 
@@ -109,7 +109,7 @@ export function JourneyPanel({
           <p data-flow="deliveries" className="journey-count">
             {formatCount(view.deliveries)}
           </p>
-          <h3 className="text-[1.0625rem] font-bold text-ink">{texts.deliveries}</h3>
+          <h3 className="text-base font-semibold text-ink">{texts.deliveries}</h3>
           <Trend trend={tiles.throughput.trend} measure={MEASURES[language].count} comparison={comparison} label={texts.deliveries} />
         </div>
       </div>
@@ -147,7 +147,7 @@ function Dimension({
     <div className={`journey-dim ${className}`}>
       {/* Un `div`, pas un paragraphe : la tendance peut en être un (« Avant : … »), et un paragraphe n'en contient pas d'autre. */}
       <div className="journey-dim-label">
-        <span className="text-[1.0625rem] font-bold text-ink">{title}</span>
+        <span className="text-base font-semibold text-ink">{title}</span>
         <b data-median="" className={defined ? 'journey-figure text-ink' : 'journey-figure text-ink-3'}>
           <DurationText ms={tile.median} />
         </b>
@@ -166,10 +166,10 @@ function Stage({ stage, moment, children }: { stage: JourneyStage; moment: strin
   const texts = t.metrics.journeyPanel;
   return (
     <div data-stage={stage.key} className="journey-stage">
-      <h3 className="text-[1.0625rem] font-bold text-ink">{stage.label}</h3>
+      <h3 className="text-base font-semibold text-ink">{stage.label}</h3>
       {stage.share !== null ? (
         <p className="text-ui text-ink-2">
-          <b data-share="" className="tnum text-[1.3125rem] font-extrabold tracking-[-0.01em] text-ink">
+          <b data-share="" className="tnum text-xl font-semibold tracking-[-0.025em] text-accent">
             {formatPercent(stage.share)}
           </b>{' '}
           {texts.shareOfTime(stage.doing)}

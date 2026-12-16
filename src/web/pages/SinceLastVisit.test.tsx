@@ -410,7 +410,7 @@ describe('« Depuis votre dernière visite », une visite notée dans un autre o
     // Un autre onglet du même navigateur clique « Tout vu » dix minutes plus tard : le stockage, partagé, porte sa visite.
     window.localStorage.setItem(LAST_VISIT_KEY, LATER);
     await act(async () => void router.navigate('/overview'));
-    await screen.findByRole('heading', { level: 1, name: 'Vue globale' });
+    await screen.findByRole('heading', { level: 1, name: 'Analyses' });
     await act(async () => void router.navigate('/'));
 
     await within(await section()).findByRole('button', { name: /^Réouvertures/ });

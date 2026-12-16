@@ -82,7 +82,7 @@ describe('le bilan hebdomadaire du Projet', () => {
     await screen.findByRole('heading', { name: 'Qualité des données' });
     expect(router.state.location.search).toBe(filters + '&week=2026-11-09');
     expect(reads()).toBe(1);
-    await user.click(screen.getByRole('link', { name: 'Retour aux métriques' }));
+    await user.click(screen.getByRole('link', { name: 'Retour aux analyses' }));
     expect(router.state.location.search).toBe(filters);
     await screen.findByRole('button', { name: 'Copier le rapport' });
     await act(() => router.navigate('/p/bdesk/epics'));

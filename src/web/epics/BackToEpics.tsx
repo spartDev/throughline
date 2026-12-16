@@ -16,7 +16,7 @@ export function BackToEpics({ projectId }: { projectId: string }) {
     <Link
       to={brief?.to ?? (analysis ? returnToAnalysis(projectId, params) : paths.epics(projectId))}
       state={brief?.state ?? (analysis && velocity ? { velocityTarget: state?.returnTarget } : undefined)}
-      className="-my-0.5 inline-flex min-h-[24px] w-full items-center gap-1 text-ink-2 transition-colors hover:text-ink"
+      className="-my-0.5 inline-flex min-h-8 w-full items-center gap-1.5 font-medium text-accent hover:underline hover:underline-offset-2"
     >
       <ArrowLeft size={14} strokeWidth={2} aria-hidden="true" />
       {brief ? t.shell.brief.actions.title : analysis ? (velocity ? t.metrics.velocity.title : t.metrics.weekly.link) : t.epics.page.title}

@@ -6,7 +6,7 @@ import type { IssueBlockage, IssueBlockagePhase, IssueBlockagePhaseKind, IssueCh
 import { statusLabel } from '../design/issue-palette';
 import { cx } from '../lib/cx';
 import { useFormat, useLanguage, useT, type DisplayFormat, type Language, type Messages } from '../i18n';
-import { SIGNAL_KINDS, shownSignals, signalSentence } from '../lib/signals';
+import { shownSignals, signalSentence } from '../lib/signals';
 import { browserTimeZone } from '../lib/instant';
 import { useNow } from '../lib/useNow';
 import { Button } from '../ui/Button';
@@ -57,9 +57,9 @@ export function Chronology({ projectId, issueId }: { projectId: string; issueId:
           // le texte qui suit la chronologie ne saute pas quand elle s'affiche. Les cases portent leurs intitulés, qui sont connus :
           // un intitulé long passe à la ligne sur un écran étroit, et la case a alors la hauteur qu'elle aura.
           <div role="status" aria-busy="true" aria-label={texts.loading} className="flex flex-col gap-3">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 min-[25rem]:grid-cols-3">
               {[texts.leadTime, texts.cycleTime, texts.blockedTime].map((label) => (
-                <div key={label} className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-line bg-well px-3 py-2">
+                <div key={label} className="flex min-w-0 flex-col gap-1 rounded-xl bg-well px-3 py-3 wrap-anywhere">
                   <span className="text-xs text-ink-3">{label}</span>
                   <Skeleton className="my-0.5 h-4 w-3/5" />
                 </div>
@@ -112,9 +112,6 @@ function Unavailable({ error, onRetry }: { error: unknown; onRetry: (event: Mous
   );
 }
 
-/** Le nom d'une sorte de Signal : un texte de la zone shell (`lib/signals.ts`), lu là sans être recopié. */
-const signalKind = (kind: 'drift' | 'longBlockage'): string => SIGNAL_KINDS.find((entry) => entry.kind === kind)?.label ?? kind;
-
 /**
  * Les Signaux du ticket (Dérive, Blocage long) : les mêmes que sur sa carte, tirés des Signaux du Projet (une requête que le tableau a souvent déjà faite),
  * avec les statuts que le Projet déclare (ceux du tableau, sous le panneau). Rien tant qu'ils manquent ou qu'ils sont illisibles : la Chronologie se
@@ -122,19 +119,20 @@ const signalKind = (kind: 'drift' | 'longBlockage'): string => SIGNAL_KINDS.find
  */
 function SignalNotes({ projectId, issueId, status }: { projectId: string; issueId: string; status: string | undefined }) {
   const { drift, longBlockage } = shownSignals(status ?? '', useTicketSignals(projectId).data?.get(issueId), useDeclaredStatuses(projectId));
-  const { chronology: texts } = useT().kanban;
+  const { language } = useLanguage();
+  const { shell, kanban: { chronology: texts } } = useT();
   return (
     <>
       {drift ? (
         <p className="text-ink-2">
-          <span className="font-medium text-danger">{signalKind('drift')}</span>
-          {texts.signalDetail(signalSentence(drift))}
+          <span className="font-medium text-danger">{shell.signals.kinds.drift}</span>
+          {texts.signalDetail(signalSentence(drift, language))}
         </p>
       ) : null}
       {longBlockage ? (
         <p className="text-ink-2">
-          <span className="font-medium text-danger">{signalKind('longBlockage')}</span>
-          {texts.signalDetail(signalSentence(longBlockage))}
+          <span className="font-medium text-danger">{shell.signals.kinds.longBlockage}</span>
+          {texts.signalDetail(signalSentence(longBlockage, language))}
         </p>
       ) : null}
     </>
@@ -153,12 +151,13 @@ function ChronologyBody({ projectId, issueId, chronology }: { projectId: string;
   return (
     <div className="flex flex-col gap-3">
       {chronology.source === 'dates' ? (
-        <p className="rounded-md border border-dashed border-line-strong px-3 py-2 text-ink-2">
+        <p className="rounded-lg bg-peach px-3 py-2 text-warn">
           {texts.datesOnly}
         </p>
       ) : null}
 
-      <dl className="grid grid-cols-3 gap-2">
+      {/* Sur un ticket ouvert, la raison commune est affichée une fois sous les durées. Chaque valeur la conserve pour les lecteurs d’écran. */}
+      <dl className="grid grid-cols-1 gap-2 min-[30rem]:grid-cols-3" data-pending-durations={!closed}>
         <Figure label={texts.leadTime} value={chronology.leadTime} missing={closed ? texts.missing.noHistory : texts.missing.notClosed} />
         <Figure
           label={texts.cycleTime}
@@ -193,7 +192,7 @@ function ChronologyBody({ projectId, issueId, chronology }: { projectId: string;
 
       {blockages.length > 0 ? (
         <div className="flex flex-col gap-1.5">
-          <h4 className="text-xs font-medium text-ink-3">{texts.blockages}</h4>
+          <h4 className="text-ui font-semibold text-ink">{texts.blockages}</h4>
           <p id={blockagesNote} className="text-xs text-ink-3">
             {texts.blockagesNote}
           </p>
@@ -212,9 +211,9 @@ function ChronologyBody({ projectId, issueId, chronology }: { projectId: string;
 function Figure({ label, value, missing, zero }: { label: string; value: number | null; missing: string; zero?: string }) {
   const t = useT();
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-line bg-well px-3 py-2">
-      <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="tnum text-base font-bold leading-6 text-ink">
+    <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-well px-3 py-3 wrap-anywhere max-[30rem]:flex-row max-[30rem]:flex-wrap max-[30rem]:items-center max-[30rem]:gap-x-3">
+      <dt className="flex-1 text-xs font-medium text-ink-2">{label}</dt>
+      <dd className="tnum text-xl leading-6 font-semibold tracking-[-0.035em] text-accent">
         {value === null ? (
           <>
             <span aria-hidden="true">—</span>
@@ -226,7 +225,7 @@ function Figure({ label, value, missing, zero }: { label: string; value: number 
           <Duration ms={value} />
         )}
       </dd>
-      {value === null ? <dd className="text-micro leading-4 text-ink-3">{missing}</dd> : null}
+      {value === null ? <dd className="text-micro leading-4 text-ink-3 max-[30rem]:basis-full [[data-pending-durations=true]_&]:sr-only">{missing}</dd> : null}
     </div>
   );
 }
@@ -289,12 +288,12 @@ function TransitionRow({
     <li className={cx('relative flex gap-3', !last && 'pb-3')}>
       <span aria-hidden="true" className="relative flex w-3 shrink-0 justify-center">
         {last ? null : <span className="absolute -bottom-3 top-3.5 w-px bg-line-strong" />}
-        <span className="relative mt-1.5 size-2 rounded-full border-2 border-ink-3 bg-panel" />
+        <span className={cx('relative mt-1.5 size-2.5 rounded-full border-2 border-accent', last ? 'bg-accent ring-4 ring-accent-soft' : 'bg-panel')} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-medium text-ink">{label}</span>
-          <time dateTime={transition.at} className="tnum text-ink-2">
+        <p className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span className="wrap-anywhere font-semibold text-ink">{label}</span>
+          <time dateTime={transition.at} className="tnum text-xs text-ink-2">
             {format.formatInstant(transition.at)}
           </time>
         </p>
@@ -315,7 +314,7 @@ function BlockageRow({ blockage, projectId, now }: { blockage: IssueBlockage; pr
   const { chronology: texts } = useT().kanban;
   const format = useFormat();
   return (
-    <li className="rounded-md border border-line px-3 py-2">
+    <li className="rounded-xl border border-line bg-canvas px-3 py-2.5">
       <p className="text-ink-2">
         {ongoing ? texts.blockageOngoingSince : ''}
         <time dateTime={blockage.from} className="tnum">
@@ -340,7 +339,7 @@ function BlockageRow({ blockage, projectId, now }: { blockage: IssueBlockage; pr
             {blockage.blockedBy.map((id, index) => (
               <Fragment key={id}>
                 {index > 0 ? ', ' : null}
-                <IssueLink projectId={projectId} id={id} className="font-mono text-ink-2 hover:underline">
+                <IssueLink projectId={projectId} id={id} className="font-mono text-accent underline decoration-line-strong underline-offset-2 hover:decoration-current">
                   {id}
                 </IssueLink>
               </Fragment>

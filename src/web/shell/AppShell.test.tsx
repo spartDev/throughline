@@ -33,7 +33,7 @@ describe('navigation', () => {
     const kanban = within(nav).getByRole('link', { name: /Kanban/ });
     expect(kanban.getAttribute('aria-current')).toBe('page');
     expect(within(nav).getByRole('link', { name: /Epics/ }).getAttribute('aria-current')).toBeNull();
-    expect(within(nav).getByRole('link', { name: /Métriques/ })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: /Analyses/ })).toBeTruthy();
   });
 
   it('affiche un Projet illisible grisé, avec sa raison, sans lien', async () => {
@@ -88,21 +88,24 @@ describe('navigation', () => {
     expect(button.textContent).toContain('beads-desktop');
   });
 
-  it.each([
-    ['/', 'page'],
-    ['/overview', 'true'],
-  ])('pointe les onglets du mobile sur le dernier Projet visité depuis une page de tous les Projets (%s)', async (path, homeCurrent) => {
+  it.each(['/', '/overview'])('ne mélange pas les onglets du dernier Projet à la navigation globale (%s)', async (path) => {
     stubDefaultApi();
     window.localStorage.setItem('throughline:last-project', 'mpm');
     renderApp(path);
+    const tabs = await screen.findByRole('navigation', { name: 'Pages de tous les Projets' });
+    expect(within(tabs).getByRole('link', { current: 'page' }).getAttribute('href')).toBe(path);
+    expect(screen.queryByRole('navigation', { name: 'Onglets' })).toBeNull();
+  });
 
-    const tabs = await screen.findByRole('navigation', { name: 'Onglets' });
-    await waitFor(() => expect(within(tabs).getByRole('link', { name: 'Kanban' }).getAttribute('href')).toBe('/p/mpm/kanban'));
-    // La première case réunit l'accueil et la Vue globale : elle est l'onglet courant sur l'une comme sur l'autre, la page courante sur l'accueil seulement.
-    const home = within(tabs).getByRole('link', { name: 'Accueil' });
-    expect(home.getAttribute('href')).toBe('/');
-    expect(home.getAttribute('aria-current')).toBe(homeCurrent);
-    expect(within(tabs).getAllByRole('link')).toHaveLength(5); // Accueil, Kanban, À regarder, Epics, Métriques
+  it('réserve les onglets mobiles au Projet choisi', async () => {
+    stubDefaultApi();
+    window.localStorage.setItem('throughline:last-project', 'mpm');
+    renderApp('/p/bdesk/kanban');
+    const tabs = within(await screen.findByRole('navigation', { name: 'Onglets' }));
+    expect((await tabs.findByRole('link', { name: 'Kanban' })).getAttribute('href')).toBe('/p/bdesk/kanban');
+    expect(tabs.getByRole('link', { name: 'Accueil' }).getAttribute('href')).toBe('/');
+    expect(tabs.getAllByRole('link')).toHaveLength(5);
+    expect(tabs.getByRole('link', { current: 'page' }).textContent).toBe('Kanban');
   });
 });
 

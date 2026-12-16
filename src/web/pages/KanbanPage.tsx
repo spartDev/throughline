@@ -5,7 +5,7 @@ import { useDeclaredStatuses, useIssues } from '../data/hooks';
 import { projectInSentence } from '../data/projectNames';
 import { Board } from '../kanban/Board';
 import { BoardSkeleton } from '../kanban/BoardSkeleton';
-import { useT } from '../i18n';
+import { useLanguage, useT } from '../i18n';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { paths } from '../paths';
@@ -25,10 +25,11 @@ export function KanbanPage() {
   const declared = useDeclaredStatuses(project.id);
   const retry = useRetryFocus(issues);
   const { page } = useT().kanban;
+  const { language } = useLanguage();
   useDocumentTitle(page.title, project.name);
 
   return (
-    <Page title={page.title} description={page.description(projectInSentence(project))} wide>
+    <Page title={page.title} description={page.description(projectInSentence(project, language))} wide>
       {issues.data ? (
         issues.data.length === 0 ? (
           <Notice icon={Inbox} title={page.empty.title}>

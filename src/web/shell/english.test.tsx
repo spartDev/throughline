@@ -46,11 +46,11 @@ describe('the shell in English', () => {
     expect(screen.getByRole('link', { name: 'Skip to content' })).toBeTruthy();
     expect(screen.getByRole('main', { name: 'Content' })).toBeTruthy();
     expect(within(navigation).getByRole('link', { name: /Overview/ })).toBeTruthy();
-    expect(within(navigation).getByRole('link', { name: /^Watch list/ })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: /^Today/ })).toBeTruthy();
     expect(within(navigation).getByRole('heading', { name: /Projects/ })).toBeTruthy();
     // Une raison sans cause codée (celle de la fixture) s'affiche telle que le serveur l'écrit ; une raison codée, dans la langue (`projectReason.language.test.tsx`).
     await waitFor(() => expect(text(navigation)).toContain('Unreadable: Base Dolt verrouillée par un autre processus'));
-    expect(screen.getByRole('navigation', { name: 'Tabs' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Pages for all projects' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeTruthy();
     expect(screen.getAllByRole('group', { name: 'Theme' })[0]).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Dark theme' }).length).toBeGreaterThan(0);
@@ -62,12 +62,12 @@ describe('the shell in English', () => {
     stub();
     renderEnglish('/overview');
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Analytics' })).toBeTruthy();
     const projects = await screen.findByRole('region', { name: 'Tracked projects' });
     await waitFor(() => expect(text(projects)).toContain('Embedded Dolt'));
     expect(text(projects)).toContain('Dolt server');
     expect(screen.getByText('1 ignored folder')).toBeTruthy();
-    await waitFor(() => expect(document.title).toBe('Overview · Throughline'));
+    await waitFor(() => expect(document.title).toBe('Analytics · Throughline'));
   });
 
   it('names the tabs of a project in English, in the sidebar and the breadcrumb', async () => {
@@ -75,7 +75,7 @@ describe('the shell in English', () => {
     renderEnglish('/p/bdesk/signals');
 
     const navigation = await screen.findByRole('navigation', { name: 'Main navigation' });
-    await waitFor(() => expect(within(navigation).getByRole('link', { name: /^Metrics/ })).toBeTruthy());
+    await waitFor(() => expect(within(navigation).getByRole('link', { name: /^Analytics/ })).toBeTruthy());
     for (const tab of ['Kanban', 'Watch list', 'Epics']) {
       expect(within(navigation).getAllByRole('link', { name: new RegExp(`^${tab}`) }).length).toBeGreaterThan(0);
     }
@@ -203,7 +203,7 @@ describe('the keyboard shortcuts help in English', () => {
     const navigation = within(list).getByRole('region', { name: 'Navigation' });
     expect(text(navigation)).toContain('Go to HomeGthenH');
     expect(text(navigation)).toContain('Go to the OverviewGthenV');
-    expect(text(navigation)).toContain('Go to MetricsGthenM');
+    expect(text(navigation)).toContain('Go to AnalyticsGthenM');
     expect(within(help).getByRole('button', { name: 'Close' })).toBeTruthy();
   });
 });

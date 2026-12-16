@@ -87,7 +87,7 @@ describe('un Projet et des tickets aux identifiants de 255 caractères (bdesk-38
     const fetchMock = stub();
     renderApp(`/p/${PROJECT_ID}/metrics`);
 
-    await screen.findByRole('heading', { level: 1, name: 'Métriques' });
+    await screen.findByRole('heading', { level: 1, name: 'Analyses' });
 
     await waitFor(() => expect(requested(fetchMock).some((url) => url.startsWith('/api/metrics') && new URL(url, 'http://localhost').searchParams.get('project') === PROJECT_ID)).toBe(true));
   });

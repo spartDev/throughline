@@ -123,7 +123,7 @@ describe.each(SCREENS)('une surcouche ouverte d’un clic de WebKit rend le focu
       else {
         // Un choix qui change de page sans retirer le bouton : le bandeau et la barre latérale sont ceux du shell, ils restent.
         await user.keyboard('metriques');
-        clickLikeWebKit(await within(dialog).findByRole('option', { name: /Métriques/ }));
+        clickLikeWebKit(await within(dialog).findByRole('option', { name: /Analyses/ }));
       }
       exit.finish();
       await removed(name);

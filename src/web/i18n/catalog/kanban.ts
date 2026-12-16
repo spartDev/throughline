@@ -51,38 +51,38 @@ const fr = {
   columns: {
     backlog: {
       label: 'Backlog',
-      hint: 'Ouvert, en Blocage',
+      hint: 'Attend un ticket',
       rule: 'Ticket ouvert en Blocage : il dépend d’au moins un ticket qui n’est pas fermé.',
     },
     ready: {
       label: 'Prêt',
-      hint: 'Ouvert, hors Blocage',
+      hint: 'Peut démarrer',
       rule: 'Ticket ouvert dont aucune dépendance n’est en suspens.',
     },
     inProgress: {
       label: 'En cours',
-      hint: 'En cours, hors Blocage',
+      hint: 'Travail engagé',
       rule: 'Ticket en cours, rattaché à un agent ou dans un autre statut que le Projet déclare comme travail, sans dépendance en suspens.',
     },
     /** Les colonnes des Statuts de relais (CONTEXT.md), seulement pour un Projet qui déclare leur statut ou dont un ticket le porte. */
     inReview: {
       label: 'En relecture',
-      hint: 'Agent relecteur, hors Blocage',
+      hint: 'Un agent vérifie',
       rule: 'Ticket qu’un agent relecteur examine, sans dépendance en suspens.',
     },
     inIntegration: {
       label: 'En intégration',
-      hint: 'Fusion demandée, hors Blocage',
+      hint: 'Fusion demandée',
       rule: 'Ticket dont la demande de fusion est ouverte, le temps de ses vérifications automatiques et de sa revue externe, sans dépendance en suspens.',
     },
     awaitingHuman: {
       label: 'À valider',
-      hint: 'Vous attend, hors Blocage',
+      hint: 'Attend votre avis',
       rule: 'Ticket qui vous attend : un test à la main, une décision ou votre feu vert pour fusionner, sans dépendance en suspens.',
     },
     blocked: {
       label: 'Bloqué',
-      hint: 'Blocage ou statut bloqué',
+      hint: 'Blocage à lever',
       /** `relays` : les Statuts de relais qui ont leur colonne au tableau, écrits comme dans une phrase (« en relecture ») ; aucun sans eux. */
       rule: (relays: readonly string[]) =>
         `Ticket au statut bloqué, ou dans un statut de travail mais en Blocage (il dépend d’un ticket qui n’est pas fermé) : ${['en cours', 'rattaché à un agent', ...relays].join(', ')} ou un autre statut que le Projet déclare comme travail.`,
@@ -130,6 +130,7 @@ const fr = {
     closedUndated: (count: string, n: number) => `${count} ${n >= 2 ? 'fermés' : 'fermé'} sans date de clôture`,
     /** Le réglage de Terminé. */
     doneWindow: 'Durée de Terminé',
+    guide: 'Comprendre les colonnes',
     /** « 1 jour », « 14 jours ». */
     days: (n: number) => `${n} ${n >= 2 ? 'jours' : 'jour'}`,
     /** Le sélecteur de colonne du mobile. */
@@ -190,7 +191,7 @@ const fr = {
   page: {
     title: 'Kanban',
     /** `project` : le Projet dans une phrase (`projectInSentence`). */
-    description: (project: string) => `Les tickets de ${project}, en colonnes, en lecture seule.`,
+    description: (project: string) => `Consultez les tickets dans ${project} en lecture seule.`,
     empty: {
       title: 'Aucun ticket dans ce Projet',
       hint: 'Les tickets créés dans ce Projet apparaîtront ici dans quelques secondes.',
@@ -222,7 +223,7 @@ const fr = {
       overview: 'Retour à la Vue globale',
       signals: 'Retour à « À regarder »',
       epics: 'Retour aux Epics',
-      metrics: 'Retour aux Métriques',
+      metrics: 'Retour aux analyses',
       previous: 'Retour à la page précédente',
     },
     shortcuts: {
@@ -388,37 +389,37 @@ const en: typeof fr = {
   columns: {
     backlog: {
       label: 'Backlog',
-      hint: 'Open, Blocked',
+      hint: 'Waiting on a ticket',
       rule: 'Open ticket that is Blocked: it depends on at least one ticket that isn’t closed.',
     },
     ready: {
       label: 'Ready',
-      hint: 'Open, not Blocked',
+      hint: 'Can start',
       rule: 'Open ticket with no pending dependency.',
     },
     inProgress: {
       label: 'In progress',
-      hint: 'In progress, not Blocked',
+      hint: 'Work underway',
       rule: 'Ticket in progress, hooked to an agent or in another status the Project declares as work, with no pending dependency.',
     },
     inReview: {
       label: 'In review',
-      hint: 'Agent reviewing, not Blocked',
+      hint: 'Agent reviewing',
       rule: 'Ticket that an agent reviewer is examining, with no pending dependency.',
     },
     inIntegration: {
       label: 'In integration',
-      hint: 'Merge requested, not Blocked',
+      hint: 'Merge requested',
       rule: 'Ticket whose merge request is open, during its automated checks and external review, with no pending dependency.',
     },
     awaitingHuman: {
       label: 'Awaiting validation',
-      hint: 'Waiting for you, not Blocked',
+      hint: 'Needs your input',
       rule: 'Ticket waiting for you: a manual test, a decision or your go-ahead to merge, with no pending dependency.',
     },
     blocked: {
       label: 'Blocked',
-      hint: 'Blockage or blocked status',
+      hint: 'Needs unblocking',
       rule: (relays: readonly string[]) =>
         `Ticket with the blocked status, or in a work status but Blocked (it depends on a ticket that isn’t closed): ${['in progress', 'hooked to an agent', ...relays].join(', ')} or another status the Project declares as work.`,
     },
@@ -455,6 +456,7 @@ const en: typeof fr = {
     closedEarlier: (count: string, n: number) => (n === 1 ? `${count} other closed earlier` : `${count} others closed earlier`),
     closedUndated: (count: string, n: number) => (n === 1 ? `${count} closed ticket with no close date` : `${count} closed tickets with no close date`),
     doneWindow: 'Done window',
+    guide: 'How the columns work',
     days: (n: number) => (n === 1 ? '1 day' : `${n} days`),
     columnSelector: 'Column shown',
     loading: 'Loading the tickets',
@@ -502,7 +504,7 @@ const en: typeof fr = {
   },
   page: {
     title: 'Kanban',
-    description: (project: string) => `The tickets of ${project}, in columns, read-only.`,
+    description: (project: string) => `View tickets in ${project} in read-only mode.`,
     empty: {
       title: 'No tickets in this Project',
       hint: 'Tickets created in this Project will show up here within a few seconds.',
@@ -531,7 +533,7 @@ const en: typeof fr = {
       overview: 'Back to the Overview',
       signals: 'Back to the Watch list',
       epics: 'Back to Epics',
-      metrics: 'Back to Metrics',
+      metrics: 'Back to analytics',
       previous: 'Back to the previous page',
     },
     shortcuts: {

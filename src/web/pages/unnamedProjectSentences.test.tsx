@@ -43,9 +43,9 @@ function open(path: string, subject: Project) {
 }
 
 const SENTENCES = [
-  ['le kanban', '/p/blanc/kanban', (name: string) => `Les tickets de ${name}, en colonnes, en lecture seule.`],
-  ['les Epics', '/p/blanc/epics', (name: string) => `L’avancement de chaque Epic de ${name} : les Livraisons parmi ses Enfants.`],
-  ['les métriques', '/p/blanc/metrics', (name: string) => `Le flux de livraison de ${name}, mesuré depuis l’historique Dolt, comparé à la période précédente.`],
+  ['le kanban', '/p/blanc/kanban', (name: string) => `Consultez les tickets dans ${name} en lecture seule.`],
+  ['les Epics', '/p/blanc/epics', (name: string) => `Suivez les Livraisons pour chaque Epic dans ${name}.`],
+  ['les métriques', '/p/blanc/metrics', (name: string) => `Livraisons et décisions pour ${name}, comparées à la période précédente.`],
 ] as const;
 
 describe('la phrase sous le titre de la page d’un Projet dont le nom ne se voit pas', () => {

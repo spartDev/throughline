@@ -29,23 +29,23 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
   const { header } = useT().kanban;
 
   return (
-    <div className="flex flex-col gap-2">
-      <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5 wrap-anywhere text-ink-2">
-        <div className="flex items-center gap-1.5">
+    <div className="flex flex-col gap-2.5 rounded-xl bg-well p-3.5 text-ui sm:px-4">
+      <dl className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2.5 wrap-anywhere text-ink-2">
+        <div className="flex min-w-0 max-w-full items-center gap-1.5">
           <dt className="sr-only">{header.type}</dt>
           <dd>
             <TypeBadge type={issue.type} />
           </dd>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 max-w-full items-center gap-1.5">
           <dt className="sr-only">{header.priority}</dt>
           <dd>
             <PriorityBadge priority={issue.priority} />
           </dd>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 max-w-full items-center gap-1.5">
           <dt className="sr-only">{header.status}</dt>
-          <dd>
+          <dd className="rounded-[7px] bg-panel px-2 py-0.5 font-medium text-ink">
             {statusLabel(issue.status, language)}
             {/* Fermé sans être une Livraison : la phrase sous la liste dit pourquoi, la pastille n'a pas à le redire aux lecteurs d'écran. */}
             {issue.abandon ? <AbandonBadge abandon={issue.abandon} withReason={false} className="ml-1.5 align-middle" /> : null}
@@ -53,9 +53,9 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
           </dd>
         </div>
         {issue.assignee ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <dt className="shrink-0 text-ink-3">{header.assignee}</dt>
-            <dd>{issue.assignee}</dd>
+            <dd className="wrap-anywhere font-medium text-ink">{issue.assignee}</dd>
           </div>
         ) : null}
         {issue.parentId ? (
@@ -67,7 +67,7 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
                   projectId={projectId}
                   id={parent.id}
                   title={epicName(parent)}
-                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-line bg-well px-1.5 py-px text-xs text-ink-2 transition-colors hover:text-ink"
+                  className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg bg-lavender px-2.5 py-1 text-xs font-medium text-violet hover:underline"
                 >
                   <TypeGlyph type="epic" size={12} />
                   <span className="sr-only">{header.epic}</span> <span className="min-w-0 truncate">{epicName(parent)}</span>
@@ -82,13 +82,13 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
           </div>
         ) : null}
         {pageEpic ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <dt className="sr-only">{header.progress}</dt>
             <dd>
               <Link
                 to={paths.epics(projectId, pageEpic.id)}
                 title={header.epicPageTitle(epicName(pageEpic))}
-                className="inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-px text-xs text-ink-2 transition-colors hover:text-ink"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 py-1 text-xs font-medium text-accent transition-colors hover:border-accent"
               >
                 <Layers size={12} strokeWidth={2} aria-hidden="true" />
                 {header.epicPage(epicShortName(pageEpic))}
@@ -104,7 +104,7 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
       {issue.labels.length > 0 ? (
         <ul aria-label={header.labels} className="flex flex-wrap gap-1.5">
           {issue.labels.map((label) => (
-            <li key={label} className="rounded-full border border-line px-2 text-xs leading-5 text-ink-2">
+            <li key={label} className="max-w-full rounded-[7px] border border-line bg-panel px-2 text-xs leading-5 wrap-anywhere text-ink-2">
               {label}
             </li>
           ))}
@@ -118,7 +118,7 @@ export function IssueHeader({ issue, projectId }: { issue: IssueDetail; projectI
 function Declined() {
   const { header } = useT().kanban;
   return (
-    <p className="flex items-start gap-1.5 text-ink-2">
+    <p className="flex items-start gap-2 text-ink-2">
       <Ban size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
       <span className="min-w-0 wrap-anywhere">
         {header.declined}
@@ -136,7 +136,7 @@ function Abandoned({ abandon, issue, projectId }: { abandon: NonNullable<IssueDe
   const { header } = useT().kanban;
   const target = issue.linked[abandon.of];
   return (
-    <p className="flex items-start gap-1.5 text-ink-2">
+    <p className="flex items-start gap-2 text-ink-2">
       <ArchiveX size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
       <span className="min-w-0 wrap-anywhere">
         {abandon.cause === 'duplicate' ? header.duplicateOf : header.supersededBy}{' '}
@@ -177,8 +177,8 @@ function Blocking({ issue, projectId }: { issue: IssueDetail; projectId: string 
   if (others.length === 0) {
     if (gates.length > 0) return <>{waits}</>;
     return issue.status === 'blocked' ? (
-      <p className="flex items-start gap-1.5 text-ink-2">
-        <Lock size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
+      <p className="flex items-start gap-2 text-ink-2">
+        <Lock size={14} aria-hidden="true" className="mt-1 shrink-0 text-warn" />
         <span>{header.blockedStatusOnly}</span>
       </p>
     ) : null;
@@ -186,8 +186,8 @@ function Blocking({ issue, projectId }: { issue: IssueDetail; projectId: string 
   return (
     <>
       {waits}
-      <p className="flex items-start gap-1.5 text-ink-2">
-        <Lock size={13} aria-hidden="true" className="mt-1 shrink-0 text-ink-3" />
+      <p className="flex items-start gap-2 text-ink-2">
+        <Lock size={14} aria-hidden="true" className="mt-1 shrink-0 text-warn" />
         <span className="min-w-0 wrap-anywhere">
           {header.blockedWaitingOn}{' '}
           {others.map((id, index) => {

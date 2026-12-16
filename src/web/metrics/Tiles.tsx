@@ -30,7 +30,7 @@ export function MetricTiles({ tiles, comparison }: { tiles: MetricsTiles; compar
   const texts = t.metrics.tiles;
   const help = t.metrics.metricHelp;
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+    <section tabIndex={-1} data-analysis-detail="quality" aria-labelledby={titleId} className="flex flex-col gap-3">
       <SectionHeading id={titleId}>{texts.heading}</SectionHeading>
       <div className={INDICATOR_GRID}>
         <ThroughputTile tile={tiles.throughput} comparison={comparison} className={INDICATOR_SPANS[0]} />
@@ -94,11 +94,11 @@ export function Tile({
     <article
       aria-labelledby={titleId}
       data-indicative={indicative ? '' : undefined}
-      className={cx('flex min-w-0 flex-col gap-2 rounded-xl border p-4', indicative ? 'border-dashed border-line-strong bg-well' : 'border-line bg-panel', className)}
+      className={cx('flex min-w-0 flex-col gap-2 rounded-2xl border p-4', indicative ? 'border-dashed border-line-strong bg-well' : 'border-line bg-panel shadow-panel', className)}
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="flex min-w-0 items-center gap-0.5">
-          <h3 id={titleId} className="min-w-0 text-ui font-bold text-ink">
+          <h3 id={titleId} className="min-w-0 text-ui font-semibold text-ink">
             {title}
           </h3>
           {help ? <MetricHelp title={title} help={help} /> : null}
@@ -118,7 +118,7 @@ export function Tile({
 export function Value({ children, caption, muted = false }: { children: ReactNode; caption?: ReactNode; muted?: boolean }) {
   return (
     <div className="flex flex-col">
-      <p data-value="" className={cx('text-[1.875rem] font-extrabold leading-9 tracking-[-0.02em] wrap-anywhere', muted ? 'text-ink-3' : 'text-ink')}>
+      <p data-value="" className={cx('font-book text-[2.1rem] leading-10 tracking-[-0.045em] wrap-anywhere lining-nums', muted ? 'text-ink-3' : 'text-accent')}>
         {children}
       </p>
       {caption ? <p className="text-micro text-ink-3">{caption}</p> : null}

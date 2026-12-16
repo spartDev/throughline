@@ -10,7 +10,7 @@ import { useElementWidth } from './useElementWidth';
 /** Intertitre d'une section de la page Métriques (même style que ceux des autres pages). */
 export function SectionHeading({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <h2 id={id} className="text-lg font-bold tracking-[-0.01em] text-ink">
+    <h2 id={id} className="text-xl font-semibold tracking-[-0.03em] text-ink">
       {children}
     </h2>
   );
@@ -70,18 +70,18 @@ export function ChartCard({
   const titleId = useId();
   const t = useT();
   return (
-    <section aria-labelledby={titleId} className={cx('flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-panel p-4 @md:p-5', className)}>
+    <section aria-labelledby={titleId} className={cx('flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-panel p-4 shadow-panel @md:p-5', className)}>
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           {help ? (
             <span className="flex min-w-0 items-center gap-0.5">
-              <h3 id={titleId} className="min-w-0 text-base font-bold tracking-[-0.005em] text-ink">
+              <h3 id={titleId} className="min-w-0 text-base font-semibold tracking-[-0.02em] text-ink">
                 {title}
               </h3>
               <MetricHelp title={title} help={help} />
             </span>
           ) : (
-            <h3 id={titleId} className="text-base font-bold tracking-[-0.005em] text-ink">
+            <h3 id={titleId} className="text-base font-semibold tracking-[-0.02em] text-ink">
               {title}
             </h3>
           )}

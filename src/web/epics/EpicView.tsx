@@ -1,9 +1,10 @@
+import { Columns3, PanelRightOpen } from 'lucide-react';
 import { useCallback, useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { epicChildren, epicProgress, epicTree, groupByColumn } from '../../domain/epics';
 import type { DeclaredStatuses, Issue, Project } from '../data/types';
 import { statusLabel } from '../design/issue-palette';
-import { useT } from '../i18n';
+import { useLanguage, useT } from '../i18n';
 import { boardColumns } from '../kanban/columns';
 import { epicName } from '../kanban/epics';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
@@ -21,17 +22,8 @@ import { Tree } from './Tree';
 import { parseView, VIEW_PARAM, type EpicView } from './view';
 import { ViewSwitch } from './ViewSwitch';
 
-/**
- * Les liens du haut de la page, celui de `BackToEpics` compris, font 24 px de haut au moins (bdesk-38k.85). La barre du haut est collante : quand on défile, ses boutons recouvrent en partie un lien qui passe dessous (sur mobile le bouton du Projet,
- * quel que soit son nom ; à 1280 px le fil d'Ariane, selon la longueur du nom), et `target-size` d'axe (WCAG 2.5.8) veut alors dans le lien 24 px sur 24 que rien ne recouvre : un lien de 20 px de haut, large de son texte, n'en a pas (à 375 px, 14
- * positions de défilement d'un pixel en violation par lien, avec un nom de Projet long). La hauteur minimale fixe les 24 px, même quand l'espacement du texte (WCAG 1.4.12) rétrécit la ligne ; le rembourrage centre le texte, la marge négative reprend les
- * 2 px de chaque côté : la page ne bouge pas. « Epics », seul sur sa ligne, la prend en entier, au bureau comme sur mobile : à la largeur de son texte il échoue encore pour certains noms de Projet (le fil d'Ariane de la barre le recouvre alors par le milieu), un plafond
- * de largeur aussi (12 et 24 rem mesurés : chacun échoue pour un autre nom) ; le prix est que le vide à sa droite est cliquable, comme dans le résumé « Données du graphique » (ChartParts.tsx). Sur mobile, la phrase ci-dessous prend aussi la ligne, ses deux liens l'un sous l'autre : la zone
- * libre que la barre laisse à côté du bouton du Projet (TopBar.tsx) tombe dans chacun. Sous 11 rem de large la barre n'a plus cette zone (TopBar.tsx) : la phrase écarte alors ses deux liens de 12 px, pour qu'axe ne les prenne plus pour voisins l'un de l'autre (zoom à 200 % d'une fenêtre
- * de 320 px). Au bureau, les deux liens de la phrase restent étroits et côte à côte (les agrandir ajouterait un second vide cliquable) : pour certains noms et certaines largeurs, ils gardent quelques positions en violation (voir la preuve de bdesk-38k.85). Ce que le test lit :
- * EpicView.targetSize.test.tsx.
- */
-const LINK = '-my-0.5 min-h-[24px] py-0.5 font-medium text-accent hover:underline';
+/** Les deux actions prennent toute la ligne sur mobile et laissent de la place au focus (EpicView.targetSize.test.tsx). */
+const LINK = '-my-0.5 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-panel px-3 py-0.5 text-ui font-semibold text-accent transition-colors hover:border-accent hover:bg-accent-soft';
 
 /**
  * La page d'une Epic (`/p/<projet>/epics?epic=<id>`) : en tête son Outcome visé (ADR 0009, ou qu'elle n'en a pas), son apprentissage éventuel (ADR 0012), puis son avancement (les Livraisons parmi
@@ -47,6 +39,7 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
   const now = useNow();
   const t = useT();
   const words = t.epics.epic;
+  const { language } = useLanguage();
   const [params, setParams] = useSearchParams();
   const view = parseView(params.get(VIEW_PARAM));
   // Le titre de la page et celui de l'onglet disent le nom de l'Epic (`epicName`) : son identifiant quand elle n'a pas de titre, jamais un titre vide
@@ -56,8 +49,10 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
   // D'une Epic à l'autre (le lien d'une Epic imbriquée), la page est la même et le panneau de contenu du shell garde son
   // défilement : on repart du haut, comme pour une nouvelle page. Changer seulement d'affichage ne touche à rien.
   useEffect(() => {
-    const content = document.getElementById('contenu');
-    if (content) content.scrollTop = 0;
+    const pane = document.querySelector('[data-scroll-area]');
+    if (pane) pane.scrollTop = 0;
+    // Sur téléphone, la page entière défile.
+    (document.scrollingElement ?? document.documentElement).scrollTop = 0;
   }, [epic.id]);
 
   const { children, epics: nestedEpics } = useMemo(() => epicChildren(epic.id, issues), [epic.id, issues]);
@@ -87,50 +82,54 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
 
   return (
     <Page title={epicName(epic)} eyebrow={<BackToEpics projectId={project.id} />}>
-      <div className="flex flex-col gap-2">
-        <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ink-2">
-          <div className="flex items-center gap-1.5">
+      <div className="flex flex-col justify-between gap-x-4 gap-y-3 md:flex-row md:flex-wrap md:items-center">
+        <dl className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-ink-2">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <dt className="sr-only">{words.type}</dt>
             <dd>
               <TypeBadge type="epic" />
             </dd>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <dt className="sr-only">{words.id}</dt>
             <dd className="wrap-anywhere font-mono text-xs text-ink-3">{epic.id}</dd>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <dt className="sr-only">{words.priority}</dt>
             <dd>
               <PriorityBadge priority={epic.priority} />
             </dd>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <dt className="sr-only">{words.status}</dt>
-            <dd>{statusLabel(epic.status)}</dd>
+            <dd className="rounded-md bg-accent-soft px-2 py-0.5 text-ui font-medium wrap-anywhere text-accent">{statusLabel(epic.status, language)}</dd>
           </div>
         </dl>
-        <p className="flex flex-wrap gap-x-4 gap-y-1 max-md:flex-col max-[11rem]:gap-y-4">
+        <p className="flex flex-wrap gap-x-2.5 gap-y-3 max-md:flex-col max-[11rem]:gap-y-4">
           <Link to={paths.issue(project.id, epic.id)} className={LINK}>
+            <PanelRightOpen size={15} aria-hidden="true" />
             {words.openTicket}
           </Link>
           <Link to={paths.kanban(project.id, epic.id)} className={LINK}>
+            <Columns3 size={15} aria-hidden="true" />
             {words.seeOnKanban}
           </Link>
         </p>
       </div>
 
-      <section aria-labelledby="epic-target-outcome" className="flex flex-col gap-2">
+      <section aria-labelledby="epic-target-outcome" className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-accent-soft p-4 sm:px-5">
         <SectionTitle id="epic-target-outcome">{t.epics.targetOutcome.title}</SectionTitle>
         <TargetOutcomeText outcome={epic.targetOutcome} />
       </section>
 
       {epic.hasLearning ? <LearningSection projectId={project.id} epicId={epic.id} /> : null}
-      <ProgressSection progress={progress} groups={groups} />
-      <TimeSection epic={epic} kids={children} now={now} />
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <ProgressSection progress={progress} groups={groups} />
+        <TimeSection epic={epic} kids={children} now={now} />
+      </div>
 
       {children.length + nestedEpics.length > 0 ? (
-        <section aria-labelledby="epic-children" className="flex flex-col gap-3">
+        <section aria-labelledby="epic-children" className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SectionTitle id="epic-children">{words.children}</SectionTitle>
             <ViewSwitch value={view} onChange={setView} />

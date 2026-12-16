@@ -78,7 +78,7 @@ export function NoteForm({ draft, change, today, initialDay, projects, episodes 
   ] as const;
   return (
     <>
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-3 rounded-xl bg-well p-3 sm:grid-cols-2">
         <label className="min-w-0">
           <span className="mb-1 block text-xs font-semibold text-ink-2">{evening.day}</span>
           <select className={cx(control, 'min-h-11')} value={draft.day} onChange={(event) => change({ ...draft, day: event.target.value })}>
@@ -92,15 +92,18 @@ export function NoteForm({ draft, change, today, initialDay, projects, episodes 
       </div>
       {fields.map(([key, Icon, example]) => (
         <div key={key} className="min-w-0">
-          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2">
-            <label htmlFor={hint + key} className="inline-flex items-center gap-2 font-bold">
-              <Icon size={17} aria-hidden="true" className="shrink-0 text-accent" />
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2">
+            <label htmlFor={hint + key} className="inline-flex items-center gap-2 text-sm font-semibold">
+              <span className={cx('grid size-7 shrink-0 place-items-center rounded-lg', key === 'learned' ? 'bg-accent-soft text-accent'
+                : key === 'decisions' ? 'bg-(--lavender) text-(--violet)' : 'bg-(--peach) text-(--warn)')}>
+                <Icon size={16} aria-hidden="true" />
+              </span>
               {evening[key]}
             </label>
             {key === 'questions' && <span id={hint} className="text-xs text-ink-2">{evening.perLine}</span>}
           </div>
           <textarea id={hint + key} rows={2} placeholder={example} value={draft[key]}
-            className={cx(control, 'field-sizing-content min-h-[calc(2lh+1rem+2px)] max-h-[calc(6lh+1rem+2px)] resize-y overflow-y-auto')}
+            className={cx(control, 'field-sizing-content min-h-[calc(2lh+1.25rem+2px)] max-h-[calc(6lh+1rem+2px)] resize-y overflow-y-auto')}
             aria-describedby={key === 'questions' ? hint : undefined}
             onChange={(event) => change({ ...draft, [key]: event.target.value })} />
         </div>
@@ -157,7 +160,7 @@ export function ContributionForm({ note, draft, projects, change }: Contribution
       </div>
       <label className="min-w-0">
         <span className="mb-1 block font-bold">{words.observation}</span>
-        <textarea className={cx(control, 'field-sizing-content min-h-[calc(2lh+1rem+2px)] max-h-[calc(6lh+1rem+2px)] resize-y overflow-y-auto')}
+        <textarea className={cx(control, 'field-sizing-content min-h-[calc(2lh+1.25rem+2px)] max-h-[calc(6lh+1rem+2px)] resize-y overflow-y-auto')}
           required rows={2} value={draft.observation} onChange={(event) => change({ ...draft, observation: event.target.value })} />
       </label>
       <div className="grid min-w-0 gap-2 sm:grid-cols-[2fr_3fr]">

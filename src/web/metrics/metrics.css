@@ -5,55 +5,55 @@
  * Ce sont des aplats doux : l'œil lit le contour, pas le remplissage. Chaque forme pleine (bande, barre, point) est
  * donc cernée d'un trait mêlé à l'encre du thème (`outlineOf`, palette.ts), et c'est ce trait qui atteint 3:1 (WCAG
  * 1.4.11, contraste des éléments graphiques) sur le fond du panneau ; metrics/palette.test.ts le vérifie pour chaque
- * jeton, dans les deux thèmes. Les teintes évitent la plage 165–205° de l'accent, comme le code couleur des tickets.
+ * jeton, dans les deux thèmes. La gamme sauge du Projet se retrouve dans les Livraisons et la carte d’activité.
  */
 
 :root {
   /* Les colonnes du CFD, comme au kanban. */
-  --flow-backlog: oklch(0.84 0.015 255);
-  --flow-ready: oklch(0.76 0.09 258);
-  --flow-progress: oklch(0.84 0.14 88);
-  --flow-blocked: oklch(0.7 0.17 25);
-  --flow-done: oklch(0.76 0.12 150);
+  --flow-backlog: oklch(0.81 0.02 152);
+  --flow-ready: oklch(0.71 0.086 238);
+  --flow-progress: oklch(0.81 0.13 86);
+  --flow-blocked: oklch(0.67 0.16 27);
+  --flow-done: oklch(0.68 0.121 163);
   /* Celles des Statuts de relais, entre En cours et Bloqué : un orangé entre le jaune de l'un et le rouge de l'autre, un violet, un bleu clair. */
-  --flow-review: oklch(0.75 0.13 55);
-  --flow-integration: oklch(0.72 0.11 305);
-  --flow-awaiting: oklch(0.84 0.11 212);
+  --flow-review: oklch(0.74 0.137 55);
+  --flow-integration: oklch(0.68 0.12 302);
+  --flow-awaiting: oklch(0.805 0.109 195);
 
   /* Texte d'une tendance favorable : l'autre ton est --danger, de styles.css. */
-  --good: oklch(0.5 0.13 150);
+  --good: oklch(0.48 0.1 162);
 
   /* Couleur d'un Projet quand le découpage est « Projet » : seule la teinte change, celle de sa pastille. */
   --series-l: 0.62;
   --series-c: 0.14;
 
-  /* La carte d'activité : cinq niveaux d'une même teinte (celle de la colonne Prêt), du vide au plus chargé. */
+  /* La carte d'activité : cinq niveaux de vert, du vide au plus chargé. */
   --activity-0: var(--press);
-  --activity-1: oklch(0.9 0.04 258);
-  --activity-2: oklch(0.8 0.08 258);
-  --activity-3: oklch(0.68 0.12 258);
-  --activity-4: oklch(0.52 0.15 258);
+  --activity-1: oklch(0.84 0.04 163);
+  --activity-2: oklch(0.745 0.08 163);
+  --activity-3: oklch(0.61 0.105 163);
+  --activity-4: oklch(0.45 0.08 163);
 }
 
 :root[data-theme='dark'] {
-  --flow-backlog: oklch(0.42 0.015 255);
-  --flow-ready: oklch(0.52 0.1 258);
+  --flow-backlog: oklch(0.43 0.02 150);
+  --flow-ready: oklch(0.53 0.1 239);
   --flow-progress: oklch(0.7 0.13 88);
   --flow-blocked: oklch(0.6 0.17 25);
-  --flow-done: oklch(0.6 0.12 150);
+  --flow-done: oklch(0.615 0.126 163);
   --flow-review: oklch(0.62 0.13 55);
   --flow-integration: oklch(0.58 0.12 305);
-  --flow-awaiting: oklch(0.66 0.08 220);
+  --flow-awaiting: oklch(0.70 0.085 197);
 
-  --good: oklch(0.78 0.15 150);
+  --good: oklch(0.81 0.12 163);
 
   --series-l: 0.74;
   --series-c: 0.13;
 
-  --activity-1: oklch(0.33 0.05 258);
-  --activity-2: oklch(0.43 0.08 258);
-  --activity-3: oklch(0.56 0.12 258);
-  --activity-4: oklch(0.72 0.14 258);
+  --activity-1: oklch(0.39 0.045 163);
+  --activity-2: oklch(0.495 0.077 163);
+  --activity-3: oklch(0.64 0.115 163);
+  --activity-4: oklch(0.80 0.116 163);
 }
 
 /*
@@ -63,8 +63,8 @@
  *
  * Collant (relecture de bdesk-38k.80, R1) : le défilement l'épingle sous la barre du haut, pour qu'on le voie en lisant les chiffres gardés, où que l'on soit dans la page. Son point d'ancrage
  * est de hauteur nulle : le trait est dessiné par ses pseudo-éléments, hors de son encombrement. Il est posé à côté des chiffres, dans le même parent, et non dedans : leur conteneur a un écart
- * (`gap-6`) qu'un enfant de plus, même de hauteur nulle, augmenterait de 24 px. Sa position d'épinglage est la hauteur de la barre du haut (TopBar : `h-12`, `md:h-11`, que busyBar.test.ts
- * compare) plus le décalage du trait au-dessus de son point d'ancrage (`--metrics-busy-lift`) : épinglé, le trait est juste sous la barre.
+ * (`gap-6`) qu'un enfant de plus, même de hauteur nulle, augmenterait de 24 px. Sa position d'épinglage est la hauteur de la barre du haut (`--topbar-height`, vérifié par
+ * busyBar.test.ts) plus le décalage du trait au-dessus de son point d'ancrage (`--metrics-busy-lift`) : épinglé, le trait est juste sous la barre.
  *
  * Il atteint 3:1 sur le panneau dans les deux thèmes (metrics/palette.test.ts). Décoratif (`aria-hidden`) : un lecteur d'écran a `aria-busy` sur les chiffres et la zone d'annonce de la page.
  * Mouvement réduit : le segment ne court plus, c'est un trait fixe sur toute la largeur, que la barre d'outils explique par son texte. Couleurs forcées (Windows « contraste élevé ») : le
@@ -74,16 +74,10 @@
 .metrics-busy {
   --metrics-busy-lift: 0.75rem;
   position: sticky;
-  top: calc(3rem + var(--metrics-busy-lift));
+  top: calc(var(--topbar-height, 4rem) + var(--metrics-busy-lift));
   z-index: 10;
   height: 0;
   pointer-events: none;
-}
-
-@media (min-width: 48rem) {
-  .metrics-busy {
-    top: calc(2.75rem + var(--metrics-busy-lift));
-  }
 }
 
 .metrics-busy::before,
@@ -195,8 +189,8 @@
 }
 
 .journey-figure {
-  font-size: 1.9rem;
-  font-weight: 800;
+  font: normal 1.92rem/1.1 var(--book);
+  font-variant-numeric: lining-nums;
   line-height: 1.1;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -205,7 +199,7 @@
 .journey-brace {
   display: block;
   height: 0.55rem;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--accent);
   border-bottom: 0;
   border-radius: 0.3rem 0.3rem 0 0;
 }
@@ -221,12 +215,12 @@
   content: '';
   position: absolute;
   inset: 0.5rem 0;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--accent);
   background: var(--panel);
 }
 
 .journey-tube-full::after {
-  background: var(--ink);
+  background: var(--accent);
 }
 
 /* Une perle à chaque jonction : au début de chaque tronçon, et au bout du dernier. */
@@ -237,11 +231,11 @@
   top: 50%;
   left: 0;
   z-index: 1;
-  width: 1.6rem;
-  height: 1.6rem;
-  border: 0.3rem solid var(--ink);
+  width: 1.28rem;
+  height: 1.28rem;
+  border: 0.24rem solid var(--accent);
   border-radius: 50%;
-  background: var(--mark);
+  background: var(--accent-soft);
   transform: translate(-50%, -50%);
 }
 
@@ -306,8 +300,9 @@
 }
 
 .journey-count {
-  font-size: 2.7rem;
-  font-weight: 800;
+  font: normal 2.7rem/1 var(--book);
+  color: var(--accent);
+  font-variant-numeric: lining-nums;
   line-height: 1;
   letter-spacing: -0.025em;
 }
@@ -339,7 +334,7 @@
     position: relative;
     margin-left: 0.75rem;
     padding: 0 0 1.2rem 1.6rem;
-    border-left: 4px solid var(--ink);
+    border-left: 3px solid var(--accent);
   }
 
   .journey-flow-out {
@@ -355,9 +350,9 @@
     left: -2px;
     width: 1.3rem;
     height: 1.3rem;
-    border: 0.25rem solid var(--ink);
+    border: 0.22rem solid var(--accent);
     border-radius: 50%;
-    background: var(--mark);
+    background: var(--accent-soft);
     transform: translateX(-50%);
   }
 

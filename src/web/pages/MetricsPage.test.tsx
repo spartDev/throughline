@@ -66,7 +66,7 @@ describe('la page Métriques d’un Projet', () => {
     await loaded();
 
     expect(metricsRequests(fetchMock)).toEqual(['/api/metrics?project=bdesk&range=30d&timeZone=Europe%2FParis']);
-    expect(screen.getByRole('heading', { level: 1, name: 'Métriques' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Analyses' })).toBeTruthy();
     // Sept indicateurs (le Débit sain à côté du Débit), puis cinq tuiles de santé du flux.
     expect(screen.getAllByRole('article')).toHaveLength(12);
     for (const chart of ['Tendance longue', 'Flux cumulé', 'Débit', 'Cycle Time', 'Âge des tickets en cours']) {
@@ -78,7 +78,7 @@ describe('la page Métriques d’un Projet', () => {
       expect(screen.getByRole('region', { name: chart })).toBeTruthy();
     }
     expect(screen.getByRole('heading', { level: 2, name: 'Découpage par type' })).toBeTruthy();
-    await waitFor(() => expect(document.title).toBe('Métriques · beads-desktop · Throughline'));
+    await waitFor(() => expect(document.title).toBe('Analyses · beads-desktop · Throughline'));
   });
 
   it('affiche les chiffres de la réponse, tels quels', async () => {
@@ -568,7 +568,7 @@ describe('la page Métriques quand le navigateur ne nomme pas son fuseau (TZ vid
     api(inRequestedZone);
     await loaded();
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Métriques' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Analyses' })).toBeTruthy();
     expect(screen.getAllByRole('article')).toHaveLength(12);
   });
 
@@ -886,7 +886,7 @@ describe('la page Métriques quand le serveur ne connaît pas le fuseau du navig
     await screen.findByRole('status', { name: NOTICE });
 
     await go(router, '/overview');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Vue globale' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Analyses' })).toBeTruthy();
     await waitFor(() => expect(metricsRequests(fetchMock).at(-1)).toBe('/api/metrics?range=30d&timeZone=Europe%2FParis'));
     // La Vue globale attend ses chiffres : l'avis est déjà là, et ne parle pas de « ces chiffres » faute d'en montrer.
     expect(screen.queryByRole('heading', { level: 2, name: 'Indicateurs' })).toBeNull();
@@ -927,7 +927,7 @@ describe('la page Métriques quand le serveur ne connaît pas le fuseau du navig
     try {
       process.env.TZ = 'Asia/Tokyo'; // le navigateur change de fuseau pendant que la page est ouverte
       await go(router, '/overview');
-      expect(await screen.findByRole('heading', { level: 1, name: 'Vue globale' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Analyses' })).toBeTruthy();
       await waitFor(() => expect(release).toBeDefined());
       // En attendant la réponse de Tokyo, la réponse en UTC, pour Paris, ne dit rien du fuseau de Tokyo.
       expect(screen.queryByText(/Le serveur ne connaît pas votre fuseau/)).toBeNull();

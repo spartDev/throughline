@@ -1,4 +1,4 @@
-import { Layers } from 'lucide-react';
+import { ChevronDown, Layers } from 'lucide-react';
 import { useMemo } from 'react';
 import type { Issue } from '../data/types';
 import { useT } from '../i18n';
@@ -34,16 +34,16 @@ export function EpicFilter({
     ));
 
   return (
-    <div className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto sm:flex-none">
-      <label htmlFor={SELECT_ID} className="flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink-2">
-        <Layers size={14} aria-hidden="true" className="text-ink-3" />
+    <div className="relative flex min-w-0 max-w-full basis-full items-center gap-3 sm:basis-auto sm:flex-none">
+      <label htmlFor={SELECT_ID} className="flex shrink-0 items-center gap-1.5 text-ui font-semibold text-ink">
+        <Layers size={16} aria-hidden="true" className="text-accent" />
         {t.kanban.epicFilter.label}
       </label>
       <select
         id={SELECT_ID}
         value={value}
         onChange={(event) => onChange(event.target.value || null)}
-        className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-panel pl-2 pr-1 text-ui text-ink sm:w-80 sm:flex-none"
+        className="h-11 min-w-0 flex-1 cursor-pointer appearance-none truncate rounded-lg border border-line-strong bg-panel pr-9 pl-3 text-ui text-ink shadow-panel transition-colors hover:border-accent sm:h-10 sm:w-80 sm:flex-auto forced-colors:appearance-auto"
       >
         <option value="">{all}</option>
         {closed.length > 0 ? (
@@ -55,6 +55,7 @@ export function EpicFilter({
           options(open)
         )}
       </select>
+      <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 text-accent forced-colors:hidden" />
     </div>
   );
 }

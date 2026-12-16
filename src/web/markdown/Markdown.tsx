@@ -14,7 +14,7 @@ export function safeHref(href: string): string | null {
   return /^(?:https?:\/\/\S|mailto:\S)/i.test(href) ? href : null;
 }
 
-const CODE = 'rounded bg-well px-1 py-px font-mono text-[0.85em] wrap-anywhere';
+const CODE = 'rounded-[5px] bg-well px-1 py-px font-mono text-[0.9em] wrap-anywhere';
 const LINK = 'text-accent underline underline-offset-2 hover:text-ink';
 
 function Inlines({ nodes }: { nodes: Inline[] }) {
@@ -90,8 +90,8 @@ function ScrollBox({ className, children }: { className?: string; children: Reac
 }
 
 const HEADINGS = {
-  4: 'text-ui font-semibold text-ink',
-  5: 'text-ui font-medium text-ink',
+  4: 'text-[0.9375rem] font-semibold tracking-[-0.015em] text-ink',
+  5: 'text-ui font-semibold text-ink',
   6: 'text-ui font-medium text-ink-2',
 } as const;
 
@@ -151,7 +151,7 @@ function BlockNode({ block, tight }: { block: Block; tight: boolean }): ReactNod
     }
     case 'code':
       return (
-        <ScrollBox className="rounded-md border border-line bg-well">
+        <ScrollBox className="rounded-xl border border-line bg-well">
           <pre className="w-max min-w-full p-3 font-mono text-xs leading-5 text-ink">
             <code>{block.value}</code>
           </pre>
@@ -159,7 +159,7 @@ function BlockNode({ block, tight }: { block: Block; tight: boolean }): ReactNod
       );
     case 'quote':
       return (
-        <blockquote className="flex flex-col gap-2 border-l-2 border-line-strong pl-3 text-ink-2">
+        <blockquote className="flex flex-col gap-2 rounded-r-lg border-l-2 border-accent bg-well px-3 py-2 text-ink-2">
           <Blocks blocks={block.children} />
         </blockquote>
       );
@@ -199,12 +199,12 @@ function BlockNode({ block, tight }: { block: Block; tight: boolean }): ReactNod
     }
     case 'table':
       return (
-        <ScrollBox className="rounded-md border border-line">
-          <table className="w-full border-collapse text-xs">
+        <ScrollBox className="rounded-xl border border-line">
+          <table className="w-full border-collapse text-ui">
             <thead className="bg-well">
               <tr>
                 {block.head.map((cell, column) => (
-                  <th key={column} className={cx('border-b border-line-strong px-2.5 py-1.5 font-medium text-ink-2', ALIGN[block.align[column] ?? 'none'])}>
+                  <th key={column} className={cx('border-b border-line px-3 py-2 text-xs font-semibold text-ink-2', ALIGN[block.align[column] ?? 'none'])}>
                     <Inlines nodes={cell} />
                   </th>
                 ))}
@@ -214,7 +214,7 @@ function BlockNode({ block, tight }: { block: Block; tight: boolean }): ReactNod
               {block.rows.map((row, index) => (
                 <tr key={index} className="border-b border-line last:border-b-0">
                   {row.map((cell, column) => (
-                    <td key={column} className={cx('px-2.5 py-1.5 align-top wrap-anywhere', ALIGN[block.align[column] ?? 'none'])}>
+                    <td key={column} className={cx('px-3 py-2 align-top wrap-anywhere', ALIGN[block.align[column] ?? 'none'])}>
                       <Inlines nodes={cell} />
                     </td>
                   ))}
@@ -255,7 +255,7 @@ export function Markdown({ source, className }: { source: string; className?: st
   if (blocks.length === 0) return null;
   return (
     <HeadingLevels value={levels}>
-      <div className={cx('flex min-w-0 flex-col gap-2 text-ui text-ink', className)}>
+      <div className={cx('flex min-w-0 flex-col gap-2.5 text-ui leading-relaxed text-ink', className)}>
         <Blocks blocks={blocks} />
       </div>
     </HeadingLevels>

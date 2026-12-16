@@ -21,7 +21,7 @@ function destinationOf(origin: string | null, projectId: string): Destination {
   return section === 'kanban' || section === 'signals' || section === 'epics' || section === 'metrics' ? section : 'previous';
 }
 
-/** Le bouton de retour, dans `language` : « Retour au kanban », « Back to Metrics ». */
+/** Le bouton de retour, dans `language` : « Retour au kanban », « Back to analytics ». */
 const backLabel = (destination: Destination, language: Language): string => kanban[language].panel.back[destination];
 
 /**
@@ -34,7 +34,7 @@ const backLabel = (destination: Destination, language: Language): string => kanb
  * l'application : un retour en arrière en sortirait peut-être, il remplace donc son entrée par le kanban du Projet. Ce qui
  * est connu est relu à chaque entrée d'historique, pas figé à l'ouverture.
  *
- * `back` nomme le bouton de retour d'après où il mène (« Retour au kanban », « Retour aux Métriques », « Retour à la page précédente »), dans la langue affichée.
+ * `back` nomme le bouton de retour d'après où il mène (« Retour au kanban », « Retour aux analyses », « Retour à la page précédente »), dans la langue affichée.
  */
 export function useClosePanel(projectId: string): { close: () => void; back: string } {
   const { language } = useLanguage();

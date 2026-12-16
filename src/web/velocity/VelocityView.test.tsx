@@ -102,7 +102,7 @@ describe('Learning Velocity à la demande', () => {
       expect(text()).toContain(proof.observation);
     }
     expect(reads()).toBe(1);
-    await user.click(link('Retour aux métriques'));
+    await user.click(link('Retour aux analyses'));
     expect(router.state.location.search).toBe(filters);
     await screen.findByRole('button', { name: 'Copier le rapport' });
   });
@@ -115,12 +115,12 @@ describe('Learning Velocity à la demande', () => {
     await ready();
     if (back === 'lien') {
       await user.tab({ shift: true });
-      expect(document.activeElement).toBe(link('Retour aux métriques'));
+      expect(document.activeElement).toBe(link('Retour aux analyses'));
       await user.keyboard('{Enter}');
     } else await act(() => router.navigate(-1));
     await screen.findByRole('link', { name: 'Learning Velocity' });
     expect(router.state.location.search).toBe(filters);
-    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Métriques' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Analyses' }));
     await user.tab();
     expect(screen.getByRole('main').contains(document.activeElement)).toBe(true);
   });

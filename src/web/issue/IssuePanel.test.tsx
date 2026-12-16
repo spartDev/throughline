@@ -464,7 +464,7 @@ describe('le panneau d’un ticket : le fermer, quelle que soit la façon dont o
   it('le bouton « Fermer le panneau » ne revient que d’une entrée après des liens du panneau, qui remplacent la leur : la page d’avant le tableau reste en place', async () => {
     stubDefaultApi();
     const { user, router } = renderApp('/p/bdesk/metrics');
-    await screen.findByRole('heading', { level: 1, name: 'Métriques' });
+    await screen.findByRole('heading', { level: 1, name: 'Analyses' });
     await act(() => router.navigate('/p/bdesk/kanban'));
     await user.click(await cardIn('En cours', /Shell UI façon Linear/));
     const dialog = await openPanel(/Shell UI façon Linear/);
@@ -512,7 +512,7 @@ describe('le panneau d’un ticket : le fermer, quelle que soit la façon dont o
   it('revient à la page d’où l’on vient quand ce n’est pas le kanban, même après un autre ticket ouvert par la palette', async () => {
     stubDefaultApi();
     const { user, router } = renderApp('/p/bdesk/metrics?range=7d');
-    await screen.findByRole('heading', { level: 1, name: 'Métriques' });
+    await screen.findByRole('heading', { level: 1, name: 'Analyses' });
     await act(() => router.navigate('/p/bdesk/t/bdesk-38k.6'));
     await openPanel(/Shell UI façon Linear/);
     await openFromPalette(user, '38k.7', /Kanban par Projet/);
@@ -559,7 +559,7 @@ describe('le panneau d’un ticket introuvable : son bouton de retour dit où il
     ['l’accueil', 'Retour à « À regarder »', '/'],
     ['la Vue globale', 'Retour à la Vue globale', '/overview?range=7d'],
     ['la page « À regarder » du Projet', 'Retour à « À regarder »', '/p/bdesk/signals'],
-    ['les Métriques du Projet', 'Retour aux Métriques', '/p/bdesk/metrics?range=7d'],
+    ['les Métriques du Projet', 'Retour aux analyses', '/p/bdesk/metrics?range=7d'],
     ['les Epics du Projet', 'Retour aux Epics', '/p/bdesk/epics'],
     ['le kanban du Projet', 'Retour au kanban', '/p/bdesk/kanban?col=ready'],
     ['le kanban d’un autre Projet', 'Retour à la page précédente', '/p/mpm/kanban'],
@@ -1430,7 +1430,7 @@ describe('le panneau d’un ticket : le tableau qui reste dessous', () => {
   it('ne donne pas de réglages à un ticket ouvert depuis une autre page que le tableau (la palette, les métriques)', async () => {
     stubDefaultApi();
     const { router } = renderApp('/p/bdesk/metrics?range=7d');
-    await screen.findByRole('heading', { level: 1, name: 'Métriques' });
+    await screen.findByRole('heading', { level: 1, name: 'Analyses' });
 
     await act(() => router.navigate('/p/bdesk/t/bdesk-38k.6'));
 
@@ -1449,7 +1449,7 @@ describe('le panneau d’un ticket : écran étroit (mobile) et large (bureau)',
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
   }
-  const inert = (element: Element | null) => element?.hasAttribute('inert') ?? false;
+  const inert = (element: Element | null) => !!element?.closest('[inert]');
 
   it('sur mobile, il prend tout l’écran comme une boîte de dialogue modale : le reste de la page est inerte', async () => {
     screenIs(true);
@@ -1459,10 +1459,10 @@ describe('le panneau d’un ticket : écran étroit (mobile) et large (bureau)',
     const dialog = await openPanel(/Shell UI façon Linear/);
 
     expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(inert(document.querySelector('aside'))).toBe(true); // la barre latérale
+    expect(inert(document.querySelector('aside'))).toBe(true); // le sélecteur de Projet se trouve dans la navigation
     expect(inert(document.querySelector('header'))).toBe(true); // le bandeau du haut
     expect(inert(screen.getByRole('navigation', { name: 'Onglets' }))).toBe(true);
-    expect(inert(screen.getByRole('heading', { level: 1, name: 'Kanban' }).closest('[class*="mx-auto"]'))).toBe(true); // le tableau
+    expect(inert(screen.getByRole('heading', { level: 1, name: 'Kanban' }).closest('.page-frame'))).toBe(true); // le tableau
     expect(inert(dialog) || inert(dialog.parentElement)).toBe(false);
   });
 

@@ -100,15 +100,15 @@ export function ChildRow(
   return (
     <Link
       to={isEpic ? paths.epics(projectId, issue.id) : paths.issue(projectId, issue.id)}
-      className="-mx-1.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 transition-colors hover:bg-hover"
+      className="-mx-1.5 flex min-h-11 min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg px-1.5 py-2.5 transition-colors hover:bg-well"
     >
       <TypeGlyph type={issue.type} className="self-center" />
-      <span className="sr-only">{typeMeta(issue.type).label}</span>
+      <span className="sr-only">{typeMeta(issue.type, language).label}</span>
       <span className="max-w-full shrink-0 wrap-anywhere font-mono text-xs text-ink-3" style={idChars === undefined ? undefined : { minWidth: `min(${idChars}ch, 100%)` }}>
         {issue.id}
       </span>
       {/* Le titre passe à la ligne, sous l'identifiant, quand la place manque : jamais rogné. */}
-      <span className="min-w-0 flex-1 basis-40 wrap-anywhere text-ink">{ticketTitle(issue)}</span>
+      <span className="min-w-0 flex-1 basis-40 wrap-anywhere font-medium text-ink">{ticketTitle(issue)}</span>
       {issue.abandon ? <AbandonBadge abandon={issue.abandon} className="self-center" /> : null}
       {issue.declined ? <DeclineBadge className="self-center" /> : null}
       <span className="flex max-w-full shrink-0 flex-wrap items-baseline gap-x-2 text-xs text-ink-3">

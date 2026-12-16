@@ -4,6 +4,7 @@ import { cx } from '../lib/cx';
 import type { Board, ColumnId } from './columns';
 import type { BoardLayout } from './layout';
 import { columnMeta, ticketNoun } from './meta';
+import './column-selector.css';
 
 /**
  * Mobile : le sélecteur de colonne. Une seule colonne est affichée à la fois ; chaque bouton annonce le nombre de
@@ -17,6 +18,12 @@ import { columnMeta, ticketNoun } from './meta';
  * Quand la rangée change de largeur, c'est le bouton qui a le focus, si on la parcourt au clavier, sinon celui de la colonne affichée.
  */
 
+/** Indique de quel côté la rangée continue, même quand le téléphone masque les barres de défilement. */
+function updateEdges(group: HTMLElement) {
+  group.toggleAttribute('data-more-left', group.scrollLeft > 1);
+  group.toggleAttribute('data-more-right', group.scrollWidth - group.clientWidth - group.scrollLeft > 1);
+}
+
 /** Ramène ce bouton à la vue, en faisant défiler la rangée seule, à la main : `scrollIntoView` pourrait aussi faire défiler la page. */
 function reveal(group: HTMLElement, button: HTMLElement | null) {
   if (!button) return;
@@ -25,6 +32,7 @@ function reveal(group: HTMLElement, button: HTMLElement | null) {
   const { offsetLeft, offsetWidth } = button;
   if (offsetLeft - room < group.scrollLeft) group.scrollLeft = offsetLeft - room;
   else if (offsetLeft + offsetWidth + room > group.scrollLeft + group.clientWidth) group.scrollLeft = offsetLeft + offsetWidth + room - group.clientWidth;
+  updateEdges(group);
 }
 
 /** Le bouton de la colonne affichée. */
@@ -53,7 +61,7 @@ export function ColumnSelector({
   useLayoutEffect(() => {
     const group = row.current;
     if (layout.scrolls && group) reveal(group, activeButton(group));
-  }, [current, columnSet, layout.scrolls]);
+  }, [current, columnSet, language, layout.scrolls]);
 
   // Quand la rangée change de largeur (fenêtre redimensionnée, téléphone tourné, rangée qui apparaît) : le bouton qui a le focus, s'il est dans la
   // rangée (on la parcourt au clavier), sinon celui de la colonne affichée, ne sort pas de la vue. Un seul observateur, de l'ouverture à la fin,
@@ -75,8 +83,15 @@ export function ColumnSelector({
   }, [layout.scrolls]);
 
   return (
-    <div data-column-selector className={cx('sticky top-12 z-10 -mx-4 bg-panel px-4 py-1.5 md:top-11 md:-mx-5 md:px-5', layout.selector)}>
-      <div ref={row} role="group" aria-label={t.kanban.board.columnSelector} className={layout.selectorGroup}>
+    <div data-column-selector className={cx('sticky top-(--topbar-height) z-10 bg-canvas py-1.5', layout.selector)}>
+      <div
+        ref={row}
+        role="group"
+        aria-label={t.kanban.board.columnSelector}
+        className={layout.selectorGroup}
+        data-column-strip={layout.scrolls ? '' : undefined}
+        onScroll={layout.scrolls ? (event) => updateEdges(event.currentTarget) : undefined}
+      >
         {board.columnIds.map((id) => {
           const count = board.columns[id].length;
           const active = id === current;
@@ -86,7 +101,7 @@ export function ColumnSelector({
               type="button"
               aria-pressed={active}
               onClick={() => onSelect(id)}
-              className={cx(layout.selectorButton, active ? 'bg-panel text-ink shadow-[0_0_0_1px_var(--line)]' : 'text-ink-2 hover:text-ink')}
+              className={cx(layout.selectorButton, active ? 'bg-accent text-accent-ink' : 'text-ink-2 hover:bg-panel hover:text-accent')}
             >
               <span className={layout.selectorLabel}>{meta[id].label}</span>
               <span className="tnum text-xs font-semibold">

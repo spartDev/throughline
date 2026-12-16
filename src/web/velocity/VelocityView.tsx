@@ -36,15 +36,15 @@ function PeriodPicker({ choice }: { choice: ReturnType<typeof velocityPeriod> })
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="tnum text-ui font-semibold" aria-live="polite" aria-atomic="true">
+        <p className="tnum text-xl font-semibold tracking-tight" aria-live="polite" aria-atomic="true">
           <span className="sr-only">{words.period} · </span>{formatDayRange(period.from, period.to)}
         </p>
-        <div role="group" aria-label={words.period} className="flex max-w-full flex-wrap gap-0.5 rounded-xl border border-line bg-panel p-1">
+        <div role="group" aria-label={words.period} className="flex max-w-full flex-wrap gap-0.5 rounded-xl bg-well p-1">
           {options.map(({ label, value }) => (
             <button
               key={value}
               type="button"
-              className="min-h-11 rounded-lg px-2.5 text-ui font-semibold text-ink-2 hover:bg-hover aria-pressed:bg-mark aria-pressed:text-mark-ink"
+              className="min-h-11 rounded-lg px-2.5 text-ui font-semibold text-ink-2 hover:bg-hover aria-pressed:bg-panel aria-pressed:text-accent aria-pressed:shadow-panel forced-colors:aria-pressed:outline"
               aria-pressed={value === selected}
               onClick={() => choose(value)}
             >{label}</button>
@@ -64,7 +64,7 @@ function Answer({ group, verified }: { group: LearningVelocity['verified']; veri
   const count = formatCount(cases.length);
   return (
     <p className="flex flex-wrap items-baseline gap-x-2 text-ui">
-      <strong className="tnum inline-flex flex-wrap gap-x-1 text-xl font-bold text-accent sm:text-2xl">
+      <strong className="tnum inline-flex flex-wrap gap-x-1 font-book text-3xl font-normal tracking-tight text-seed sm:text-4xl">
         {medianMs !== null ? <Delay ms={medianMs} /> : cases.map((item, index) => (
           <span key={index}>{index ? ' · ' : null}<Delay ms={item.adaptationMs} /></span>
         ))}
@@ -86,20 +86,20 @@ function Overview({ report }: { report: LearningVelocity }) {
     excluded.length && words.uncertain(formatCount(excluded.length)),
   ].filter(Boolean).join(' · ');
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-panel p-4 shadow-panel sm:px-5">
-      <div className="tnum flex flex-wrap justify-between gap-x-3 gap-y-1 text-ui text-ink-2">
+    <div className="flex min-w-0 flex-col gap-3 rounded-2xl bg-forest p-5 text-faint sm:px-6">
+      <div className="tnum flex flex-wrap justify-between gap-x-3 gap-y-1 text-ui text-faint">
         {cases.length ? (
           <p>
-            <strong className="text-ink">{words.observations(formatCount(cases.length), cases.length)}</strong> · {words.followUp} <Age ms={minFollowUpMs!} />
+            <strong className="text-seed">{words.observations(formatCount(cases.length), cases.length)}</strong> · {words.followUp} <Age ms={minFollowUpMs!} />
             {minFollowUpMs !== maxFollowUpMs ? <> – <Age ms={maxFollowUpMs!} /></> : null}
           </p>
         ) : null}
         <p>{words.asOf(formatInstant(new Date(now).toISOString()))}</p>
       </div>
-      <p className="font-semibold leading-snug">{cases.length ? words.changed(formatCount(changes), changes) : empty}</p>
+      <p className="text-lg font-semibold leading-snug tracking-tight text-white">{cases.length ? words.changed(formatCount(changes), changes) : empty}</p>
       <Answer group={report.verified} verified />
       <Answer group={report.declared} verified={false} />
-      {other ? <p className="border-t border-line pt-2 text-ui text-ink-2">{other}</p> : null}
+      {other ? <p className="border-t border-faint/30 pt-2 text-ui text-faint">{other}</p> : null}
     </div>
   );
 }
@@ -141,7 +141,7 @@ function SevenDays({ counts }: { counts: LearningVelocity['sevenDays'] }) {
     excluded && `${words.excluded} · ${formatCount(excluded)}`,
   ].filter(Boolean).join(' / ');
   return (
-    <section aria-labelledby="velocity-seven" className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-panel p-4 shadow-panel sm:px-5">
+    <section aria-labelledby="velocity-seven" className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-line bg-panel p-4 shadow-panel sm:px-5">
       <SectionTitle id="velocity-seven">{words.horizon}</SectionTitle>
       {eligible ? (
         <>
@@ -247,7 +247,7 @@ export default function VelocityView({ project }: { project: Project }) {
         </div>
       }
     >
-      <div className="-mt-4 flex min-w-0 flex-col gap-3 wrap-anywhere">
+      <div className="mx-auto flex w-full max-w-[56rem] min-w-0 flex-col gap-4 wrap-anywhere">
         <PeriodPicker choice={choice} />
         {report ? (
           <>

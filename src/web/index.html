@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#eef1f4" />
+    <meta name="theme-color" content="#fafaf7" />
     <title>Throughline</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
@@ -36,7 +36,7 @@
           (preference !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         var themeColor = document.querySelector('meta[name="theme-color"]');
-        if (themeColor) themeColor.setAttribute('content', dark ? '#0a1222' : '#eef1f4');
+        if (themeColor) themeColor.setAttribute('content', dark ? '#161d1c' : '#fafaf7');
       })();
       // Langue posée avant le premier rendu (<html lang> : lecteurs d'écran, césure). Même clé, même drapeau et même règle que
       // i18n/language.ts (un test les compare) : préférence mémorisée, sinon la première langue du navigateur connue, l'anglais à

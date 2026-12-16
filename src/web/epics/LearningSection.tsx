@@ -66,7 +66,7 @@ function Step({ step, evidence, episode, projectId }: { step: LearningStep; evid
   const words = useT().epics.learning;
   const { arbitration, state, changes } = step;
   return (
-    <div className="flex min-w-0 flex-col gap-2 p-3 sm:px-4">
+    <div className="flex min-w-0 flex-col gap-3 p-4 sm:p-5">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs font-medium text-ink-2">
         <span className="rounded-md bg-accent-soft px-2 py-1 font-semibold text-accent">{words.state[state]}</span>
         {'ageMs' in step ? <span>{words.waiting} <Elapsed ms={step.ageMs} /></span> : null}
@@ -74,7 +74,7 @@ function Step({ step, evidence, episode, projectId }: { step: LearningStep; evid
           <span>{words.elapsed} <strong className="tnum ml-1 text-base text-ink"><Elapsed ms={step.adaptationMs} /></strong></span>
         ) : null}
       </div>
-      <h3 className="whitespace-pre-line text-base font-bold leading-snug">{evidence.observation ?? words.evidence.missing}</h3>
+      <h3 className="whitespace-pre-line text-lg leading-snug font-semibold tracking-[-0.02em]">{evidence.observation ?? words.evidence.missing}</h3>
       <p className="text-ink-2">
         <strong className="font-semibold text-ink">{words.evidence[evidence.verdict ?? 'pending']}</strong> · {episode.hypothesis ?? words.missing}
       </p>
@@ -82,14 +82,14 @@ function Step({ step, evidence, episode, projectId }: { step: LearningStep; evid
         <>
           <p><strong>{words.choice[arbitration.choice]}</strong> · {arbitration.reason ?? words.reasonMissing}</p>
           {arbitration.planBefore || arbitration.planAfter ? (
-            <dl className="grid gap-2 rounded-lg bg-well px-3 py-2 sm:grid-cols-2 sm:gap-4">
+            <dl className="grid gap-3 rounded-xl bg-well p-4 sm:grid-cols-2 sm:gap-5">
               <div className="min-w-0">
-                <dt className="text-xs text-ink-2">{words.before}</dt>
+                <dt className="mb-1 text-xs font-medium text-ink-2">{words.before}</dt>
                 <dd>{arbitration.planBefore ?? words.missing}</dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-xs text-ink-2">{state === 'maintained' ? words.state.maintained : words.after}</dt>
-                <dd className="font-semibold">{arbitration.planAfter ?? words.missing}</dd>
+                <dt className="mb-1 text-xs font-medium text-accent">{state === 'maintained' ? words.state.maintained : words.after}</dt>
+                <dd className="font-semibold text-accent">{arbitration.planAfter ?? words.missing}</dd>
               </div>
             </dl>
           ) : null}
@@ -108,10 +108,10 @@ function Step({ step, evidence, episode, projectId }: { step: LearningStep; evid
 
 function Effect({ check, initial }: { check: LearningEpisode['followUp']; initial?: string }) {
   const { followUp: words, initial: initialLabel } = useT().epics.learning;
-  if (!check) return <p className="px-3 py-2 text-ink-2 sm:px-4">{words.unknown}</p>;
+  if (!check) return <p className="px-4 py-3 text-ink-2 sm:px-5">{words.unknown}</p>;
   const observed = check.state === 'observed';
   return (
-    <div className="flex flex-col gap-1 px-3 py-3 sm:px-4">
+    <div className="flex flex-col gap-1.5 bg-canvas px-4 py-3 sm:px-5">
       <p className="flex flex-wrap items-baseline gap-x-2">
         <strong>{observed ? words[check.verdict] : words.pending}</strong>
         <span className="text-ink-2">{check.question}</span>
@@ -133,8 +133,8 @@ function Sources({ episode, recorded }: { episode: LearningEpisode; recorded?: s
   const { steps, targetAtStart, decisionRule, experiment, evidence } = episode;
   const days = experiment?.observeAfterDays;
   return (
-    <details className="min-w-0 px-3 text-xs text-ink-2 sm:px-4">
-      <summary className="min-h-10 w-full cursor-pointer py-2.5 font-medium text-accent hover:underline">{words.details}</summary>
+    <details className="min-w-0 px-4 text-xs text-ink-2 sm:px-5">
+      <summary className="min-h-11 w-full cursor-pointer py-3 text-ui font-semibold text-accent hover:underline">{words.details}</summary>
       <div className="flex flex-col gap-1 pb-3">
         {targetAtStart && !episode.followUp ? <p><strong>{words.initial}</strong> · {targetAtStart}</p> : null}
         {decisionRule ? <p><strong>{words.rule}</strong> · {decisionRule}</p> : null}
@@ -237,10 +237,10 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
               key={episode.id}
               id={`episode-${episode.id}`}
               aria-label={weekly.episode(episode.id)}
-              className="min-w-0 scroll-mt-16 divide-y divide-line rounded-xl border border-line bg-panel shadow-panel"
+              className="min-w-0 scroll-mt-4 divide-y divide-line rounded-2xl border border-line bg-panel shadow-panel"
             >
               {selected === episode.id && (brief || fromVelocity || params.has('week')) ? (
-                <div className="flex flex-wrap items-center justify-between gap-x-3 bg-accent-soft px-3 text-ui font-semibold text-accent">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-t-2xl bg-accent-soft px-4 text-ui font-semibold text-accent sm:px-5">
                   <span>{weekly.episode(episode.id)}</span>
                   <Link
                     className="inline-flex min-h-11 items-center underline"
@@ -254,7 +254,7 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
               {episode.steps.length ? episode.steps.map((step) => (
                 <Step key={step.evidenceId} step={step} episode={episode} evidence={episode.evidence.find((item) => item.id === step.evidenceId)!} projectId={projectId} />
               )) : (
-                <div className="p-3 sm:px-4">
+                <div className="p-4 sm:p-5">
                   <h3 className="font-semibold">{words.noEvidence}</h3>
                   {episode.hypothesis ? <p>{words.evidence.hypothesis} · {episode.hypothesis}</p> : null}
                 </div>

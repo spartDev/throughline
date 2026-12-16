@@ -34,33 +34,33 @@ function Group({ group, projectId, held }: { group: RelationGroup; projectId: st
   const { relations } = useT().kanban;
   return (
     <div className="flex flex-col gap-1">
-      <h4 className="text-xs font-medium text-ink-3">{group.label}</h4>
-      <ul aria-label={group.label} className="flex flex-col">
+      <h4 className="text-xs font-semibold text-ink-2">{group.label}</h4>
+      <ul aria-label={group.label} className="flex flex-col divide-y divide-line">
         {group.items.map(({ id, ref }) => (
           <li key={id} className="min-w-0">
             {ref ? (
               <IssueLink
                 projectId={projectId}
                 id={id}
-                className="-mx-1.5 flex min-w-0 flex-wrap items-baseline gap-x-2 rounded-md px-1.5 py-1 transition-colors hover:bg-hover"
+                className="-mx-1.5 flex min-h-10 min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 rounded-lg px-1.5 py-2 transition-colors hover:bg-well"
               >
                 <TypeGlyph type={ref.type} className="self-center" />
                 {/* L'identifiant reste entier tant que la ligne le porte (`shrink-0`) ; plus long qu'elle, il se coupe où il le faut, plafonné à sa largeur (`max-w-full`, `wrap-anywhere`) : celui d'un ticket fait jusqu'à 255 caractères (le préfixe est le
                     nom du dossier du Projet) et peut n'avoir ni espace ni tiret où passer à la ligne : sans cela il poussait le panneau à défiler d'un côté (bdesk-38k.90). */}
                 <span className="max-w-full shrink-0 wrap-anywhere font-mono text-xs text-ink-3">{id}</span>{' '}
                 {/* Le titre passe à la ligne, sous l'identifiant, quand la place manque : jamais rogné. */}
-                <span className="min-w-0 flex-1 basis-40 wrap-anywhere text-ink">{ticketTitle(ref)}</span>{' '}
-                <span className="shrink-0 text-xs text-ink-3">{statusLabel(ref.status, language)}</span>
+                <span className="min-w-0 flex-1 basis-40 wrap-anywhere font-medium text-ink">{ticketTitle(ref)}</span>{' '}
+                <span className="max-w-full shrink-0 text-xs wrap-anywhere text-ink-3">{statusLabel(ref.status, language)}</span>
                 {/* Un ticket « bloqué par » qui n'est pas fermé retient encore celui-ci, s'il n'est pas fermé lui-même. */}
                 {held && group.id === 'blocked-by' && ref.status !== 'closed' ? (
                   <>
                     {' '}
-                    <span className="shrink-0 rounded-full bg-danger-soft px-1.5 text-xs text-danger">{relations.stillBlocking}</span>
+                    <span className="max-w-full shrink-0 rounded-md bg-danger-soft px-1.5 text-xs wrap-anywhere text-danger">{relations.stillBlocking}</span>
                   </>
                 ) : null}
               </IssueLink>
             ) : (
-              <span className="flex min-w-0 items-baseline gap-2 py-1">
+              <span className="flex min-w-0 flex-wrap items-baseline gap-2 py-2">
                 <span className="min-w-0 break-all font-mono text-xs text-ink-2">{id}</span>{' '}
                 <span className="shrink-0 text-xs text-ink-3">{relations.outsideProject}</span>
               </span>

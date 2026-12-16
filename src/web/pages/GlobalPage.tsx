@@ -39,13 +39,13 @@ export function GlobalPage() {
   const format = useFormat();
   const { language } = useLanguage();
   const text = t.shell.overview;
-  useDocumentTitle(text.title);
+  useDocumentTitle(t.shell.layout.analyses);
   const projects = useProjects();
   const retry = useRetryFocus(projects);
   const ignored = projects.data?.ignored.length ?? 0;
 
   return (
-    <Page title={text.title} description={text.description} wide>
+    <Page title={t.shell.layout.analyses} description={text.description} wide>
       <LazyMetricsView scope={{ kind: 'global' }} />
 
       {/* Une zone de focus : « Réessayer » ne perd pas le focus quand le squelette remplace l'avis d'erreur (voir `ErrorNotice`). Sans contour : le focus y est transitoire. */}

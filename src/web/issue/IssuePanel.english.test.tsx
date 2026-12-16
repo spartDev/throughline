@@ -113,6 +113,27 @@ describe('the Ticket panel, in English', () => {
     expect(within(dialog).getByText('Oct 3, 2026, 10:00')).toBeTruthy();
   });
 
+  it('names and explains the same drift in English on the card and in its Timeline', async () => {
+    const ticket = { id: 'bdesk-9', title: 'Filtrer le tableau', type: 'task', priority: 1 } as const;
+    const working = issue({ ...ticket, status: 'in_progress' });
+    stubApi({
+      projects: projectsResponse,
+      issues: { bdesk: [working] },
+      details: { 'bdesk/bdesk-9': issueDetail(working) },
+      chronologies: {
+        'bdesk/bdesk-9': chronology({ transitions: [{ status: 'in_progress', at: '2026-10-01T09:00:00Z', duration: null }] }),
+      },
+      signals: { bdesk: [{ kind: 'drift', project: 'bdesk', ticket, cycleTime: 12 * HOUR, reference: 8 * HOUR, scope: 'project' }] },
+    });
+    renderApp('/p/bdesk/t/bdesk-9', { languageSwitch: true });
+    const dialog = await screen.findByRole('dialog', { name: /Filtrer le tableau/ });
+    const timeline = await within(dialog).findByRole('region', { name: 'Timeline' });
+    expect(await within(timeline).findByText('Drift')).toBeTruthy();
+    const cardSignal = await screen.findByText('Drift', { selector: '[data-signal="drift"]' });
+    expect(cardSignal.title).toContain('of Cycle Time so far, above');
+    expect(timeline.textContent).toContain(cardSignal.title);
+  });
+
   it('groups its relations in English', async () => {
     const { dialog } = await openPanel();
 

@@ -138,7 +138,7 @@ function ForecastFigure({ forecast, age }: { forecast: Forecast; age: number | n
 }
 
 /**
- * Le Lead Time de l'Epic et la prévision de sa fin, avec la méthode écrite sous les deux cases : la prévision n'est lisible
+ * Le Lead Time de l'Epic et la prévision de sa fin, avec le détail du calcul sous les deux cases : la prévision n'est lisible
  * que si l'on sait d'où elle vient, et elle ne prétend pas à plus que ce que son rythme permet (une fourchette arrondie, masquée
  * sans assez de Débit). `kids` : les Enfants de l'Epic hors Epics imbriquées, ceux d'`epicChildren` ; la prévision n'y compte pas
  * les Abandons.
@@ -149,16 +149,18 @@ export function TimeSection({ epic, kids, now }: { epic: Issue; kids: readonly E
   const words = useT().epics.time;
   const { formatCount } = useFormat();
   return (
-    <section aria-labelledby="epic-time" className="flex flex-col gap-3">
+    <section aria-labelledby="epic-time" className="flex min-w-0 flex-col gap-4 rounded-2xl border border-line bg-panel p-4 shadow-panel sm:p-5">
       <SectionTitle id="epic-time">{words.title}</SectionTitle>
-      <dl className="grid gap-2 sm:grid-cols-2">
+      <dl className="grid gap-3 sm:grid-cols-2">
         <LeadTimeFigure epic={epic} now={now} />
         <ForecastFigure forecast={forecast} age={age} />
       </dl>
-      <p className="max-w-[72ch] text-xs leading-5 text-ink-3">
-        <strong className="font-medium text-ink-2">{words.methodTitle}</strong>{' '}
-        {words.method(formatCount(RECENT_DAYS), formatCount(MIN_WINDOW_DAYS), formatCount(MIN_DELIVERIES))}
-      </p>
+      <details className="mt-auto min-w-0 border-t border-line">
+        <summary className="cursor-pointer pt-3 pb-1 text-ui font-semibold text-accent hover:underline">{words.methodTitle}</summary>
+        <p className="mt-1 max-w-[72ch] text-ui leading-relaxed text-ink-2">
+          {words.method(formatCount(RECENT_DAYS), formatCount(MIN_WINDOW_DAYS), formatCount(MIN_DELIVERIES))}
+        </p>
+      </details>
     </section>
   );
 }

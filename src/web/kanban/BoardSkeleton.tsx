@@ -13,11 +13,11 @@ export function BoardSkeleton() {
         {PLACEHOLDER_CARDS.map((cards, column) => (
           <div
             key={column}
-            className={cx('flex-col gap-1.5 rounded-xl border border-line bg-well p-1.5', column === 0 ? 'flex' : 'hidden @min-[60rem]:flex')}
+            className={cx('flex-col gap-2 rounded-2xl border border-line bg-well p-1.5', column === 0 ? 'flex' : 'hidden @min-[60rem]:flex')}
           >
             <Skeleton className="mx-1 my-1.5 h-4 w-24" />
             {Array.from({ length: cards }, (_, card) => (
-              <Skeleton key={card} className="h-[4.5rem] w-full" />
+              <Skeleton key={card} className="h-[7.5rem] w-full rounded-xl" />
             ))}
           </div>
         ))}

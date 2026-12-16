@@ -97,15 +97,14 @@ function SignalsView({ query, project, description, lead, evening }: SignalsView
   return (
     <Page title={t.shell.sections.signals} description={description} banner={banner}>
       {!banner && evening?.trigger()}
+      {response && <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />}
       {evening?.reminder()}
-      {!project ? (
-        <BriefActions actions={response?.brief} projects={projects} loading={query.isPending || query.isFetching} failed={query.isLoadingError} />
-      ) : null}
+      {!project && (
+        <BriefActions actions={response?.brief} projects={projects} loading={query.isPending || query.isFetching}
+          failed={query.isLoadingError} projectsMissing={!!response?.unreadable.length} />
+      )}
       {response ? (
-        <>
-          <DecisionQueueSection response={response} project={project} projects={projects} refresh={query} />
-          <HumanGates gates={response.humanGates} projects={projects} />
-        </>
+        <HumanGates gates={response.humanGates} projects={projects} />
       ) : query.isError ? (
         <ErrorNotice error={query.error} title={text.loadFailed} onRetry={retry} />
       ) : (
@@ -191,12 +190,12 @@ function SaturatedGate({ load }: { load: DecisionLoad }) {
   return (
     <section aria-labelledby={headingId} data-signal-group="" className="flex flex-col gap-2">
       <div className="flex min-w-0 items-center gap-0.5">
-        <h2 id={headingId} className="text-ui font-semibold text-ink">
+        <h2 id={headingId} className="text-base font-semibold tracking-tight text-ink">
           {label}
         </h2>
         <MetricHelp title={label} help={t.metrics.metricHelp.saturatedGate} />
       </div>
-      <p className="flex min-w-0 items-start gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-ink-2">
+      <p className="flex min-w-0 items-start gap-2 rounded-2xl border border-line bg-panel shadow-panel px-3 py-2 text-ink-2">
         <TriangleAlert size={14} aria-hidden="true" className="mt-1 shrink-0 text-danger" />
         <span className="wrap-anywhere">
           <SignalsLink to={paths.home()} className="font-medium text-ink hover:underline">
@@ -213,7 +212,7 @@ function SaturatedGate({ load }: { load: DecisionLoad }) {
 function SignalGroup({ label, help, signals, projects }: { label: string; help?: string; signals: ApiSignal[]; projects: NamedProject[] }) {
   const headingId = useId();
   const heading = (
-    <h2 id={headingId} className="text-ui font-semibold text-ink">
+    <h2 id={headingId} className="text-base font-semibold tracking-tight text-ink">
       {label}
     </h2>
   );
@@ -227,9 +226,9 @@ function SignalGroup({ label, help, signals, projects }: { label: string; help?:
       ) : (
         heading
       )}
-      <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel">
+      <ul className="flex flex-col divide-y divide-line rounded-2xl border border-line bg-panel shadow-panel">
         {signals.map((signal) => (
-          <li key={'ticket' in signal ? `${signal.project}/${signal.ticket.id}` : signal.project} className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+          <li key={'ticket' in signal ? `${signal.project}/${signal.ticket.id}` : signal.project} className="flex min-w-0 flex-col gap-1 px-4 py-3 sm:px-5">
             <SignalRow signal={signal} projects={projects} />
           </li>
         ))}
@@ -255,7 +254,7 @@ function SignalRow({ signal, projects }: { signal: ApiSignal; projects: NamedPro
   return (
     <>
       <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <SignalsLink to={paths.issue(signal.project, signal.ticket.id)} className="wrap-anywhere font-medium text-ink hover:underline">
+        <SignalsLink to={paths.issue(signal.project, signal.ticket.id)} className="wrap-anywhere font-semibold text-ink hover:text-accent hover:underline">
           {title}
         </SignalsLink>
         <span className="wrap-anywhere font-mono text-xs text-ink-3">{signal.ticket.id}</span>

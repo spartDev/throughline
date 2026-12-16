@@ -181,7 +181,7 @@ describe.each(SCREENS)('le panneau ouvert depuis une carte se ferme sur elle, qu
     serveBoard(bdeskIssues);
     const { user } = renderApp(BOARD);
     const card = within(await screen.findByRole('region', { name: 'En cours' })).getByRole('link', { name: TITLE });
-    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale', hidden: true })).getByRole('link', { name: /^Métriques/, hidden: true });
+    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale', hidden: true })).getByRole('link', { name: /^Analyses/, hidden: true });
     act(() => sidebarLink.focus());
 
     clickLikeWebKit(card);
@@ -308,7 +308,7 @@ describe.each(SCREENS)('le panneau ouvert à la souris dans WebKit depuis une ca
 
   it.skipIf(narrow)('un lien de la barre latérale a le focus : la carte déplacée ne le lui prend pas', async () => {
     const { user, card, queryClient } = await openFromCard(narrow, 'webkit');
-    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Métriques/ });
+    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Analyses/ });
     act(() => sidebarLink.focus());
     await moveCard(queryClient, card, closedNow());
 
@@ -656,7 +656,7 @@ describe('une autre carte est cliquée pendant que le panneau est ouvert (1280 p
 
   it('l’utilisateur a mis le focus sur un lien de la barre latérale après la seconde carte : le panneau fermé ne le lui prend pas', async () => {
     const { user } = await openThenOther('webkit');
-    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Métriques/ });
+    const sidebarLink = within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: /^Analyses/ });
     act(() => sidebarLink.focus());
 
     await user.keyboard('{Escape}');

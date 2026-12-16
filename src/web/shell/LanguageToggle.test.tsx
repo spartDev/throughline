@@ -69,12 +69,13 @@ describe('sélecteur de langue', () => {
     expect(document.documentElement.lang).toBe('en');
   });
 
-  it('est au pied de la barre latérale, pas dans la barre du haut', async () => {
+  it('se trouve dans les préférences de la barre de navigation', async () => {
     await mount(true);
 
     const group = screen.getByRole('group', { name: 'Langue' });
     expect(group.closest('aside')).not.toBeNull();
-    expect(group.closest('header')).toBeNull();
+    expect(group.closest('header')).not.toBeNull();
+    expect(group.closest('details')?.querySelector('summary')?.textContent).toContain('Préférences');
   });
 
   it('le choix fait porte la marque, une seule couleur d’encre par bouton (sinon la feuille compilée choisit l’encre claire sur le jaune)', async () => {

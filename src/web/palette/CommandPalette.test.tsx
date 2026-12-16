@@ -297,7 +297,7 @@ describe('Entrée prend la première ligne, sur toutes les pages : une ligne de 
   it.each([
     ['Kanban', '/p/bdesk/kanban'],
     ['Epics', '/p/bdesk/epics'],
-    ['Métriques', '/p/bdesk/metrics'],
+    ['Analyses', '/p/bdesk/metrics'],
   ])('page %s : les tickets du Projet arrivent après la saisie, Entrée ouvre le ticket tapé', async (_page, path) => {
     const release = holdIssueLists(stubDefaultApi());
     const { dialog, user, router } = await openPalette(path);
@@ -373,7 +373,7 @@ describe('Entrée prend la première ligne, sur toutes les pages : une ligne de 
   });
 
   it.each([
-    ['une commande de navigation', 'metriques', 'Métriques', '/p/bdesk/metrics'],
+    ['une commande de navigation', 'metriques', 'Analyses', '/p/bdesk/metrics'],
     ['un Projet', 'pommier', 'Mon-Pommier-Malin', '/p/mpm/kanban'],
     ['une Epic', 'V1', 'beads-desktop V1', '/p/bdesk/epics?epic=bdesk-38k'],
     ['un ticket', '38k.6', 'Shell UI façon Linear', '/p/bdesk/t/bdesk-38k.6'],
@@ -1163,7 +1163,7 @@ describe('Entrée retenue : une ligne sélectionnée la fait tomber, car Entrée
 });
 
 describe.each([
-  ['Métriques', '/p/bdesk/metrics'],
+  ['Analyses', '/p/bdesk/metrics'],
   ['la Vue globale', '/overview'],
 ])('Entrée pressée avant la liste des Projets (cache froid), sur %s', (_page, path) => {
   it('est retenue comme les autres : le ticket tapé s’ouvre quand les Projets, puis les tickets, arrivent', async () => {
@@ -1399,7 +1399,7 @@ describe('aria-activedescendant : le champ désigne la ligne sélectionnée, pr�
 
   describe('des lignes arrivent et disparaissent', () => {
     it.each([
-      ['Métriques', '/p/bdesk/metrics', 'bdesk-38k.6', /Shell UI façon Linear/],
+      ['Analyses', '/p/bdesk/metrics', 'bdesk-38k.6', /Shell UI façon Linear/],
       ['la Vue globale', '/overview', 'mpm-12', /Recherche plein texte/],
     ])('page %s, tickets lents : la première ligne qui arrive est sélectionnée d’office, le champ la désigne', async (_page, path, typed, name) => {
       const release = holdIssueLists(stubDefaultApi());

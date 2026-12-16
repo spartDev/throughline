@@ -34,7 +34,7 @@ export function MetricsTabs({ tab, onChange, children }: { tab: MetricsTab; onCh
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div role="tablist" aria-label={texts.label} onKeyDown={move} className="flex min-w-0 gap-1 border-b border-line">
+      <div role="tablist" aria-label={texts.label} onKeyDown={move} className="flex min-w-0 w-fit max-w-full gap-1 rounded-xl bg-well p-1">
         {TABS.map((name) => {
           const selected = name === tab;
           return (
@@ -53,8 +53,8 @@ export function MetricsTabs({ tab, onChange, children }: { tab: MetricsTab; onCh
                 if (!selected) onChange(name);
               }}
               className={cx(
-                '-mb-px inline-flex min-h-10 items-center rounded-t-md border-b-2 px-3 text-base font-semibold transition-colors',
-                selected ? 'border-ink text-ink' : 'border-transparent text-ink-2 hover:border-line-strong hover:text-ink',
+                'inline-flex min-h-10 items-center rounded-lg px-4 text-ui font-semibold transition-colors',
+                selected ? 'bg-panel text-accent shadow-panel forced-colors:outline' : 'text-ink-2 hover:text-ink',
               )}
             >
               {texts[name]}
