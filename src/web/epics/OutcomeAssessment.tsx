@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleDashed, CircleHelp, CircleX, TriangleAlert } from 'lucide-react';
-import type { Outcome } from '../../domain/outcomes';
+import { outcomeClosure, type Outcome } from '../../domain/outcomes';
 import type { useLearning } from '../data/hooks';
 import type { Issue } from '../data/types';
 import { useFormat, useT } from '../i18n';
@@ -56,9 +56,9 @@ export function EpicAssessment({ epic, query }: { epic: Issue; query: ReturnType
   if (!epic.hasLearning) return <p className="text-ui text-ink-2">{words.pending}</p>;
   if (query.isPending) return <p className="text-ui text-ink-2">{learning.loading}</p>;
   if (query.isError || !data) return <p className="text-ui text-warn">{words.unavailable}</p>;
-  if (!data.episodes.length) return <p className="text-ui text-ink-2">{data.invalid ? words.partial : words.pending}</p>;
+  if (data.invalid && !data.episodes.length) return <p className="text-ui text-warn">{words.partial}</p>;
   const { outcome } = data;
-  if (!outcome || outcome.targetOutcome !== epic.targetOutcome || outcome.closed !== (epic.status === 'closed')) {
+  if (!outcome || outcome.targetOutcome !== epic.targetOutcome || outcome.closed !== outcomeClosure(epic.status)) {
     return <p className="text-ui text-warn">{words.unavailable}</p>;
   }
   return <>

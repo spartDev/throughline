@@ -18,7 +18,7 @@ export function OutcomesLink({ entry }: { entry: Entry }) {
 function ProjectLink({ projectId, entry }: { projectId: string; entry: Entry }) {
   const { key, search, state } = useLocation();
   const visit = useVisits()?.get(key);
-  const target = useNavigationType() === 'POP' ? visit?.returnTarget : state?.outcomeEntry;
+  const target = useNavigationType() === 'POP' && visit?.returnTarget !== undefined ? visit.returnTarget : state?.outcomeEntry;
   const link = useRef<HTMLAnchorElement>(null);
   const words = useT().epics.outcomes;
   useEffect(() => {

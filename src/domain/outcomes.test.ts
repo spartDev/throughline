@@ -60,9 +60,11 @@ describe('le dernier bilan humain d’une cible (ADR 0019)', () => {
 
   it('compte chaque Epic fermée une fois et distingue le non concluant de l’absence de constat', () => {
     const outcomes = ['achieved', 'missed', 'inconclusive'].map((verdict) => assess([{ ...episode, followUp: { ...followUp, verdict } }]));
-    const rows = [...outcomes, assess([]), assess([episode], 'in_progress')].map((o, i) => ({ ...o, id: String(i), title: '' }));
+    const unknown = [null, undefined, ' \t '].map((status) => assessTargetOutcome(target, status)!);
+    const rows = [...outcomes, assess([]), assess([episode], 'en_attente'), ...unknown].map((o, i) => ({ ...o, id: String(i), title: '' }));
     expect(summarizeOutcomes(rows)).toEqual({
-      closed: 4, waiting: [rows[3]], assessed: rows.slice(0, 3), open: [rows[4]], verdicts: { achieved: 1, missed: 1, inconclusive: 1 },
+      closed: 4, waiting: [rows[3]], assessed: rows.slice(0, 3), open: [rows[4]], unknown: rows.slice(5),
+      verdicts: { achieved: 1, missed: 1, inconclusive: 1 },
     });
     expect(summarizeOutcomes(rows.slice(4)).closed).toBe(0);
   });

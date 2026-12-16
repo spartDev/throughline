@@ -21,7 +21,7 @@ function Coverage({ summary }: { summary: ReturnType<typeof summarizeOutcomes> }
   const { outcomes: words, learning } = useT().epics;
   const { formatCount } = useFormat();
   const { closed, waiting, assessed, verdicts } = summary;
-  if (!closed) return <p className="rounded-xl bg-well p-4 font-medium">{words.noClosed}</p>;
+  if (!closed) return <p className="rounded-xl bg-well p-4 font-medium">{summary.unknown.length ? words.noKnownClosed : words.noClosed}</p>;
   const counts = [
     [learning.followUp.pending, waiting.length],
     [words.verdicts.achieved, verdicts.achieved],
@@ -78,7 +78,7 @@ function Row({ row, projectId }: { row: OutcomeRow; projectId: string }) {
       <div className="min-w-0">
         <OutcomeAssessment outcome={row} />
         {assessment.state === 'observed' ? (
-          <Link {...link(assessment.episodeId)} className="mt-1 inline-flex min-h-11 max-w-full items-center gap-1 rounded-md text-ui font-semibold text-accent underline-offset-4 hover:underline">
+          <Link key={assessment.episodeId} {...link(assessment.episodeId)} className="mt-1 inline-flex min-h-11 max-w-full items-center gap-1 rounded-md text-ui font-semibold text-accent underline-offset-4 hover:underline">
             <span className="min-w-0">{t.metrics.weekly.see(assessment.episodeId, id)}</span>
             <ArrowUpRight size={15} aria-hidden="true" className="shrink-0" />
           </Link>
@@ -88,7 +88,27 @@ function Row({ row, projectId }: { row: OutcomeRow; projectId: string }) {
   );
 }
 
-const keepFocus = keepFocusInContent((area, gone) => !!gone && focusContainer(area.closest('main')?.querySelector('h1') ?? null));
+/** Même repli à l’arrivée et si le direct remonte la ligne dans un autre groupe. */
+function focusOutcome(target: string | null | undefined) {
+  const find = (key: string) => document.querySelector<HTMLElement>(`[data-outcome-link="${CSS.escape(key)}"]`);
+  let link = typeof target === 'string' && find(target);
+  if (!link && typeof target === 'string') {
+    try {
+      const pair: unknown = JSON.parse(target);
+      if (Array.isArray(pair) && typeof pair[0] === 'string') link = find(outcomeLink(pair[0]));
+    } catch { /* Une entrée de l’historique sans cible lisible ramène au titre. */ }
+  }
+  if (link && focusElement(link)) {
+    revealOnReturn(link, 'center');
+    return true;
+  }
+  const title = document.querySelector('main h1');
+  if (!title || !focusContainer(title)) return false;
+  revealOnReturn(title, 'start');
+  return true;
+}
+
+const keepFocus = keepFocusInContent((_, gone) => !!gone && focusOutcome(gone.getAttribute('data-outcome-link')));
 
 function Results({ projectId, report }: { projectId: string; report: ProjectOutcomesResponse }) {
   const words = useT().epics.outcomes;
@@ -99,7 +119,7 @@ function Results({ projectId, report }: { projectId: string; report: ProjectOutc
       {report.historyUnavailable ? <p role="status" className="text-ui text-warn">{words.history}</p> : null}
       {report.rows.length ? <>
         <Coverage summary={summary} />
-        {(['waiting', 'assessed', 'open'] as const).map((group) => summary[group].length ? (
+        {(['waiting', 'assessed', 'open', 'unknown'] as const).map((group) => summary[group].length ? (
           <section key={group} aria-labelledby={`outcomes-${group}`} className="flex min-w-0 flex-col gap-2">
             <SectionTitle id={`outcomes-${group}`}>{words[group]} · {formatCount(summary[group].length)}</SectionTitle>
             <ul className="min-w-0 divide-y divide-line rounded-2xl border border-line bg-panel shadow-panel">
@@ -117,16 +137,13 @@ function Results({ projectId, report }: { projectId: string; report: ProjectOutc
 function useArrival(pending: boolean) {
   const { key, state } = useLocation();
   const visit = useVisits()?.get(key);
-  const target = useNavigationType() === 'POP' ? visit?.returnTarget : state?.outcomeTarget;
+  const target = useNavigationType() === 'POP' && visit?.returnTarget !== undefined ? visit.returnTarget : state?.outcomeTarget;
   const served = useRef<string | null>(null);
   useEffect(() => {
     if (served.current === key || (target && pending)) return;
     served.current = key;
     if (!focusIsAdrift() && document.activeElement !== document.querySelector('main')) return;
-    const link = target && Array.from(document.querySelectorAll<HTMLElement>('[data-outcome-link]')).find((el) => el.dataset.outcomeLink === target);
-    if (link && focusElement(link)) return revealOnReturn(link, 'center');
-    const title = document.querySelector('main h1');
-    if (title && focusContainer(title)) revealOnReturn(title, 'start');
+    focusOutcome(target);
   }, [key, target, pending]);
 }
 

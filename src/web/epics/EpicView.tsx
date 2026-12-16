@@ -45,7 +45,7 @@ export function EpicView({ project, epic, issues, declared }: { project: Project
   const { language } = useLanguage();
   const [params, setParams] = useSearchParams();
   const learning = useLearning(project.id, epic.id, !!epic.hasLearning);
-  const fromOutcome = requestsOutcomes(params) && !params.has('episode');
+  const fromOutcome = requestsOutcomes(params) && (!params.has('episode') || !epic.hasLearning);
   const view = parseView(params.get(VIEW_PARAM));
   // Le titre de la page et celui de l'onglet disent le nom de l'Epic (`epicName`) : son identifiant quand elle n'a pas de titre, jamais un titre vide
   // (axe `empty-heading`) ni un onglet qui commence par « · ».

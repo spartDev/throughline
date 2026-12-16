@@ -9,7 +9,8 @@ type Timing =
 /** Le bilan sur la cible actuelle, distinct de celui de chaque épisode (ADR 0019). */
 export interface Outcome {
   targetOutcome: string;
-  closed: boolean;
+  /** null lorsque le statut manque ou est vide. */
+  closed: boolean | null;
   /** Bilans humains lisibles dont la cible de départ manque ou diffère. */
   unmatched: { different: number; unspecified: number };
   assessment:
@@ -28,14 +29,18 @@ function timing(at: number, closedAt: number | undefined): Timing {
   return { order: 'after', closedAt, delayMs: at - closedAt };
 }
 
+export function outcomeClosure(status: string | null | undefined): boolean | null {
+  return status?.trim() ? status === 'closed' : null;
+}
+
 /**
  * Seul analyzeLearning établit les bilans humains. Un épisode illisible ou un bilan invalide sur
  * cette cible pourrait en cacher un plus récent. Un simple contrôle prévu n'efface rien.
  */
-export function assessTargetOutcome(target: string | undefined, status: string, learning?: Learning, closedAt?: number): Outcome | undefined {
+export function assessTargetOutcome(target: string | undefined, status: string | null | undefined, learning?: Learning, closedAt?: number): Outcome | undefined {
   const targetOutcome = target?.trim();
   if (!targetOutcome) return;
-  const closed = status === 'closed';
+  const closed = outcomeClosure(status);
   const unmatched = { different: 0, unspecified: 0 };
   let invalid = false;
   const candidates = [];
@@ -67,13 +72,15 @@ export function summarizeOutcomes(rows: readonly OutcomeRow[]) {
   const waiting: OutcomeRow[] = [];
   const assessed: OutcomeRow[] = [];
   const open: OutcomeRow[] = [];
+  const unknown: OutcomeRow[] = [];
   const verdicts = { achieved: 0, missed: 0, inconclusive: 0 };
   for (const row of rows) {
-    if (!row.closed) open.push(row);
+    if (row.closed == null) unknown.push(row);
+    else if (!row.closed) open.push(row);
     else if (row.assessment.state === 'observed') {
       assessed.push(row);
       verdicts[row.assessment.verdict]++;
     } else waiting.push(row);
   }
-  return { waiting, assessed, open, closed: waiting.length + assessed.length, verdicts };
+  return { waiting, assessed, open, unknown, closed: waiting.length + assessed.length, verdicts };
 }

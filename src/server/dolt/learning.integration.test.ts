@@ -282,6 +282,39 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     });
   });
 
+  it('ne confronte le bilan qu’aux références admissibles de son Epic, même pendant une migration locale', async () => {
+    const path = scratchDir('bdesk-outcomes-history-');
+    const base = createDatabase(env, path);
+    const db = createCheckedDoltClient().open(path);
+    const at = Date.parse(day(8));
+    const check = (reference: string) => metadata({
+      version: 1, episodes: [{ ...episode('essai', reference), targetAtStart: 'Réduire le délai', followUp: { ...followUp, observedAt: day(3) } }],
+    });
+    base.sql(`
+      create table issues (id varchar(255) primary key, title text, issue_type varchar(32), status varchar(32), metadata json);
+      create table comments (id int primary key);
+      create table config (k varchar(255) primary key);
+      create table labels (issue_id varchar(255), label varchar(64), primary key(issue_id, label));
+      create table dependencies (issue_id varchar(255), type varchar(32), primary key(issue_id, type));
+      insert into issues values
+        ('e', '', 'epic', 'open', ${check('voisine:2')}),
+        ('voisine:2', '', 'epic', 'open', ${check('lot')}),
+        ('lot', '', 'task', 'open', null);`);
+    base.commit(1, 'création');
+    await yieldToEventLoop();
+    base.sql("update issues set status = 'closed'");
+    base.commit(4, 'clôtures postérieures au bilan');
+    const read = async () => ({ report: await readProjectOutcomes(db, at), detail: await readLearning(db, 'voisine:2', at) });
+    const before = await read();
+    expect(before.report.rows.map((row) => row.assessment.state)).toEqual(['observed', 'invalid']);
+    expect(before.detail?.outcome?.assessment.state).toBe('invalid');
+    expect(before.report.rows[0]?.assessment).toEqual((await readLearning(db, 'e', at))?.outcome?.assessment);
+    for (const change of ['modify column status varchar(64)', 'drop column metadata']) {
+      base.sql('alter table issues ' + change);
+      expect(await read()).toEqual(before);
+    }
+  });
+
   it('le bilan lit toutes les Epics au même commit, sans le working set ni les clés voisines', () => {
     const data = direct.projectLearning;
     expect(data.epicCount).toBe(4);

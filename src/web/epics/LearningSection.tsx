@@ -219,12 +219,17 @@ export function LearningSection({ projectId, epicId, query }: { projectId: strin
   const back = useT().shell.brief.actions.back;
   const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
-  // Sur un lien direct, l'article n'existe qu'après les deux lectures. Ne pas reprendre le focus à un autre contrôle.
+  // Sur un lien direct, l’article n’existe qu’après les deux lectures. Si la preuve manque,
+  // rester sur la section. Après « Réessayer », seul son titre peut céder la place à la preuve.
+  const fromOutcome = !!tracking && !!requested;
   useEffect(() => {
-    if (!selected || !(focusIsAdrift() || document.activeElement === document.querySelector('main'))) return;
-    const article = document.getElementById(`episode-${selected}`);
-    if (article && focusContainer(article)) revealOnReturn(article, 'start');
-  }, [selected, epicId]);
+    if (query.isPending || (!selected && !fromOutcome)) return;
+    const title = document.getElementById('epic-learning');
+    const active = document.activeElement;
+    if (!focusIsAdrift() && active !== document.querySelector('main') && !(fromOutcome && selected && active === title)) return;
+    const anchor = selected ? document.getElementById(`episode-${selected}`) : title ?? document.getElementById('epic-target-outcome');
+    if (anchor && focusContainer(anchor)) revealOnReturn(anchor, 'start');
+  }, [selected, epicId, query.isPending, fromOutcome]);
   if (data === null || (data && !data.invalid && data.episodes.length === 0)) return null;
   return (
     <section ref={section} aria-labelledby="epic-learning" data-focus-zone="" className="flex min-w-0 flex-col gap-3 wrap-anywhere">

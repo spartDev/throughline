@@ -68,6 +68,16 @@ describe('lecture à la demande de l’apprentissage', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('renvoie la cible courante après remise à zéro des épisodes sans lire la lignée', async () => {
+    const { db, calls } = database([], { version: 1, episodes: [] });
+    const read = db.query;
+    db.query = async (...args) => (await read(...args)).map((row) => ({ ...row, outcome: 'Nouvelle cible' }));
+    expect(await readLearning(db, 's-1', now)).toMatchObject({
+      invalid: false, episodes: [], outcome: { targetOutcome: 'Nouvelle cible', closed: null, assessment: { state: 'pending' } },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   it.each([
     ['une lecture indisponible', new DoltQueryError('indisponible')],
     ['une lignée différente', [log.slice(1, 2), records]],
