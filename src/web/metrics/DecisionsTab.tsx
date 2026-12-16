@@ -9,6 +9,7 @@ import type {
   MetricsResponse,
   MetricsTargetOutcomes,
 } from '../../shared/api';
+import { OutcomesLink } from '../epics/OutcomesLink';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { ActivityPanel, DecisionMapPanel } from './ActivityMap';
 import { CountList, HumanWaitTile } from './AgentChain';
@@ -515,6 +516,7 @@ function TargetOutcomesTile({ targetOutcomes, className }: { targetOutcomes: Met
         {formatPercent(share, { precise: true })}
       </Value>
       <p className="border-t border-line pt-2 text-micro text-ink-3">{texts.now}</p>
+      <OutcomesLink entry="decisions" />
     </Tile>
   );
 }

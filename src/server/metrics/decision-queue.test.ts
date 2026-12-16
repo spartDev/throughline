@@ -131,6 +131,7 @@ function fakeProjects(world: Record<string, FakeProject>) {
     },
     learning: async () => null,
     projectLearning: async () => ({ epicCount: 0, epics: [], traces: [] }),
+    outcomes: async () => ({ rows: [] }),
     async board() {
       throw new Error('inutile ici');
     },

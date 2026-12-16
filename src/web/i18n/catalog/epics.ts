@@ -1,4 +1,5 @@
 import { learning } from './learning';
+import { outcomes } from './outcomes';
 import type { Zone } from './zone';
 
 /** Zone « epics » (bdesk-ewr.4) : `epics/` et la page des Epics. */
@@ -24,6 +25,7 @@ export type ClosedUndelivered = 'dropped' | 'declined' | 'both';
 
 const fr = {
   learning: learning.fr,
+  outcomes: outcomes.fr,
   /** Les noms comptés des phrases de la zone. */
   counted: {
     deliveries: frCounted('Livraison', 'Livraisons'),
@@ -201,6 +203,7 @@ const fr = {
 
 const en: typeof fr = {
   learning: learning.en,
+  outcomes: outcomes.en,
   counted: {
     deliveries: enCounted('Delivery', 'Deliveries'),
     children: enCounted('Child', 'Children'),

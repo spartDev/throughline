@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import type { LearningEpisode, LearningStep } from '../../domain/learning';
 import type { Evidence } from '../../domain/learning-input';
-import { useLearning } from '../data/hooks';
+import type { useLearning } from '../data/hooks';
 import { useFormat, useT } from '../i18n';
 import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { keepFocusInContent, locationOf } from '../lib/zoneFocus';
 import { useRetryFocus } from '../lib/useRetryFocus';
 import { SectionTitle } from '../pages/Page';
-import { paths, requestsVelocity, returnToBrief } from '../paths';
+import { paths, requestsVelocity, returnToBrief, returnToOutcomes } from '../paths';
 import { ErrorNotice, Skeleton } from '../ui/states';
 import { returnToAnalysis } from '../weekly/WeeklyLink';
 import { Elapsed } from './Figure';
@@ -205,9 +205,8 @@ function useReturnToChange(loading: boolean) {
 }
 
 /** Une Epic sans clé ne monte pas la section. Les requêtes du tableau et de ses Enfants ne dépendent jamais de cette lecture. */
-export function LearningSection({ projectId, epicId }: { projectId: string; epicId: string }) {
-  const words = useT().epics.learning;
-  const query = useLearning(projectId, epicId);
+export function LearningSection({ projectId, epicId, query }: { projectId: string; epicId: string; query: ReturnType<typeof useLearning> }) {
+  const { learning: words, outcomes } = useT().epics;
   const retry = useRetryFocus(query);
   const section = useReturnToChange(query.isPending);
   const data = query.data;
@@ -216,15 +215,23 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
   const { state } = useLocation();
   const fromVelocity = requestsVelocity(params);
   const brief = returnToBrief(projectId, params);
+  const tracking = returnToOutcomes(projectId, params);
   const back = useT().shell.brief.actions.back;
   const { weekly, velocity } = useT().metrics;
   const selected = data?.episodes.find((item) => item.id === requested)?.id;
-  // Sur un lien direct, l'article n'existe qu'après les deux lectures. Ne pas reprendre le focus à un autre contrôle.
+  // Après un réessai sans épisode, la disparition de la section peut aussi mener à l’Avancement.
+  // Si la preuve arrive ensuite, quitter ce repère sans reprendre le focus à un autre contrôle.
+  const fromOutcome = !!tracking && !!requested;
   useEffect(() => {
-    if (!selected || !(focusIsAdrift() || document.activeElement === document.querySelector('main'))) return;
-    const article = document.getElementById(`episode-${selected}`);
-    if (article && focusContainer(article)) revealOnReturn(article, 'start');
-  }, [selected, epicId]);
+    if (query.isPending || (!selected && !fromOutcome)) return;
+    const title = document.getElementById('epic-learning');
+    const active = document.activeElement;
+    const target = document.getElementById('epic-target-outcome');
+    const onHeading = fromOutcome && active?.matches('main h1, #epic-target-outcome, #epic-learning, #epic-progress');
+    if (!focusIsAdrift() && active !== document.querySelector('main') && !onHeading) return;
+    const anchor = selected ? document.getElementById(`episode-${selected}`) : title ?? target;
+    if (anchor && focusContainer(anchor)) revealOnReturn(anchor, 'start');
+  }, [selected, epicId, query.isPending, fromOutcome]);
   if (data === null || (data && !data.invalid && data.episodes.length === 0)) return null;
   return (
     <section ref={section} aria-labelledby="epic-learning" data-focus-zone="" className="flex min-w-0 flex-col gap-3 wrap-anywhere">
@@ -239,15 +246,15 @@ export function LearningSection({ projectId, epicId }: { projectId: string; epic
               aria-label={weekly.episode(episode.id)}
               className="min-w-0 scroll-mt-4 divide-y divide-line rounded-2xl border border-line bg-panel shadow-panel"
             >
-              {selected === episode.id && (brief || fromVelocity || params.has('week')) ? (
+              {selected === episode.id && (tracking || brief || fromVelocity || params.has('week')) ? (
                 <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-t-2xl bg-accent-soft px-4 text-ui font-semibold text-accent sm:px-5">
                   <span>{weekly.episode(episode.id)}</span>
                   <Link
                     className="inline-flex min-h-11 items-center underline"
-                    to={brief?.to ?? returnToAnalysis(projectId, params)}
-                    state={brief?.state ?? (fromVelocity ? { velocityTarget: state?.returnTarget } : undefined)}
+                    to={tracking?.to ?? brief?.to ?? returnToAnalysis(projectId, params)}
+                    state={tracking?.state ?? brief?.state ?? (fromVelocity ? { velocityTarget: state?.returnTarget } : undefined)}
                   >
-                    {brief ? back : fromVelocity ? velocity.back : weekly.back}
+                    {tracking ? outcomes.back : brief ? back : fromVelocity ? velocity.back : weekly.back}
                   </Link>
                 </div>
               ) : null}

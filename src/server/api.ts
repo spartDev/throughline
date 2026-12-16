@@ -7,6 +7,7 @@ import type {
   IssueResponse,
   LearningResponse,
   ProjectLearningResponse,
+  ProjectOutcomesResponse,
   IssuesResponse,
   MetricsResponse,
   ProjectsResponse,
@@ -81,6 +82,11 @@ export async function registerApi(
       const { epics, epicCount, traces, historyUnavailable, projectOrigin } = await projects.projectLearning(req.params.projectId, { signal: req.signal, withOrigin: true });
       return { epics, epicCount, traces, historyUnavailable, projectOrigin };
     },
+  );
+
+  app.get<{ Params: { projectId: string } }>(
+    '/api/projects/:projectId/outcomes',
+    (req): Promise<ProjectOutcomesResponse> => projects.outcomes(req.params.projectId, { signal: req.signal }),
   );
 
   app.get('/api/projects', (): Promise<ProjectsResponse> => projects.list());

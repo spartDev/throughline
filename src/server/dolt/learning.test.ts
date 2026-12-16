@@ -3,7 +3,7 @@ import { briefOf } from '../../domain/brief';
 import { ReadAborted } from '../abort';
 import { readsOutsideHead } from '../testing/reads-at-head';
 import { type DoltDatabase, DoltQueryError, type QueryOptions, type Row } from './client';
-import { readLearning, readProjectLearning } from './learning';
+import { readLearning, readProjectLearning, readProjectOutcomes } from './learning';
 import { assertReadOnly } from './read-only';
 
 const now = Date.parse('2026-11-27T10:00:00Z');
@@ -68,6 +68,16 @@ describe('lecture à la demande de l’apprentissage', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('renvoie la cible courante après remise à zéro des épisodes sans lire la lignée', async () => {
+    const { db, calls } = database([], { version: 1, episodes: [] });
+    const read = db.query;
+    db.query = async (...args) => (await read(...args)).map((row) => ({ ...row, outcome: 'Nouvelle cible' }));
+    expect(await readLearning(db, 's-1', now)).toMatchObject({
+      invalid: false, episodes: [], outcome: { targetOutcome: 'Nouvelle cible', closed: null, assessment: { state: 'pending' } },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
   it.each([
     ['une lecture indisponible', new DoltQueryError('indisponible')],
     ['une lignée différente', [log.slice(1, 2), records]],
@@ -96,6 +106,32 @@ describe('lecture à la demande de l’apprentissage', () => {
 });
 
 describe('lecture groupée de l’apprentissage du Projet', () => {
+  it.each([false, true])('groupe les cibles et les références, sans confondre deux HEAD (changement %s)', async (changed) => {
+    const followUp = { question: 'Exact ?', observedAt: '2026-11-25T12:00:00Z', observation: 'Oui.', reference: 'registre 2', verdict: 'achieved' };
+    const trail = ['s-1', 's-3'].flatMap((id) => [
+      { id, status: 'closed', issue_type: 'epic', seq: 0 },
+      { id, status: 'open', issue_type: 'epic', seq: 1 },
+    ]);
+    const input = { version: 1, episodes: [{ ...episode, targetAtStart: 'Exactitude', followUp }] };
+    const { db, calls } = database([changed ? log.slice(0, 2) : log, [...records.slice(1), ...trail]], input);
+    const query = db.query;
+    db.query = async (...args) => {
+      const [row] = await query(...args);
+      return ['s-1', 's-3'].map((id) => ({ ...row, id, status: 'closed', outcome: 'Exactitude' }));
+    };
+    const report = await readProjectOutcomes(db, now);
+    expect(calls.map((call) => call.options?.lane)).toEqual(['analysis', 'analysis']);
+    expect(calls[1]?.sqls[1]).toContain("in ('s-1', 's-3', 's-2')");
+    const sqls = calls.flatMap((call) => call.sqls);
+    expect(readsOutsideHead(sqls)).toEqual([]);
+    for (const sql of sqls) assertReadOnly(sql);
+    expect(!!report.historyUnavailable).toBe(changed);
+    expect(report.rows).toHaveLength(2);
+    for (const row of report.rows) {
+      expect(row.assessment).toMatchObject({ state: 'observed', timing: changed ? { order: 'undated' } : { order: 'after', delayMs: 172_800_000 } });
+    }
+  });
+
   it('une lecture des clés et une de la lignée sur la voie analysis, même avec plusieurs Epics', async () => {
     const { db, calls } = database([log, records]);
     const query = db.query;

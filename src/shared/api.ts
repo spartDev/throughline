@@ -5,6 +5,7 @@
 import type { BriefActions } from '../domain/brief';
 import type { ProjectLearning } from '../domain/weekly';
 import type { Learning } from '../domain/learning';
+import type { Outcome, OutcomeRow } from '../domain/outcomes';
 import type { ApiErrorDetail, ProjectReasonDetail } from './errors';
 
 export type ProjectMode = 'embedded' | 'server';
@@ -53,7 +54,13 @@ export type ProjectLearningResponse = ProjectLearning & {
 
 /** `GET /api/projects/:projectId/issues/:issueId/learning`. Clé absente sur l'Epic : null. */
 export interface LearningResponse {
-  learning: Learning | null;
+  learning: (Learning & { outcome?: Outcome; historyUnavailable?: true }) | null;
+}
+
+/** `GET /api/projects/:projectId/outcomes`. Les seules Epics avec cible, sans les carnets d'apprentissage. */
+export interface ProjectOutcomesResponse {
+  rows: OutcomeRow[];
+  historyUnavailable?: true;
 }
 
 export interface Issue {

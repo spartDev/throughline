@@ -1,6 +1,7 @@
 import { ArrowDown, ChevronDown, ChevronRight, Clock3, Fingerprint, GitFork, GitPullRequest, ListTree, ShieldCheck, Target } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import type { MetricsCfdPoint, MetricsResponse } from '../../shared/api';
+import { OutcomesLink } from '../epics/OutcomesLink';
 import { useFormat, useLanguage, useT } from '../i18n';
 import { failureRateReason } from './failureReason';
 import { describeJourney, workStock } from './journey';
@@ -265,6 +266,7 @@ export function Overview({ data, topic, choose, withTabs, action }: Choice & { d
         </div>
       ) : <>
         <Highlight summary={summaries[topic]} detail={noDetail ? undefined : topic} />
+        {topic === 'goals' ? <OutcomesLink entry="goals" /> : null}
         <Readings key={topic} rows={summaries[topic].rows} />
       </>}
     </section>

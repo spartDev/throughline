@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { reviewWeek, weeklyLearning, type ProjectLearning } from '../../domain/weekly';
-import type { IssuesResponse, LearningResponse } from '../../shared/api';
+import type { IssuesResponse, LearningResponse, ProjectOutcomesResponse } from '../../shared/api';
 import { projectOrigin } from '../../shared/project-origin';
 import { yieldToEventLoop } from '../../testing/event-loop';
 import { buildServer } from '../server';
@@ -10,7 +10,7 @@ import { createDatabase, day, hasBinary, isolatedDoltEnv } from '../testing/dolt
 import { startSqlServer } from '../testing/dolt-server';
 import { scratchDir } from '../testing/scratch';
 import { sqlString } from './client';
-import { readLearning, readProjectLearning } from './learning';
+import { readLearning, readProjectLearning, readProjectOutcomes } from './learning';
 import { createCheckedDoltClient } from './stored-sql';
 
 const effectiveAt = '2026-10-02T10:00:00Z';
@@ -109,7 +109,9 @@ async function read(root: string) {
     for (const id of ['f-1', 'f-99']) expect((await app.inject({ url: `${url}/${id}/learning` })).statusCode).toBe(404);
     const weekly = await app.inject({ url: '/api/projects/atelier/learning' });
     expect(weekly.statusCode, weekly.body).toBe(200);
-    return { projectLearning: weekly.json<ProjectLearning>(), board: board.json<IssuesResponse>(), record: await get('f-0'), string: await get('f-10'), unknown: await get('f-11'), absent: await get('f-12') };
+    const outcomes = await app.inject({ url: '/api/projects/atelier/outcomes' });
+    expect(outcomes.statusCode, outcomes.body).toBe(200);
+    return { outcomes: outcomes.json<ProjectOutcomesResponse>(), projectLearning: weekly.json<ProjectLearning>(), board: board.json<IssuesResponse>(), record: await get('f-0'), string: await get('f-10'), unknown: await get('f-11'), absent: await get('f-12') };
   } finally {
     await app.close();
   }
@@ -166,6 +168,14 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     expect(direct.absent).toBeNull();
   });
 
+  it('ne rend que les cibles des Epics au même commit que les épisodes, sans le détail des preuves', () => {
+    const { rows } = direct.outcomes;
+    expect(rows.map((row) => [row.id, row.assessment.state])).toEqual([['f-0', 'pending'], ['f-10', 'partial'], ['f-11', 'partial']]);
+    expect(rows[0]).toMatchObject({ title: 'Nouvelle fiche', targetOutcome: 'Réduire le délai', unmatched: { different: 0, unspecified: 1 } });
+    expect(JSON.stringify(rows)).not.toContain('fiche 19');
+    expect(direct.record?.outcome).toEqual(expect.objectContaining({ assessment: rows[0]!.assessment, unmatched: rows[0]!.unmatched }));
+  });
+
   it('ne confond pas une cause de clôture illisible après migration avec une Livraison', async () => {
     const path = scratchDir('bdesk-learning-migration-');
     const base = createDatabase(env, path);
@@ -187,6 +197,7 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     base.commit(2, 'Renoncement, Abandon et Livraison');
     await yieldToEventLoop();
     expect(await readProjectLearning(db)).toEqual({ epicCount: 1, epics: [], traces: [] });
+    expect((await readProjectOutcomes(db)).rows).toEqual([]);
     const episodes = [
       { ...episode('a', 'a'), followUp }, episode('b', 'b'), episode('c', 'c'), episode('d', 'd', 'delivered_ticket', day(3)),
       earlyCheck('a'), earlyCheck('b'), earlyCheck('c'),
@@ -230,6 +241,78 @@ describe.skipIf(!hasBinary('dolt'))('Apprentissage d’une Epic au Dernier commi
     const db = createCheckedDoltClient().open(path);
     for (const id of ['a', 'b']) expect(await readLearning(db, id)).toBeUndefined();
     expect(await readLearning(db, 'c')).toBeNull();
+  });
+
+  it('date le suivi depuis la dernière clôture de l’Epic et garde les cibles sans apprentissage', async () => {
+    const path = scratchDir('bdesk-outcomes-');
+    const base = createDatabase(env, path);
+    const db = createCheckedDoltClient().open(path);
+    const at = Date.parse(day(8));
+    const trial = { ...episode('essai', 'lot'), targetAtStart: 'Réduire le délai', followUp };
+    base.sql(`
+      create table issues (id varchar(255) primary key, title text, issue_type varchar(32), status varchar(32), closed_at datetime, metadata json);
+      create table comments (id int primary key);
+      create table config (k varchar(255) primary key);
+      create table labels (issue_id varchar(255), label varchar(64), primary key(issue_id, label));
+      create table dependencies (issue_id varchar(255), type varchar(32), primary key(issue_id, type));
+      insert into issues values
+        ('lot', '', 'task', 'open', null, null),
+        ('e', 'Une Epic', 'epic', 'open', null, ${metadata({ version: 1, episodes: [trial] })}),
+        ('sans', '', 'epic', 'closed', null, '{"outcome":"Sans épisode"}'),
+        ('blanc', '', 'epic', 'open', null, '{"outcome":"   "}'),
+        ('invalide', '', 'epic', 'closed', null, '{"outcome":42}');`);
+    base.commit(1, 'création');
+    await yieldToEventLoop();
+    base.sql("update issues set status = 'closed', closed_at = '2026-10-08 10:00:00' where id in ('lot', 'e')");
+    base.commit(2, 'première clôture');
+    base.sql("update issues set status = 'open' where id = 'e'");
+    base.commit(3, 'réouverture');
+    await yieldToEventLoop();
+    expect((await readProjectOutcomes(db, at)).rows[0]).toMatchObject({ closed: false, assessment: { state: 'observed' } });
+    base.sql("update issues set status = 'closed' where id = 'e'");
+    base.commit(4, 'nouvelle clôture');
+    base.sql("update issues set metadata = null, status = 'open'");
+    const { rows } = await readProjectOutcomes(db, at);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ id: 'sans', closed: true, assessment: { state: 'pending' } });
+    const detail = await readLearning(db, 'e', at);
+    expect(rows[0]).toEqual({ ...detail?.outcome, id: 'e', title: 'Une Epic' });
+    expect(rows[0]?.assessment).toMatchObject({
+      state: 'observed', episodeId: 'essai', verdict: 'achieved', timing: { order: 'after', closedAt: Date.parse(day(4)), delayMs: 86_400_000 },
+    });
+  });
+
+  it('ne confronte le bilan qu’aux références admissibles de son Epic, même pendant une migration locale', async () => {
+    const path = scratchDir('bdesk-outcomes-history-');
+    const base = createDatabase(env, path);
+    const db = createCheckedDoltClient().open(path);
+    const at = Date.parse(day(8));
+    const check = (reference: string) => metadata({
+      version: 1, episodes: [{ ...episode('essai', reference), targetAtStart: 'Réduire le délai', followUp: { ...followUp, observedAt: day(3) } }],
+    });
+    base.sql(`
+      create table issues (id varchar(255) primary key, title text, issue_type varchar(32), status varchar(32), metadata json);
+      create table comments (id int primary key);
+      create table config (k varchar(255) primary key);
+      create table labels (issue_id varchar(255), label varchar(64), primary key(issue_id, label));
+      create table dependencies (issue_id varchar(255), type varchar(32), primary key(issue_id, type));
+      insert into issues values
+        ('e', '', 'epic', 'open', ${check('voisine:2')}),
+        ('voisine:2', '', 'epic', 'open', ${check('lot')}),
+        ('lot', '', 'task', 'open', null);`);
+    base.commit(1, 'création');
+    await yieldToEventLoop();
+    base.sql("update issues set status = 'closed'");
+    base.commit(4, 'clôtures postérieures au bilan');
+    const read = async () => ({ report: await readProjectOutcomes(db, at), detail: await readLearning(db, 'voisine:2', at) });
+    const before = await read();
+    expect(before.report.rows.map((row) => row.assessment.state)).toEqual(['observed', 'invalid']);
+    expect(before.detail?.outcome?.assessment.state).toBe('invalid');
+    expect(before.report.rows[0]?.assessment).toEqual((await readLearning(db, 'e', at))?.outcome?.assessment);
+    for (const change of ['modify column status varchar(64)', 'drop column metadata']) {
+      base.sql('alter table issues ' + change);
+      expect(await read()).toEqual(before);
+    }
   });
 
   it('le bilan lit toutes les Epics au même commit, sans le working set ni les clés voisines', () => {
