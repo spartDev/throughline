@@ -166,8 +166,8 @@ export interface ValidationWait {
   /** Son début : l'entrée dans le séjour courant À valider, ou la question d'une Barrière humaine, bornée (`validationWaitOf`). Celui de sa durée et de l'ordre. */
   since: number;
   /**
-   * Présent seulement quand l'attente part d'une Barrière humaine : son identifiant ; `askedAt`, le jour où elle a posé la question, le début de son maintien
-   * (`HumanGateHold.from`), jamais borné, et plus ancien que `since` quand l'attente est bornée ; `validationSince`, l'entrée dans le séjour courant À valider.
+   * Présent seulement quand l'attente part d'une Barrière humaine : son identifiant ; `askedAt`, le jour où elle a posé la question à ce ticket, le début de son
+   * maintien (`HumanGateHold.from`, postérieur à la création de la Barrière si la dépendance a été posée plus tard ou la Barrière rouverte), jamais borné, et plus ancien que `since` quand l'attente est bornée ; `validationSince`, l'entrée dans le séjour courant À valider.
    */
   gate?: { id: string; askedAt: number; validationSince: number };
 }

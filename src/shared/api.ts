@@ -451,7 +451,8 @@ export interface DecisionQueueGate {
   id: string;
   /**
    * Le jour où elle a posé la question au ticket, le début de son maintien, jamais borné : « Question posée le … ». Plus ancien que `since` quand l'attente est
-   * bornée à une sortie d'À valider ou à une Réouverture.
+   * bornée à une sortie d'À valider ou à une Réouverture ; postérieur à sa création (`HumanGate.createdAt`) si la dépendance a été posée plus tard ou la Barrière
+   * rouverte.
    */
   askedAt: string;
   /** L'entrée du ticket dans le séjour courant À valider. */
