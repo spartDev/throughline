@@ -8,6 +8,10 @@ export type DecisionDeclaration =
 type Fields = Record<string, unknown>;
 const invalid = { source: 'invalid' } as const;
 
+export const MAX_COMPACT_DECISION_LENGTH = 65_536;
+// Chaque unité UTF-16 peut s’écrire sur six caractères ASCII (\uXXXX). Cette marge couvre aussi les espaces ajoutés aux séparateurs par Dolt.
+export const MAX_SERIALIZED_DECISION_LENGTH = 6 * MAX_COMPACT_DECISION_LENGTH;
+
 function fields(value: unknown, keys: string[]): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).every((key) => keys.includes(key));
 }
@@ -28,11 +32,10 @@ function piece(value: unknown): boolean {
  */
 export function parseDecision(source: unknown): DecisionDeclaration {
   try {
-    // Même borne sur l'objet compact dans les deux modes de lecture (ADR 0012).
-    if (typeof source === 'string' && source.length > 131_072) return invalid;
+    if (typeof source === 'string' && source.length > MAX_SERIALIZED_DECISION_LENGTH) return invalid;
     const entry: unknown = typeof source === 'string' ? JSON.parse(source) : source;
     if (!fields(entry, ['version', 'question', 'requestedAt', 'options', 'recommendation', 'provided', 'missing'])
-      || entry.version !== 1 || JSON.stringify(entry).length > 65_536) return invalid;
+      || entry.version !== 1 || JSON.stringify(entry).length > MAX_COMPACT_DECISION_LENGTH) return invalid;
     const { question, options, recommendation, provided, missing } = entry;
     const requestedAt = instant(entry.requestedAt);
     if (!text(question) || !requestedAt || !list(options)) return invalid;

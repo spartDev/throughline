@@ -881,7 +881,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
     });
   });
 
-  it('date d’après `dolt_log` un instantané dont le commit est arrivé entre les deux lectures : la lignée lue plus tôt ne le connaît pas', async () => {
+  it('garde la date de `dolt_log` si le commit reste inconnu après une seule relecture de la lignée', async () => {
     const db = fakeDb([
       { match: /from issues/, rows: [{ id: 'a', issue_type: 'task' }] },
       {
@@ -904,6 +904,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
 
     const [history] = await readTicketHistories(db);
 
+    expect(db.queries.filter((sql) => sql.includes('select l.commit_hash'))).toHaveLength(2);
     expect(history?.statusSnapshots).toEqual([
       { status: 'open', at: sinceDay('2026-10-01T10:00') },
       { status: 'closed', at: sinceDay('2026-10-03T10:00') },

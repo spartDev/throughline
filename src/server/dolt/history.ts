@@ -15,9 +15,8 @@ export interface Commit {
 
 /** Deux commits peuvent partager la même date, notamment après `ascendingDates`. Garder le rang des suivants
  * pour les départager du premier, sans déplacer les dates qui mesurent les durées (ADR 0020). */
-function orderAt(commits: readonly Commit[], index: number): number | undefined {
-  const commit = commits[index];
-  return commit && commit.at.getTime() === commits[index - 1]?.at.getTime() ? index : undefined;
+function orderAt(commits: readonly Commit[], index: number, at = commits[index]?.at): number | undefined {
+  return at && at.getTime() === commits[index - 1]?.at.getTime() ? index : undefined;
 }
 
 /** Une dépendance vue dans l'état du Projet à un commit donné. */
@@ -129,6 +128,20 @@ export interface ReadHistoryOptions {
   now?: () => Date;
 }
 
+async function readHistoryRows(db: DoltDatabase) {
+  const commitsRequest = db
+    .query(COMMITS_SQL)
+    .then((rows) => rows.map((row): Commit => ({ hash: asText(row.commit_hash), at: parseDoltDate(row.date) })));
+  const [[tickets = [], closureLabels = [], declared = []], statusChanges, recordedCommits, appearances] = await Promise.all([
+    queryAll(db, [`select id, issue_type from issues ${AT_HEAD} order by id`, CLOSURE_LABELS_SQL, CUSTOM_STATUSES_SQL]),
+    readStatusChanges(db),
+    commitsRequest,
+    readDependencyAppearances(db, commitsRequest),
+  ]);
+  const positions = new Map(recordedCommits.map((commit, index) => [commit.hash, index]));
+  return { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions };
+}
+
 /**
  * Historique complet des tickets du Projet, au format attendu par `analyzeFlow` : statuts datés par les
  * commits Dolt (chacun avec la présence des critères d'acceptation à ce commit, quand l'historique la connaît), dépendances avec leur date d'ajout et de retrait.
@@ -146,34 +159,31 @@ export interface ReadHistoryOptions {
  * de commit n'y est postérieure à l'instant de la lecture, relevé une fois les commits lus.
  */
 export async function readTicketHistories(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<ProjectHistory> {
-  const commitsRequest = db
-    .query(COMMITS_SQL)
-    .then((rows) => rows.map((row): Commit => ({ hash: asText(row.commit_hash), at: parseDoltDate(row.date) })));
-  const [[tickets = [], closureLabels = [], declared = []], statusChanges, recordedCommits, appearances] = await Promise.all([
-    queryAll(db, [`select id, issue_type from issues ${AT_HEAD} order by id`, CLOSURE_LABELS_SQL, CUSTOM_STATUSES_SQL]),
-    readStatusChanges(db),
-    commitsRequest,
-    readDependencyAppearances(db, commitsRequest),
-  ]);
+  // Un statut peut avoir été commité après la lecture de la lignée. Relire une fois l’ensemble pour départager
+  // les changements à date égale sans inventer de retrait en prolongeant la lignée au-delà des dépendances lues.
+  // Si le commit reste inconnu, l’instantané garde la date brute de dolt_log (changed_at).
+  let rows = await readHistoryRows(db);
+  if (rows.statusChanges.some((row) => row.commit_hash && !rows.positions.has(asText(row.commit_hash)))) rows = await readHistoryRows(db);
+  const { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions } = rows;
   const commits = ascendingDates(recordedCommits, now());
 
-  // La date de l'instantané est celle de son commit dans la lignée. `changed_at`, la date brute de `dolt_log`, ne sert qu'à un commit
-  // arrivé entre les deux lectures, que la lignée lue plus tôt ne connaît pas encore.
-  const positions = new Map(commits.map((commit, index) => [commit.hash, index]));
   const snapshots = new Map<string, StatusSnapshot[]>();
   const recreations = new Map<string, string>(); // tickets recréés : le commit où commence leur vie actuelle
   for (const row of statusChanges) {
     const id = asText(row.id);
+    const hash = asText(row.commit_hash);
     const restart = parseDoltInteger(row.restart, 'restart') === 1; // un nombre, ou une chaîne derrière un dolt sql-server
     // Une nouvelle vie du ticket (recréation après un trou) fait oublier la précédente, dépendances comprises.
-    if (restart && snapshots.has(id)) recreations.set(id, asText(row.commit_hash));
+    if (restart && snapshots.has(id)) recreations.set(id, hash);
     const list = restart ? [] : (snapshots.get(id) ?? []);
     const criteria = parseDoltInteger(row.has_criteria, 'has_criteria'); // absent : l'historique ne dit rien des critères à ce commit
-    const index = positions.get(asText(row.commit_hash));
-    const order = index === undefined ? undefined : orderAt(commits, index);
+    const index = positions.get(hash);
+    const at = index === undefined ? parseDoltDate(row.changed_at) : commits[index]!.at;
+    // Un nouveau décalage à la même date place la sortie après les liens connus, sans troisième lecture.
+    const order = hash ? orderAt(commits, index ?? commits.length, at) : undefined;
     list.push({
       status: asText(row.status),
-      at: index === undefined ? parseDoltDate(row.changed_at) : commits[index]!.at,
+      at,
       ...(order === undefined ? {} : { order }),
       ...(criteria === undefined ? {} : { hasAcceptanceCriteria: criteria === 1 }),
     });

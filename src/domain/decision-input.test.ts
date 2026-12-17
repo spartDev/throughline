@@ -24,6 +24,25 @@ describe('Demande structurée v1 (ADR 0020)', () => {
     expect(parseDecision(literal)).toMatchObject({ source: 'structured', question: literal.question, requestedAt: literal.requestedAt });
   });
 
+  it('lit la même demande en objet, en JSON compact et avec six caractères par chevron échappé', () => {
+    const entry = { ...minimal, missing: Array(30).fill('<'.repeat(2048)) };
+    const compact = JSON.stringify(entry);
+    const expected = { source: 'structured', question, requestedAt, optionCount: 0 };
+    expect(parseDecision(entry)).toEqual(expected);
+    expect(parseDecision(compact)).toEqual(expected);
+    expect(parseDecision(compact.replaceAll('<', '\\u003c'))).toEqual(expected);
+  });
+
+  it('borne le JSON avant décodage et l’objet compact à 65 536 unités UTF-16 après décodage', () => {
+    const entry = { ...minimal, missing: [...Array<string>(31).fill('😀'.repeat(1024)), ''] };
+    entry.missing[31] = 'a'.repeat(65_536 - JSON.stringify(entry).length);
+    expect(parseDecision(JSON.stringify(entry)).source).toBe('structured');
+    entry.missing[31] += 'a';
+    expect(parseDecision(entry).source).toBe('invalid');
+    expect(parseDecision(JSON.stringify(entry)).source).toBe('invalid');
+    expect(parseDecision(' '.repeat(6 * 65_536) + JSON.stringify(minimal)).source).toBe('invalid');
+  });
+
   it.each([
     ['autre version', { version: 2 }],
     ['version texte', { version: '1' }],

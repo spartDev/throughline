@@ -373,6 +373,35 @@ describe('readIssueBase : ce que le kanban et toutes les fiches du Projet partag
     expect(groups[1]!.join(' ')).not.toContain('throughline_decision');
   });
 
+  const overflow = new DoltQueryError({ code: 'output-too-large', params: { bytes: 131_072, path: '/projet' } });
+
+  it('reprend le groupe avec les petites demandes puis les seuls types en cas de dépassements successifs', async () => {
+    const { db, groups, singles } = groupedDb((sql) => {
+      if (!sql.includes('throughline_decision')) return answer(sql);
+      if (/as decision\b/.test(sql)) throw overflow;
+      return [{ ...answer(sql)[0], status: 'awaiting_human', decision_kind: 'OBJECT' }];
+    });
+    const base = await readIssueBase(db, { withDecisions: true });
+    expect(singles).toEqual([]);
+    expect(groups).toHaveLength(3);
+    expect(readsOutsideHead(groups.flat())).toEqual([]);
+    expect(groups[0]![0]).toContain('<= 393216');
+    expect(groups[1]![0]).toContain('<= 65536');
+    expect(groups[2]![0]).toContain('as decision_kind');
+    for (const group of groups.slice(1)) expect(group.slice(1)).toEqual(groups[0]!.slice(1));
+    expect(base.decisions?.get('xx-1')).toEqual({ source: 'invalid' });
+  });
+
+  it.each([
+    ['un dépassement sans lecture des demandes', false, overflow, 1],
+    ['une autre erreur de lecture', true, new DoltQueryError('output-too-large'), 1],
+    ['un dépassement persistant', true, overflow, 3],
+  ] as const)('propage %s', async (_name, withDecisions, error, attempts) => {
+    const { db, groups } = groupedDb(() => { throw error; });
+    await expect(readIssueBase(db, { withDecisions })).rejects.toBe(error);
+    expect(groups).toHaveLength(attempts);
+  });
+
   /**
    * Les Barrières (ADR 0010). Dolt rend, pour les seules Barrières, ce qu'elles attendent (`await_type`, NULL sur une base d'avant la colonne : absent de la ligne) et
    * leur description, dont l'app ne garde que la raison : ce qu'elle rend de chaque schéma, en lisant les fichiers comme derrière un serveur, se juge sur une vraie base

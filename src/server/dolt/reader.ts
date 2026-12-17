@@ -1,5 +1,5 @@
 import { DECLINED_LABEL } from '../../domain/abandon';
-import { type DecisionDeclaration, parseDecision } from '../../domain/decision-input';
+import { type DecisionDeclaration, MAX_COMPACT_DECISION_LENGTH, MAX_SERIALIZED_DECISION_LENGTH, parseDecision } from '../../domain/decision-input';
 import { declareStatuses, STATUS_CATEGORIES } from '../../domain/statuses';
 import type { CustomStatus, DeclaredStatuses, GateAwait, IssueGate } from '../../shared/api';
 import { type DoltDatabase, DoltQueryError, parseDoltDate, parseDoltInteger, queryAll, type Row, sqlString } from './client';
@@ -138,14 +138,19 @@ export const issuesWithMetadata = (withStatus = false) =>
   `issues ${AT_HEAD} natural left join (select null as metadata${withStatus ? ', null as status' : ''}) as absent`;
 
 /** Pour l'analyse, joindre aux résumés les demandes des seuls tickets À valider (ADR 0020).
- * Dolt distingue l'objet d'une chaîne contenant le même JSON. Le type seul signale les autres valeurs, y compris le null JSON. */
+ * Dolt distingue l'objet d'une chaîne contenant le même JSON. Garder le type seul pour les autres valeurs et les objets trop volumineux
+ * pour le transfert. La demande reste alors illisible, sans repli sur la Barrière. La taille compacte se vérifie après décodage. */
 const DECISION = "json_extract(metadata, '$.throughline_decision')";
 // Comme dans la File, comparer les noms exactement, quelle que soit la collation. Un type absent reste mesuré.
 const AWAITING_DECISION = "binary status = 'awaiting_human' and (issue_type is null or binary issue_type not in ('epic', 'gate'))";
-const SUMMARIES_WITH_DECISIONS_SQL = `select ${SUMMARY_COLUMNS},
-       case when ${AWAITING_DECISION} and ${DECISION} is not null then json_type(${DECISION}) end as decision_kind,
-       case when ${AWAITING_DECISION} and json_type(${DECISION}) = 'OBJECT' then ${DECISION} end as decision
+function summariesWithDecisionsSql(maxBytes?: number): string {
+  const value = maxBytes === undefined ? '' : `,
+       case when ${AWAITING_DECISION} and json_type(${DECISION}) = 'OBJECT'
+                 and octet_length(${DECISION}) <= ${maxBytes} then ${DECISION} end as decision`;
+  return `select ${SUMMARY_COLUMNS},
+       case when ${AWAITING_DECISION} and ${DECISION} is not null then json_type(${DECISION}) end as decision_kind${value}
      from ${issuesWithMetadata()} order by created_at, id`;
+}
 
 /**
  * L'Outcome visé de chaque Epic qui en a un (ADR 0009), au dernier commit comme tout le reste : la clé `outcome` de la colonne JSON `metadata` de `issues`, quand c'est un texte JSON.
@@ -325,20 +330,30 @@ export interface IssueBase {
   decisions?: ReadonlyMap<string, DecisionDeclaration>;
 }
 
+/** Si le groupe dépasse le plafond du client, garder d’abord les demandes de 65 536 octets au plus, puis seulement
+ * les types. Chaque essai relit le groupe entier pour ne pas mélanger deux états du Projet. */
+async function readIssueRows(db: DoltDatabase, withDecisions: boolean) {
+  const read = (summaries: string) => queryAll(db, [
+    summaries, DEPENDENCIES_SQL, CLOSURE_LABELS_SQL, CUSTOM_STATUSES_SQL, TARGET_OUTCOMES_SQL, GATES_SQL,
+  ]);
+  if (!withDecisions) return read(SUMMARIES_SQL);
+  for (const maxBytes of [MAX_SERIALIZED_DECISION_LENGTH, MAX_COMPACT_DECISION_LENGTH]) {
+    try {
+      return await read(summariesWithDecisionsSql(maxBytes));
+    } catch (error) {
+      if (!(error instanceof DoltQueryError) || error.reasonDetail?.code !== 'output-too-large') throw error;
+    }
+  }
+  return read(summariesWithDecisionsSql());
+}
+
 /**
  * Les résumés des tickets, les dépendances, les labels de clôture et les statuts déclarés du Projet, lus dans UN processus `dolt` (et une seule
  * transaction : un seul état de la base) au lieu de six. Mêmes requêtes que `readIssueSummaries`, `readDependencies`, `readClosureLabels` et
  * `readDeclaredStatuses`, plus l'Outcome visé des Epics (`TARGET_OUTCOMES_SQL`) et ce qu'attendent les Barrières (`GATES_SQL`), que portent leurs résumés.
  */
 export async function readIssueBase(db: DoltDatabase, { withDecisions = false } = {}): Promise<IssueBase> {
-  const [summaries, dependencies, labels, declared, epics, gateRows] = await queryAll(db, [
-    withDecisions ? SUMMARIES_WITH_DECISIONS_SQL : SUMMARIES_SQL,
-    DEPENDENCIES_SQL,
-    CLOSURE_LABELS_SQL,
-    CUSTOM_STATUSES_SQL,
-    TARGET_OUTCOMES_SQL,
-    GATES_SQL,
-  ]);
+  const [summaries, dependencies, labels, declared, epics, gateRows] = await readIssueRows(db, withDecisions);
   const requests = withDecisions ? summaries?.filter((row) => row.decision_kind != null) : undefined;
   const outcomes = toTargetOutcomes(epics ?? []);
   const withLearning = new Set((epics ?? []).filter((row) => row.learning_kind != null).map((row) => asText(row.id)));

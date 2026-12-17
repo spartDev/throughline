@@ -9,12 +9,14 @@ import { createDatabase, hasBinary, isolatedDoltEnv } from '../testing/dolt-fixt
 import { startSqlServer } from '../testing/dolt-server';
 import { scratchDir } from '../testing/scratch';
 import { sqlString } from './client';
+import { COMMITS_SQL, readTicketHistories } from './history';
+import { createCheckedDoltClient } from './stored-sql';
 
 const declaration = example.throughline_decision;
 const metadata = (throughline_decision: unknown) => sqlString(JSON.stringify({ throughline_decision, autre: 'confidentiel' }));
 
 describe.skipIf(!hasBinary('dolt'))('Demande de décision au Dernier commit (ADR 0020)', { timeout: 120_000 }, () => {
-  async function atelier() {
+  async function atelier(maxOutputBytes?: number) {
     const root = realpathSync(scratchDir('bdesk-decision-'));
     const folder = join(root, 'atelier', '.beads');
     mkdirSync(folder, { recursive: true });
@@ -35,7 +37,7 @@ describe.skipIf(!hasBinary('dolt'))('Demande de décision au Dernier commit (ADR
       create table comments (id int primary key, issue_id varchar(255), author text, text text, created_at datetime);
       create table config (\`key\` varchar(255) primary key, value text);
       insert into config values ('issue_prefix', 'a')`);
-    const projects = createProjectService({ roots: [root], projects: [], hiddenProjects: [] });
+    const projects = createProjectService({ roots: [root], projects: [], hiddenProjects: [] }, { dolt: createCheckedDoltClient({ maxOutputBytes }) });
     return { base, projects, env, dir };
   }
 
@@ -99,6 +101,110 @@ describe.skipIf(!hasBinary('dolt'))('Demande de décision au Dernier commit (ADR
     } finally {
       await server.stop();
     }
+  });
+
+  it('écarte les demandes démesurées avant le transfert, sans perdre la File ni reprendre la raison de la Barrière', async () => {
+    // Chaque objet passe seul sous le plafond du client, leur somme le dépasse. La demande valide doit être lue
+    // dès le premier essai : même le palier de 65 536 octets la marquerait illisible elle aussi.
+    const { base, projects, env, dir } = await atelier(512 * 1024);
+    const valid = { ...declaration, missing: Array(30).fill('紙'.repeat(120) + '<'.repeat(1928)) };
+    expect(Buffer.byteLength(JSON.stringify(valid))).toBeGreaterThan(65_536);
+    base.sql(`
+      alter table issues add column metadata json;
+      insert into issues (id, title, created_at, updated_at) values
+        ('a', 'A', '2026-10-01', '2026-10-01'), ('b', 'B', '2026-10-01', '2026-10-01'), ('c', 'C', '2026-10-01', '2026-10-01');
+      insert into issues (id, title, issue_type, status, await_type, description, created_at, updated_at) values
+        ('g', 'Attendre', 'gate', 'open', 'human', 'Reason: Quel papier ?', '2026-10-01', '2026-10-01');
+      insert into dependencies values ('a', 'g', 'blocks', '2026-10-01'), ('b', 'g', 'blocks', '2026-10-01');
+      update issues set metadata = json_object('throughline_decision', json_object('question', repeat('x', 450000))) where id in ('a', 'b');
+      update issues set metadata = ${metadata(valid)} where id = 'c'`);
+    base.commit(1, 'Demandes');
+    const check = async () => {
+      const response = await createMetricsService(projects).signals({ projects: [], decisionQueue: true });
+      expect(response.unreadable).toEqual([]);
+      expect(Object.fromEntries(response.decisionQueue!.items.map(({ ticket, decision }) => [ticket.id, decision?.source]))).toEqual({
+        a: 'invalid', b: 'invalid', c: 'structured',
+      });
+    };
+    await check();
+    const server = await startSqlServer(env, dir);
+    try {
+      await check();
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it('garde la File si une ou plusieurs demandes sous la borne SQL dépassent le plafond du client', async () => {
+    const { base, projects } = await atelier(128 * 1024);
+    const small = { version: 1, question: 'Valider ce format A4 ?', requestedAt: '2026-10-01T10:00:00Z', options: [] };
+    expect(Buffer.byteLength(JSON.stringify(small))).toBe(99);
+    base.sql(`
+      alter table issues add column metadata json;
+      insert into issues (id, title, created_at, updated_at) values
+        ('a', 'A', '2026-10-01', '2026-10-01'), ('b', 'B', '2026-10-01', '2026-10-01'), ('c', 'C', '2026-10-01', '2026-10-01');
+      insert into issues (id, title, issue_type, status, await_type, description, created_at, updated_at) values
+        ('g', 'Attendre', 'gate', 'open', 'human', 'Reason: Quel papier ?', '2026-10-01', '2026-10-01');
+      insert into dependencies values ('a', 'g', 'blocks', '2026-10-01'), ('b', 'g', 'blocks', '2026-10-01'), ('c', 'g', 'blocks', '2026-10-01')`);
+    base.sql(`insert into issues (id, title, created_at, updated_at, metadata) values ('d', 'D', '2026-10-01', '2026-10-01', ${metadata(small)})`);
+    for (const [size, ids] of [[280_000, ['a']], [74_000, ['a', 'b']], [50_000, ['a', 'b', 'c']]] as const) {
+      base.sql(`update issues set metadata = json_object('throughline_decision', json_object('question', repeat('x', ${size})))
+                where id in (${ids.map(sqlString).join(', ')})`);
+      base.commit(ids.length, 'Dépassement du plafond');
+      const response = await createMetricsService(projects).signals({ projects: [], decisionQueue: true });
+      expect(response.unreadable).toEqual([]);
+      expect(Object.fromEntries(response.decisionQueue!.items.map(({ ticket, decision }) => [ticket.id, decision?.source]))).toEqual({
+        a: 'invalid', b: ids.length === 1 ? 'barrier' : 'invalid', c: ids.length === 3 ? 'invalid' : 'barrier',
+        d: ids.length === 3 ? 'invalid' : 'structured',
+      });
+    }
+  });
+
+  it('rattrape une lignée lue avant la sortie et le retour À valider dans la même seconde que la pose du lien', async () => {
+    const { base, projects, dir } = await atelier();
+    base.sql(`
+      insert into issues (id, title, created_at, updated_at) values ('a', 'A', '2026-10-01', '2026-10-01'), ('b', 'B', '2026-10-01', '2026-10-01');
+      insert into issues (id, title, issue_type, status, await_type, description, created_at, updated_at) values
+        ('g', 'Attendre', 'gate', 'open', 'human', 'Reason: Quel papier ?', '2026-10-01', '2026-10-01')`);
+    base.commit(1, 'Première validation');
+    base.sql("insert into dependencies values ('a', 'g', 'blocks', '2026-10-02')");
+    base.commit(2, 'Question sur A');
+    const db = createCheckedDoltClient().open(dir);
+    const earlier = await db.query(COMMITS_SQL);
+    base.sql("update issues set status = 'in_progress' where id in ('a', 'b')");
+    base.commit(2, 'Sortie');
+    base.sql("update issues set status = 'awaiting_human' where id in ('a', 'b'); insert into dependencies values ('b', 'g', 'blocks', '2026-10-02')");
+    base.commit(2, 'Retour et question sur B');
+
+    // Rejouer le décalage entre les lectures de la lignée et des statuts, au premier essai puis aux deux.
+    const questions = async (retry?: typeof earlier) => {
+      let reads = 0;
+      const histories = () => readTicketHistories({
+        dir,
+        async query(sql) {
+          if (sql === COMMITS_SQL) {
+            reads++;
+            if (reads === 1) return earlier;
+            if (retry) return retry;
+          }
+          return db.query(sql);
+        },
+      });
+      const response = await createMetricsService({ ...projects, histories }).signals({ projects: [], decisionQueue: true });
+      expect(response.unreadable).toEqual([]);
+      expect(reads).toBe(2);
+      return Object.fromEntries(response.decisionQueue!.items.map(({ ticket, decision }) => [ticket.id, decision]));
+    };
+    expect(await questions()).toStrictEqual({
+      a: undefined, b: { source: 'barrier', id: 'g', question: 'Quel papier ?', requestedAt: '2026-10-02T10:00:00.000Z' },
+    });
+
+    const retry = await db.query(COMMITS_SQL);
+    base.sql("update issues set status = 'in_progress' where id = 'b'");
+    base.commit(2, 'Nouvelle sortie');
+    base.sql("update issues set status = 'awaiting_human' where id = 'b'");
+    base.commit(2, 'Nouveau retour');
+    expect(await questions(retry)).toStrictEqual({ a: undefined, b: undefined });
   });
 
   it('à date égale, suit les poses et retraits du lien dans l’ordre des commits de la Barrière partagée', async () => {
