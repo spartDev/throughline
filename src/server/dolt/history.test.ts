@@ -682,6 +682,7 @@ describe('readTicketHistories', () => {
       expect(query).not.toContain('commit_order');
       expect(query).not.toMatch(/order by[^)]*\bl\.date/);
     }
+    expect(statusQuery).toMatch(/order by seq desc$/); // tous tickets confondus, même après un décalage entre les lectures
     expect(commitQuery).toMatch(/order by ln\.seq desc$/); // du plus ancien au plus récent
   });
 

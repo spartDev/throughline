@@ -205,6 +205,29 @@ describe.skipIf(!hasBinary('dolt'))('Demande de décision au Dernier commit (ADR
     base.sql("update issues set status = 'awaiting_human' where id = 'b'");
     base.commit(2, 'Nouveau retour');
     expect(await questions(retry)).toStrictEqual({ a: undefined, b: undefined });
+
+    // La Barrière se rouvre entre les sorties de deux tickets et au même commit que celle de B.
+    // Inverser A et Z, de part et d’autre de G dans l’ordre des identifiants.
+    base.sql(`
+      insert into issues (id, title, created_at, updated_at) values ('z', 'Z', '2026-10-02', '2026-10-02');
+      insert into dependencies values ('z', 'g', 'blocks', '2026-10-02')`);
+    for (const [day, before, after] of [[2, 'a', 'z'], [3, 'z', 'a']] as const) {
+      await yieldToEventLoop();
+      base.sql("update issues set status = 'closed' where id = 'g'");
+      base.commit(2, 'Clôture de la Barrière');
+      const delayed = await db.query(COMMITS_SQL);
+      base.sql(`update issues set status = 'in_progress' where id = ${sqlString(before)}`);
+      base.commit(day, 'Sortie avant la Réouverture');
+      base.sql("update issues set status = 'open' where id = 'g'; update issues set status = 'in_progress' where id = 'b'");
+      base.commit(day, 'Réouverture et sortie de B');
+      base.sql(`update issues set status = 'in_progress' where id = ${sqlString(after)}`);
+      base.commit(day, 'Sortie après la Réouverture');
+      base.sql("update issues set status = 'awaiting_human' where id in ('a', 'b', 'z')");
+      base.commit(day, 'Retour À valider');
+
+      const question = { source: 'barrier', id: 'g', question: 'Quel papier ?', requestedAt: `2026-10-0${day}T10:00:00.000Z` };
+      expect.soft(await questions(delayed)).toStrictEqual({ [before]: question, b: question, [after]: undefined });
+    }
   });
 
   it('à date égale, suit les poses et retraits du lien dans l’ordre des commits de la Barrière partagée', async () => {

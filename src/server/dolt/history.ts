@@ -15,7 +15,8 @@ export interface Commit {
 
 /** Deux commits peuvent partager la même date, notamment après `ascendingDates`. Garder le rang des suivants
  * pour les départager du premier, sans déplacer les dates qui mesurent les durées (ADR 0020). */
-function orderAt(commits: readonly Commit[], index: number, at = commits[index]?.at): number | undefined {
+function orderAt(commits: readonly Commit[], index: number): number | undefined {
+  const at = commits[index]?.at;
   return at && at.getTime() === commits[index - 1]?.at.getTime() ? index : undefined;
 }
 
@@ -90,7 +91,7 @@ function statusChangesSql(criteria: boolean): string {
     ) lagged
   ) s
   where restart = 1 or previous <> status
-  order by id, seq desc`;
+  order by seq desc`;
 }
 
 /** Les commits de la lignée, du plus ancien au plus récent. */
@@ -167,6 +168,9 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
   const { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions } = rows;
   const commits = ascendingDates(recordedCommits, now());
 
+  // La requête des statuts suit les commits tous tickets confondus (seq desc). Si le décalage persiste,
+  // prolonger leur lignée d’un rang par commit, sans toucher à celle des dépendances.
+  const statusCommits = [...commits];
   const snapshots = new Map<string, StatusSnapshot[]>();
   const recreations = new Map<string, string>(); // tickets recréés : le commit où commence leur vie actuelle
   for (const row of statusChanges) {
@@ -177,10 +181,14 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
     if (restart && snapshots.has(id)) recreations.set(id, hash);
     const list = restart ? [] : (snapshots.get(id) ?? []);
     const criteria = parseDoltInteger(row.has_criteria, 'has_criteria'); // absent : l'historique ne dit rien des critères à ce commit
-    const index = positions.get(hash);
-    const at = index === undefined ? parseDoltDate(row.changed_at) : commits[index]!.at;
-    // Un nouveau décalage à la même date place la sortie après les liens connus, sans troisième lecture.
-    const order = hash ? orderAt(commits, index ?? commits.length, at) : undefined;
+    let index = positions.get(hash);
+    const at = index === undefined ? parseDoltDate(row.changed_at) : statusCommits[index]!.at;
+    if (hash && index === undefined) {
+      index = statusCommits.length;
+      positions.set(hash, index);
+      statusCommits.push({ hash, at });
+    }
+    const order = index === undefined ? undefined : orderAt(statusCommits, index);
     list.push({
       status: asText(row.status),
       at,
