@@ -323,7 +323,8 @@ export function createProjectService(
           const kept = head === undefined ? undefined : await historyCache?.read(db.dir, head);
           if (kept) return kept;
           const { history, boundToReadTime, latestCommitAt } = await readHistory(withOptions(db, { lane: 'analysis' }));
-          if (historyCache && head !== undefined && !boundToReadTime && (await isStillAt(db, head))) historyCache.write(db.dir, head, history, latestCommitAt);
+          const keepable = historyCache && head !== undefined && latestCommitAt && !boundToReadTime;
+          if (keepable && (await isStillAt(db, head))) historyCache.write(db.dir, head, history, latestCommitAt);
           return history;
         },
         { signal },

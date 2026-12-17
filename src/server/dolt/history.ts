@@ -127,9 +127,9 @@ export interface ReadHistoryOptions {
 export interface HistoryReading {
   history: ProjectHistory;
   /**
-   * La date la plus tardive des commits de la lignée, telle qu'enregistrée ; absente d'une lignée sans commit. Tant que l'horloge ne l'a pas atteinte,
-   * un commit est daté après l'instant de la lecture : `ascendingDates` l'y ramène, et la même base, au même Dernier commit, rend d'autres dates d'une
-   * lecture à l'autre. À partir d'elle, l'instant de la lecture ne sert plus : l'historique est fonction du seul Dernier commit. Le cache disque ne
+   * La date la plus tardive des commits de la lignée, telle qu'enregistrée ; absente d'une lignée sans commit, qu'aucune base réelle ne rend (un
+   * `dolt init` en fait un) et qui ne se garde pas. Tant que l'horloge ne l'a pas atteinte, un commit est daté après l'instant de la lecture :
+   * `ascendingDates` le ramène au plus à cet instant, et la même base, au même Dernier commit, rend d'autres dates d'une lecture à l'autre. À partir d'elle, l'instant de la lecture ne sert plus : l'historique est fonction du seul Dernier commit. Le cache disque ne
    * garde qu'une lecture faite à partir de cet instant, et ne la rend qu'à partir de lui : une horloge peut reculer d'un lancement à l'autre
    * (`projects/history-cache.ts`, ADR 0022).
    */

@@ -26,8 +26,9 @@ export const HISTORY_CACHE_VERSION = 1;
  * même, sauf ce que `ProjectService.histories` écarte avant de garder (un commit arrivé pendant la lecture, une date qui dépend de l'horloge).
  *
  * Il n'est rendu, aussi, qu'à partir de la date du commit le plus tardif de la lignée (`HistoryReading.latestCommitAt`), que le fichier porte. Avant
- * elle, une lecture de la base ramènerait à son instant les commits datés après lui : ce qui est gardé ne serait pas ce qu'elle rend. Cela n'arrive
- * que si l'horloge a reculé depuis l'écriture (une horloge en avance, puis remise à l'heure) ; le Projet est alors relu, comme sans cache.
+ * elle, une lecture de la base ramènerait les commits datés après son instant au plus à cet instant : ce qui est gardé ne serait pas ce qu'elle
+ * rend. Cela n'arrive que si l'horloge a reculé depuis l'écriture (une horloge en avance, puis remise à l'heure) ; le Projet est alors relu, comme
+ * sans cache. Un fichier sans cette date ne se relit pas.
  *
  * C'est un confort, jamais une source : un fichier absent, illisible, d'une autre version ou d'une autre forme vaut une absence, et le Projet est
  * relu ; une écriture qui échoue est ignorée. Supprimer le dossier ne perd rien. Il ne contient que ce que rend le lecteur : identifiants, types,
@@ -43,7 +44,7 @@ export interface HistoryCache {
    * Garde l'historique de cette base à ce Dernier commit, à la place du précédent, avec la date du commit le plus tardif de sa lignée
    * (`HistoryReading.latestCommitAt`). Ne lève jamais : sans écriture, le Projet sera relu.
    */
-  write(databasePath: string, head: string, history: ProjectHistory, latestCommitAt: Date | undefined): void;
+  write(databasePath: string, head: string, history: ProjectHistory, latestCommitAt: Date): void;
 }
 
 export interface HistoryCacheOptions {
@@ -74,8 +75,7 @@ export function createHistoryCache(directory: string, { now = () => new Date() }
         if (!(await lstat(file)).isFile()) return undefined;
         const kept = fields(JSON.parse(await readFile(file, 'utf8')));
         if (kept.version !== HISTORY_CACHE_VERSION || kept.database !== databasePath || kept.head !== head) return undefined;
-        const latestCommitAt = optional(kept.latestCommitAt, date);
-        if (latestCommitAt && latestCommitAt.getTime() > now().getTime()) return undefined; // l'horloge a reculé : une lecture rendrait d'autres dates
+        if (date(kept.latestCommitAt).getTime() > now().getTime()) return undefined; // l'horloge a reculé : une lecture rendrait d'autres dates
         const extras = present<HistoryExtras>({ declaredStatuses: optional(kept.declaredStatuses, readDeclaredStatuses) });
         return Object.assign(list(kept.tickets, readTicket), extras);
       } catch {
@@ -89,7 +89,7 @@ export function createHistoryCache(directory: string, { now = () => new Date() }
           version: HISTORY_CACHE_VERSION,
           database: databasePath,
           head,
-          latestCommitAt: latestCommitAt && keepDate(latestCommitAt),
+          latestCommitAt: keepDate(latestCommitAt),
           tickets: history.map(keepTicket),
           declaredStatuses: history.declaredStatuses,
         };
@@ -111,7 +111,7 @@ type Kept<T> = T extends Date ? number : T extends readonly (infer Item)[] ? Kep
 /** Tous les champs de `T`, les facultatifs compris : ce que la relecture doit avoir examiné avant de rendre un `T` (voir `Kept`). */
 type Every<T> = { [K in keyof Required<T>]: T[K] };
 
-/** Ce que `ProjectHistory` porte à côté de ses tickets : exigé comme les champs d'un ticket, à l'écriture et à la relecture. */
+/** Ce que `ProjectHistory` porte à côté de ses tickets : exigé comme les champs d'un ticket, à l'écriture (`Kept`) et à la relecture (`Every`). */
 type HistoryExtras = Omit<ProjectHistory, keyof TicketHistory[]>;
 
 /** Le contenu d'un fichier du cache. */
@@ -119,10 +119,10 @@ type KeptHistory = {
   version: number;
   database: string;
   head: string;
-  /** `HistoryReading.latestCommitAt` : le fichier n'est rendu qu'à partir de cet instant. Absent d'une lignée sans commit. */
-  latestCommitAt: number | undefined;
+  /** `HistoryReading.latestCommitAt` : le fichier n'est rendu qu'à partir de cet instant. */
+  latestCommitAt: number;
   tickets: Kept<TicketHistory>[];
-} & Every<HistoryExtras>;
+} & Kept<HistoryExtras>;
 
 /** Le fichier n'a pas la forme attendue. */
 class Unreadable extends Error {}

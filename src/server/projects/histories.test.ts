@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadAborted } from '../abort';
 import { type DoltClient, DoltQueryError, type Row } from '../dolt/client';
 import { scratchDir } from '../testing/scratch';
@@ -173,8 +173,31 @@ describe('d’un lancement à l’autre', () => {
 });
 
 describe('une horloge qui a reculé d’un lancement à l’autre', () => {
-  // Une machine dont l'horloge avançait garde un historique, puis est remise à l'heure : au même Dernier commit, une lecture de la base ramènerait à
-  // son instant les commits datés après lui. Ce qui est gardé ne serait pas ce qu'elle rend : la base est relue, comme sans cache.
+  // Une machine dont l'horloge avançait garde un historique, puis est remise à l'heure : au même Dernier commit, une lecture de la base ramènerait au
+  // plus à son instant les commits datés après lui. Ce qui est gardé ne serait pas ce qu'elle rend : la base est relue, comme sans cache.
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rend ce qu’une lecture de la base rend à l’horloge revenue, pas les dates gardées', async () => {
+    // L'horloge de la machine, celle que lisent le lecteur et le cache : seul `Date` est simulé.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at('2026-10-03T12:00:00')); // en avance : le dernier commit (le 3 à 10:00) n'est pas daté du futur, l'historique est gardé
+    const ahead = await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+    expect(ahead[0]?.statusSnapshots.at(-1)?.at).toEqual(at('2026-10-03T10:00:00'));
+    expect(readdirSync(directory)).toHaveLength(1);
+
+    vi.setSystemTime(at('2026-10-02T12:00:00')); // remise à l'heure, avant la date du dernier commit
+    const direct = await createProjectService({ roots: [root], projects: [], hiddenProjects: [] }, { dolt: fakeDolt(world()) }).histories('alpha', { head: 'h1' });
+    const dolt = fakeDolt(world());
+    const served = await launch(dolt).histories('alpha', { head: 'h1' });
+
+    expect(dolt.historyReads()).toBe(1);
+    expect(served).toStrictEqual(direct);
+    // La clôture, que son commit date du 3 à 10:00, est ramenée à l'instant de la lecture ; le fichier gardé disait le 3.
+    expect(served[0]?.statusSnapshots.at(-1)?.at).toEqual(at('2026-10-02T12:00:00'));
+  });
+
   it('le lancement suivant relit la base, et rend de nouveau ce qui est gardé une fois la date du dernier commit atteinte', async () => {
     await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
 
@@ -189,7 +212,7 @@ describe('une horloge qui a reculé d’un lancement à l’autre', () => {
   });
 
   it('c’est la date la plus tardive de la lignée qui compte, pas celle de son dernier commit', async () => {
-    // c1 est daté après c2 : une lecture faite entre les deux dates ramènerait c1 à son instant.
+    // c1 est daté après c2 : une lecture faite entre les deux dates ne le tient plus pour possible, et le ramène à la date de c2.
     const ahead = () => world({ log: [LOG[0] as Row, { commit_hash: 'c1', date: '2026-10-05 10:00:00.000' }, LOG[2] as Row] });
     await launch(fakeDolt(ahead())).histories('alpha', { head: 'h1' });
     expect(readdirSync(directory)).toHaveLength(1);
@@ -201,6 +224,23 @@ describe('une horloge qui a reculé d’un lancement à l’autre', () => {
     const after = fakeDolt(ahead());
     await launch(after, createHistoryCache(directory, { now: () => at('2026-10-05T10:00:00') })).histories('alpha', { head: 'h1' });
     expect(after.historyReads()).toBe(0);
+  });
+});
+
+describe('une lignée d’un seul commit', () => {
+  const single = () => world({ log: [LOG[0] as Row] });
+
+  it('se garde comme une autre, et n’est rendue qu’à partir de la date de ce commit', async () => {
+    await launch(fakeDolt(single())).histories('alpha', { head: 'h1' });
+    expect(readdirSync(directory)).toHaveLength(1);
+
+    const before = fakeDolt(single());
+    await launch(before, createHistoryCache(directory, { now: () => at('2026-10-01T09:59:59') })).histories('alpha', { head: 'h1' });
+    expect(before.historyReads()).toBe(1);
+
+    const from = fakeDolt(single());
+    await launch(from, createHistoryCache(directory, { now: () => at('2026-10-01T10:00:00') })).histories('alpha', { head: 'h1' });
+    expect(from.historyReads()).toBe(0);
   });
 });
 
@@ -223,6 +263,12 @@ describe('ce qui n’est pas gardé', () => {
 
   it('un historique dont un commit est daté après l’instant de la lecture : ses dates dépendent de l’horloge', () =>
     expectNotKept(world({ log: [...LOG.slice(0, 2), { commit_hash: 'c2', date: '2999-01-01 00:00:00.000' }] })));
+
+  it('même quand ce commit en avance n’est pas le dernier : la correction changera le jour où l’horloge l’atteindra', () =>
+    expectNotKept(world({ log: [LOG[0] as Row, { commit_hash: 'c1', date: '2999-01-01 00:00:00.000' }, LOG[2] as Row] })));
+
+  it('un historique dont la lignée n’a aucun commit : rien ne dit à partir de quand il vaut (aucune base réelle n’en est là)', () =>
+    expectNotKept(world({ log: [] })));
 
   it('un historique demandé sans Dernier commit : rien ne dit sous quelle clé le garder', () => expectNotKept(world(), {}));
 

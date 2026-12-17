@@ -103,8 +103,8 @@ describe('ce que le cache rend', () => {
 });
 
 describe('une horloge qui a reculé depuis l’écriture', () => {
-  // Gardé par une machine dont l'horloge avançait, relu une fois l'horloge remise à l'heure : une lecture de la base ramènerait à son instant
-  // les commits datés après lui (`ascendingDates`), et rendrait donc autre chose que ce fichier.
+  // Gardé par une machine dont l'horloge avançait, relu une fois l'horloge remise à l'heure : une lecture de la base ramènerait au plus à son
+  // instant les commits datés après lui (`ascendingDates`), et rendrait donc autre chose que ce fichier.
   it('ne rend rien avant la date du commit le plus tardif : le Projet sera relu', async () => {
     createHistoryCache(directory).write(BASE, 'h1', sample(), LATEST);
 
@@ -127,13 +127,6 @@ describe('une horloge qui a reculé depuis l’écriture', () => {
     expect(await cache.read(BASE, 'h1')).toBeUndefined();
 
     now = new Date(LATEST.getTime() + 60_000);
-
-    expect(await cache.read(BASE, 'h1')).toStrictEqual(sample());
-  });
-
-  it('une lignée sans commit n’a pas de date à attendre', async () => {
-    const cache = createHistoryCache(directory, { now: () => new Date(0) });
-    cache.write(BASE, 'h1', sample(), undefined);
 
     expect(await cache.read(BASE, 'h1')).toStrictEqual(sample());
   });
@@ -184,6 +177,8 @@ describe('un fichier qui ne se relit pas vaut une absence', () => {
     ['une date nulle (invalide à l’écriture)', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: null }], dependencies: [] }] })],
     ['une date qui n’est pas un nombre entier de millisecondes', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: 0.5 }], dependencies: [] }] })],
     ['une date du commit le plus tardif en texte', (kept) => ({ ...kept, latestCommitAt: '2026-10-03T10:00:00Z' })],
+    ['sans date du commit le plus tardif (un fichier d’avant elle)', (kept) => ({ ...kept, latestCommitAt: undefined })],
+    ['une date du commit le plus tardif nulle', (kept) => ({ ...kept, latestCommitAt: null })],
     ['une date hors des bornes', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: 9e15 }], dependencies: [] }] })],
     ['des critères qui ne sont pas un booléen', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: 0, hasAcceptanceCriteria: 1 }], dependencies: [] }] })],
     ['une dépendance sans cible', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [], dependencies: [{ type: 'blocks', addedAt: 0 }] }] })],
