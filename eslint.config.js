@@ -44,10 +44,16 @@ const WEB_BASE = ['ui', 'lib', 'design', 'theme', 'shortcuts', 'markdown', 'i18n
 const TEST_CODE = ['src/**/*.test.{ts,tsx}', 'src/**/testing/**', 'src/web/test/**'];
 
 // Ce qu'un import ne doit pas désigner se dit par une expression régulière sur son texte. Trois formes suffisent.
-/** Remonter, puis entrer dans l'un de ces dossiers : `../pages/Page`, `../../pages/Page`. Pas `./metrics/core` (un sous-dossier), ni `../../domain/metrics` (un module). */
-const into = (dirs) => new RegExp(`^(\\.\\./)+(.+/)?(${dirs.join('|')})/.+`);
-/** Remonter jusqu'à l'un de ces fichiers, sans entrer nulle part : `../api`, `../../api`. Pas `../../shared/api`, le contrat que tout le serveur lit. */
-const upTo = (files) => new RegExp(`^(\\.\\./)+(${files.join('|')})$`);
+/**
+ * Remonter, puis entrer dans l'un de ces dossiers (`../pages/Page`, `../../pages/Page`) ou le nommer seul (`../pages`, son index). Pas `./metrics/core` (un
+ * sous-dossier), ni `../../domain/metrics` (un module).
+ */
+const into = (dirs) => new RegExp(`^(\\.\\./)+((.+/)?(${dirs.join('|')})/.+|(${dirs.join('|')})/?$)`);
+/**
+ * Remonter jusqu'à l'un de ces fichiers, sans entrer nulle part : `../api`, `../../api`, et `../api.js`, que TypeScript lit comme `api.ts`. Pas `../../shared/api`,
+ * le contrat que tout le serveur lit.
+ */
+const upTo = (files) => new RegExp(`^(\\.\\./)+(${files.join('|')})(\\.[cm]?[jt]sx?)?$`);
 /** Un paquet et ses sous-chemins : `react`, `react/jsx-runtime`, `fs/promises`. Pas `../domain/statuses`, bien que `domain` soit aussi un module de Node. */
 const packages = (names) => new RegExp(`^(${names.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})(/|$)`);
 
@@ -67,24 +73,31 @@ const NO_ASSEMBLY = refuse([upTo(['App', 'main', 'routes'])], "seul l'assemblage
 const NO_PAGES = refuse([into(['pages'])], "une page compose des fonctionnalités, jamais l'inverse : ce qu'elle partage descend dans le socle.");
 const NO_FEATURES = refuse([into(WEB_FEATURES)], "data/ et le socle n'importent aucune fonctionnalité : ce qu'elles partagent descend ici.");
 const NO_DATA = refuse([into(['data'])], "le socle n'importe pas data/ : un composant qui lit l'API est dans une fonctionnalité.");
+// La règle lit le texte de l'import : il doit dire où il va. `./../api` et `metrics/../api` désignent un fichier que leur texte ne nomme pas.
+const NOT_SHORTEST = refuse(
+  [/^\.\/\.\.?(\/|$)/, /[^./]\/\.\.?(\/|$)/],
+  "un import relatif s'écrit sous sa forme la plus courte (`../api`, jamais `./../api` ni `metrics/../api`) : c'est son texte que la règle lit.",
+);
 // Les adresses sont à la racine de l'interface et tout les importe : d'elles, un dossier se nomme `./kanban/…`, que les refus ci-dessus (`../…`) ne voient pas.
 const NO_SIBLING = refuse([/^\.\//], "paths.ts, que toute l'interface importe, n'importe rien d'elle.");
 
 /**
  * Les fichiers d'une zone et ce qu'ils n'importent pas. Deux règles lisent les mêmes refus : la première les imports statiques (`import`, `export … from`), la
- * seconde les imports dynamiques (`import('…')`), que la première ne lit pas. `require` est déjà refusé partout (`@typescript-eslint/no-require-imports`).
+ * seconde ce que la première ne lit pas, l'import dynamique (`import('…')`) et le type importé en ligne (`import('…').Config`). `require` est déjà refusé partout
+ * (`@typescript-eslint/no-require-imports`).
  * ESLint ne garde, pour un fichier, que la dernière zone qui le nomme : dans la liste plus bas, elles vont de la plus large à la plus précise, et chacune redit ce
  * que la précédente interdit.
  */
 const zone = (files, ...refusals) => {
-  const refused = refusals.flatMap(({ targets, message }) => targets.map((target) => ({ regex: target.source, message })));
+  const refused = [NOT_SHORTEST, ...refusals].flatMap(({ targets, message }) => targets.map((target) => ({ regex: target.source, message })));
+  const inline = refused.flatMap(({ regex, message }) => [
+    { selector: `ImportExpression[source.value=/${regex}/i]`, message },
+    { selector: `TSImportType Literal[value=/${regex}/i]`, message },
+  ]);
   return {
     files,
     ignores: TEST_CODE,
-    rules: {
-      '@typescript-eslint/no-restricted-imports': ['error', { patterns: refused }],
-      'no-restricted-syntax': ['error', ...refused.map(({ regex, message }) => ({ selector: `ImportExpression[source.value=/${regex}/i]`, message }))],
-    },
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: refused }], 'no-restricted-syntax': ['error', ...inline] },
   };
 };
 const inServer = (dirs) => dirs.map((dir) => `src/server/${dir}/**/*.ts`);

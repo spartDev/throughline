@@ -65,6 +65,18 @@ describe('règle ESLint des frontières entre couches', () => {
     ['le socle vers une fonctionnalité', 'src/web/lib/exemple.ts', "import { FORMATS } from '../metrics/format';"],
     ['le socle vers data/, même pour un type', 'src/web/ui/Exemple.tsx', "import type { Issue } from '../data/types';"],
     ['les traductions vers une fonctionnalité, depuis un sous-dossier', 'src/web/i18n/catalog/exemple.ts', "import { FORMATS } from '../../metrics/format';"],
+    // Une extension, un dossier nommé seul, un détour : le fichier désigné est le même (relecture de la PR #57).
+    ['un service vers les routes, avec une extension', 'src/server/metrics/exemple.ts', "import { registerApi } from '../api.js';"],
+    ["une fonctionnalité vers l'assemblage, avec une extension", 'src/web/kanban/Exemple.tsx', "import { routes } from '../routes.js';"],
+    ["une fonctionnalité vers l'assemblage, avec l'extension de sa source", 'src/web/kanban/Exemple.tsx', "import { routes } from '../routes.tsx';"],
+    ['le socle vers une fonctionnalité nommée seule', 'src/web/lib/exemple.ts', "import { Board } from '../kanban';"],
+    ['le contrat vers le domaine nommé seul', 'src/shared/exemple.ts', "import type { Learning } from '../domain';"],
+    ['un service vers les routes, par un détour', 'src/server/metrics/exemple.ts', "import { registerApi } from './../api';"],
+    ['un service vers les routes, par un aller-retour', 'src/server/metrics/exemple.ts', "import { registerApi } from '../metrics/../api';"],
+    ['une fonctionnalité vers une page, par un détour', 'src/web/kanban/Exemple.tsx', "import { Page } from './../pages/Page';"],
+    // Un type importé en ligne est un import.
+    ['le domaine vers le serveur, par un type importé en ligne', 'src/domain/exemple.ts', "export type Config = import('../server/config').Config;"],
+    ['le contrat vers le domaine, par un type importé en ligne', 'src/shared/exemple.ts', "export type Known = import('../domain/learning').Learning;"],
     // Un import dynamique se lit comme un import statique.
     ['le domaine vers le serveur, par un import dynamique', 'src/domain/exemple.ts', "export const config = () => import('../server/config');"],
     ['le domaine vers Node sans préfixe, par un import dynamique', 'src/domain/exemple.ts', "export const fs = () => import('fs');"],
@@ -96,6 +108,10 @@ describe('règle ESLint des frontières entre couches', () => {
     ['une fonctionnalité vers une autre', 'src/web/weekly/Exemple.tsx', "import { ReadNote } from '../evening/ReadNote';"],
     ['data/ vers le socle', 'src/web/data/exemple.ts', "import { useLanguage } from '../i18n';\nimport { browserTimeZone } from '../lib/instant';"],
     ['le socle vers le socle et les adresses', 'src/web/ui/Exemple.tsx', "import { useT } from '../i18n';\nimport { cx } from '../lib/cx';\nimport { paths } from '../paths';"],
+    ['une lecture Dolt vers le contrat, avec une extension', 'src/server/dolt/exemple.ts', "import type { Issue } from '../../shared/api.js';"],
+    ['le socle vers les traductions nommées seules', 'src/web/ui/Exemple.tsx', "import { useT } from '../i18n';"],
+    ['une page vers une fonctionnalité, par un type importé en ligne', 'src/web/pages/Exemple.tsx', "export type Props = import('../velocity/VelocityView').Props;"],
+    ['un fichier dont le nom commence par un point', 'src/web/kanban/exemple.ts', "import { x } from './.cache';\nimport { y } from '../lib/.cache';"],
     ['une page vers une fonctionnalité, par un import dynamique', 'src/web/pages/Exemple.tsx', "export const View = lazy(() => import('../velocity/VelocityView'));"],
     ['une fonctionnalité vers son voisin, par un import dynamique', 'src/web/evening/Exemple.tsx', "export const Dialog = lazy(() => import('./EveningDialog'));"],
     // `domain`, `events` et `path` sont aussi des modules de Node : seul leur nom exact est refusé, pas un fichier ou un dossier qui le porte.

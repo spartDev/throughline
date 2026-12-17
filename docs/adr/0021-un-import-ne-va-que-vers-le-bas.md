@@ -2,7 +2,7 @@
 
 Le découpage tenait par discipline : `src/domain/` sans dépendance au serveur ni à Dolt, une phrase de `CLAUDE.md`, que rien ne vérifiait. L'interface, environ 70 % du code, n'avait pas de niveaux écrits : des fonctionnalités importaient des pages, et le socle (`lib/`, `ui/`, `i18n/`) une fonctionnalité. Ceux qui écrivent ce code, des agents pour la plupart, suivent une règle qui échoue plus sûrement qu'un paragraphe.
 
-L'application garde donc la forme qu'elle avait déjà, **un cœur de calculs purs entouré d'entrées-sorties**, et la dit en une règle : **un import ne va que vers le bas**. `pnpm lint` la vérifie (`eslint.config.js`, par deux règles déjà installées : `@typescript-eslint/no-restricted-imports` pour les imports statiques, `no-restricted-syntax` pour les `import('…')` dynamiques), et `src/server/testing/boundaries-lint.test.ts` essaie chaque frontière sur cette configuration.
+L'application garde donc la forme qu'elle avait déjà, **un cœur de calculs purs entouré d'entrées-sorties**, et la dit en une règle : **un import ne va que vers le bas**. `pnpm lint` la vérifie (`eslint.config.js`, par deux règles déjà installées : `@typescript-eslint/no-restricted-imports` pour les imports statiques, `no-restricted-syntax` pour les `import('…')`, dynamiques ou de type), et `src/server/testing/boundaries-lint.test.ts` essaie chaque frontière sur cette configuration.
 
 ## Les niveaux
 
@@ -40,6 +40,7 @@ La règle est posée sur le code tel qu'il est : 25 imports la contredisent, tou
 ## Consequences
 
 - Un import qui remonte fait échouer `pnpm lint`, donc le pre-commit et la CI, avec un message qui dit la frontière et cite cet ADR.
+- Un import relatif s'écrit sous sa forme la plus courte : `../api`, jamais `./../api` ni `metrics/../api`. Les règles lisent son texte, qui doit dire où il va.
 - Un nouveau dossier de `src/web/` s'inscrit à son niveau dans `eslint.config.js` (`WEB_FEATURES` ou `WEB_BASE`) : le test échoue tant qu'il n'y est pas.
 - `eslint-suppressions.json` ne fait que diminuer. Corriger un écart fait échouer le lint (« suppressions left that do not occur anymore ») jusqu'à `pnpm lint --prune-suppressions`. Le compte est par fichier : dans un fichier déjà listé, un écart peut en remplacer un autre sans que le lint le voie.
 - Les imports entre fonctionnalités ne sont pas réglés : `weekly/` importe `evening/`, `palette/` et `shell/` s'importent l'un l'autre.
