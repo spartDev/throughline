@@ -2,7 +2,7 @@
 
 Le découpage tenait par discipline : `src/domain/` sans dépendance au serveur ni à Dolt, une phrase de `CLAUDE.md`, que rien ne vérifiait. L'interface, environ 70 % du code, n'avait pas de niveaux écrits : des fonctionnalités importaient des pages, et le socle (`lib/`, `ui/`, `i18n/`) une fonctionnalité. Ceux qui écrivent ce code, des agents pour la plupart, suivent une règle qui échoue plus sûrement qu'un paragraphe.
 
-L'application garde donc la forme qu'elle avait déjà, **un cœur de calculs purs entouré d'entrées-sorties**, et la dit en une règle : **un import ne va que vers le bas**. `pnpm lint` la vérifie (`eslint.config.js`, par `@typescript-eslint/no-restricted-imports`, déjà installée), et `src/server/testing/boundaries-lint.test.ts` essaie chaque frontière sur cette configuration.
+L'application garde donc la forme qu'elle avait déjà, **un cœur de calculs purs entouré d'entrées-sorties**, et la dit en une règle : **un import ne va que vers le bas**. `pnpm lint` la vérifie (`eslint.config.js`, par deux règles déjà installées : `@typescript-eslint/no-restricted-imports` pour les imports statiques, `no-restricted-syntax` pour les `import('…')` dynamiques), et `src/server/testing/boundaries-lint.test.ts` essaie chaque frontière sur cette configuration.
 
 ## Les niveaux
 
@@ -33,7 +33,7 @@ La règle est posée sur le code tel qu'il est : 25 imports la contredisent, tou
 - **L'architecture hexagonale avec ses dossiers (`ports/`, `adapters/`, `use-cases/`), clean ou onion** — écartées : une seule source (Dolt), une seule sortie (HTTP), aucune écriture. Le seul port utile existe déjà (`DoltClient`, que les tests remplacent). Des couches et des convertisseurs en plus doubleraient les fichiers de chaque fonctionnalité sans rien protéger.
 - **Le DDD tactique (agrégats, repositories)** — écarté : sans écriture, il n'y a pas d'invariant à garder. Le vocabulaire commun, lui, est dans `CONTEXT.md`.
 - **SOLID comme règle** — écarté : ces principes visent des classes, et le code est fait de fonctions et de modules. Deux restent comme repères : un module porte un terme de `CONTEXT.md`, et le domaine n'importe pas d'entrées-sorties.
-- **Un outil dédié aux frontières (eslint-plugin-boundaries, dependency-cruiser)** — écarté pour l'instant : une dépendance de plus, quand une règle déjà installée suffit. Sa limite : elle lit le texte de l'import (`../pages/Page`), pas le fichier qu'il désigne. À reprendre si le dépôt adopte des alias de chemin, ou s'il faut régler les imports entre fonctionnalités.
+- **Un outil dédié aux frontières (eslint-plugin-boundaries, dependency-cruiser)** — écarté pour l'instant : une dépendance de plus, quand des règles déjà installées suffisent. Leur limite : elles lisent le texte de l'import (`../pages/Page`), pas le fichier qu'il désigne. À reprendre si le dépôt adopte des alias de chemin, ou s'il faut régler les imports entre fonctionnalités.
 - **Regrouper les fonctionnalités sous `src/web/features/`, ou le domaine en sous-dossiers** — écarté : des centaines d'imports à réécrire, alors que les listes de `eslint.config.js` disent déjà le niveau de chaque dossier.
 - **Un commentaire `eslint-disable` sur chaque écart connu** — écarté : 25 lignes de plus dans 19 fichiers. Le fichier de suppressions d'ESLint les tient en un seul endroit.
 

@@ -34,8 +34,8 @@ const FIXED_FOLDER_FORMS = [
 //   src/server/  routes et assemblage (api.ts, server.ts, cli.ts, live/)  →  services  →  dolt/
 //   src/web/     assemblage (main.tsx, App.tsx, routes.tsx)  →  pages/  →  fonctionnalités  →  data/  →  socle
 // Un nouveau dossier de src/web s'inscrit dans l'une des deux listes ci-dessous (`boundaries-lint.test.ts` le réclame).
-// La règle lit le texte de l'import (`../pages/Page`), pas le fichier qu'il désigne : un alias de chemin lui échapperait (le dépôt n'en a pas), et elle prendrait
-// pour une fonctionnalité le sous-dossier voisin qui en porterait le nom.
+// La règle lit le texte de l'import (`../pages/Page`), statique ou dynamique (`import('…')`), pas le fichier qu'il désigne : un alias de chemin lui échapperait (le
+// dépôt n'en a pas), et elle prendrait pour une fonctionnalité le sous-dossier voisin qui en porterait le nom.
 // Les tests et leurs outils n'y sont pas soumis. Les écarts qui existaient à l'adoption sont dans `eslint-suppressions.json`, qui ne fait que diminuer :
 // après en avoir corrigé un, `pnpm lint --prune-suppressions`.
 const SERVER_SERVICES = ['projects', 'metrics', 'chronology'];
@@ -43,46 +43,50 @@ const WEB_FEATURES = ['kanban', 'epics', 'metrics', 'issue', 'evening', 'weekly'
 const WEB_BASE = ['ui', 'lib', 'design', 'theme', 'shortcuts', 'markdown', 'i18n'];
 const TEST_CODE = ['src/**/*.test.{ts,tsx}', 'src/**/testing/**', 'src/web/test/**'];
 
+// Ce qu'un import ne doit pas désigner se dit par une expression régulière sur son texte. Trois formes suffisent.
+/** Remonter, puis entrer dans l'un de ces dossiers : `../pages/Page`, `../../pages/Page`. Pas `./metrics/core` (un sous-dossier), ni `../../domain/metrics` (un module). */
+const into = (dirs) => new RegExp(`^(\\.\\./)+(.+/)?(${dirs.join('|')})/.+`);
+/** Remonter jusqu'à l'un de ces fichiers, sans entrer nulle part : `../api`, `../../api`. Pas `../../shared/api`, le contrat que tout le serveur lit. */
+const upTo = (files) => new RegExp(`^(\\.\\./)+(${files.join('|')})$`);
+/** Un paquet et ses sous-chemins : `react`, `react/jsx-runtime`, `fs/promises`. Pas `../domain/statuses`, bien que `domain` soit aussi un module de Node. */
+const packages = (names) => new RegExp(`^(${names.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')})(/|$)`);
+
+/** Ce qu'une zone n'importe pas, et la phrase que lit celui qui l'a importé. */
+const refuse = (targets, text) => ({ targets, message: `Frontière entre couches (ADR 0021) : ${text}` });
+
+const NO_WEB = refuse([into(['web']), packages(['react', 'react-dom', 'react-router', '@tanstack'])], "rien ici ne dépend de l'interface (src/web, React).");
+// Node avec son préfixe (`node:fs`) ou sans (`fs`, `child_process`) : `builtinModules` donne les noms sans préfixe.
+const NO_SERVER = refuse(
+  [into(['server']), /^node:/, packages(['fastify', '@fastify', ...builtinModules.filter((name) => !name.startsWith('node:'))])],
+  'rien ici ne dépend du serveur (src/server, Node, Fastify).',
+);
+const NO_DOMAIN = refuse([into(['domain'])], "src/shared n'importe rien de src/, pas même un type : une forme que le serveur et l'interface échangent se déclare ici.");
+const NO_ROUTES = refuse([upTo(['api', 'server', 'cli']), into(['live'])], "un service ou une lecture Dolt n'importe ni les routes ni l'assemblage du serveur.");
+const NO_SERVICES = refuse([into(SERVER_SERVICES)], "une lecture Dolt n'importe pas les services.");
+const NO_ASSEMBLY = refuse([upTo(['App', 'main', 'routes'])], "seul l'assemblage (main.tsx, App.tsx, routes.tsx) importe l'assemblage.");
+const NO_PAGES = refuse([into(['pages'])], "une page compose des fonctionnalités, jamais l'inverse : ce qu'elle partage descend dans le socle.");
+const NO_FEATURES = refuse([into(WEB_FEATURES)], "data/ et le socle n'importent aucune fonctionnalité : ce qu'elles partagent descend ici.");
+const NO_DATA = refuse([into(['data'])], "le socle n'importe pas data/ : un composant qui lit l'API est dans une fonctionnalité.");
+// Les adresses sont à la racine de l'interface et tout les importe : d'elles, un dossier se nomme `./kanban/…`, que les refus ci-dessus (`../…`) ne voient pas.
+const NO_SIBLING = refuse([/^\.\//], "paths.ts, que toute l'interface importe, n'importe rien d'elle.");
+
 /**
- * Les imports qui remontent puis entrent dans l'un de ces dossiers : `../pages/Page`, `../../pages/Page`. Pas `./metrics/core`, le sous-dossier d'un autre
- * dossier (`i18n/catalog/metrics/`), ni `../../domain/metrics`, un module et non un dossier.
+ * Les fichiers d'une zone et ce qu'ils n'importent pas. Deux règles lisent les mêmes refus : la première les imports statiques (`import`, `export … from`), la
+ * seconde les imports dynamiques (`import('…')`), que la première ne lit pas. `require` est déjà refusé partout (`@typescript-eslint/no-require-imports`).
+ * ESLint ne garde, pour un fichier, que la dernière zone qui le nomme : dans la liste plus bas, elles vont de la plus large à la plus précise, et chacune redit ce
+ * que la précédente interdit.
  */
-const into = (dirs) => dirs.map((dir) => `../**/${dir}/**`);
-/**
- * Ce qu'une zone n'importe pas, et la phrase que lit celui qui l'a importé : des motifs (`group`) et, au besoin, des modules nommés exactement (`names`).
- */
-const refuse = (group, text, names = []) => {
-  const message = `Frontière entre couches (ADR 0021) : ${text}`;
-  return { pattern: { group, message }, paths: names.map((name) => ({ name, message })) };
+const zone = (files, ...refusals) => {
+  const refused = refusals.flatMap(({ targets, message }) => targets.map((target) => ({ regex: target.source, message })));
+  return {
+    files,
+    ignores: TEST_CODE,
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: refused }],
+      'no-restricted-syntax': ['error', ...refused.map(({ regex, message }) => ({ selector: `ImportExpression[source.value=/${regex}/i]`, message }))],
+    },
+  };
 };
-/**
- * Les modules de Node écrits sans préfixe (`fs`, `fs/promises`, `child_process`), que `node:*` ne voit pas. Par leur nom exact, jamais par motif : `domain` en est
- * un, et le motif `domain` refuserait `../domain/statuses`.
- */
-const NODE_UNPREFIXED = builtinModules.filter((name) => !name.startsWith('node:'));
-
-const NO_WEB = refuse([...into(['web']), 'react', 'react-dom', 'react-dom/*', 'react-router', '@tanstack/*'], "rien ici ne dépend de l'interface (src/web, React).");
-const NO_SERVER = refuse([...into(['server']), 'node:*', 'fastify', '@fastify/*'], 'rien ici ne dépend du serveur (src/server, Node, Fastify).', NODE_UNPREFIXED);
-const NO_DOMAIN = refuse(into(['domain']), "src/shared n'importe rien de src/, pas même un type : une forme que le serveur et l'interface échangent se déclare ici.");
-// `../api`, et non `**/api` : `../../shared/api` est le contrat, que tout le serveur lit.
-const NO_ROUTES = refuse(['../api', '../server', '../cli', ...into(['live'])], "un service ou une lecture Dolt n'importe ni les routes ni l'assemblage du serveur.");
-const NO_SERVICES = refuse(into(SERVER_SERVICES), "une lecture Dolt n'importe pas les services.");
-const NO_ASSEMBLY = refuse(['../**/App', '../**/main', '../**/routes'], "seul l'assemblage (main.tsx, App.tsx, routes.tsx) importe l'assemblage.");
-const NO_PAGES = refuse(into(['pages']), "une page compose des fonctionnalités, jamais l'inverse : ce qu'elle partage descend dans le socle.");
-const NO_FEATURES = refuse(into(WEB_FEATURES), "data/ et le socle n'importent aucune fonctionnalité : ce qu'elles partagent descend ici.");
-const NO_DATA = refuse(into(['data']), "le socle n'importe pas data/ : un composant qui lit l'API est dans une fonctionnalité.");
-
-/**
- * Les fichiers d'une zone et ce qu'ils n'importent pas. ESLint ne garde, pour un fichier, que la dernière zone qui le nomme : dans la liste plus bas, elles
- * vont de la plus large à la plus précise, et chacune redit ce que la précédente interdit.
- */
-const zone = (files, ...refusals) => ({
-  files,
-  ignores: TEST_CODE,
-  rules: {
-    '@typescript-eslint/no-restricted-imports': ['error', { patterns: refusals.map((refusal) => refusal.pattern), paths: refusals.flatMap((refusal) => refusal.paths) }],
-  },
-});
 const inServer = (dirs) => dirs.map((dir) => `src/server/${dir}/**/*.ts`);
 const inWeb = (dirs) => dirs.map((dir) => `src/web/${dir}/**/*.{ts,tsx}`);
 
@@ -99,8 +103,7 @@ const BOUNDARIES = [
   zone(inWeb(WEB_FEATURES), NO_SERVER, NO_ASSEMBLY, NO_PAGES),
   zone(inWeb(['data']), NO_SERVER, NO_ASSEMBLY, NO_PAGES, NO_FEATURES),
   zone(inWeb(WEB_BASE), NO_SERVER, NO_ASSEMBLY, NO_PAGES, NO_FEATURES, NO_DATA),
-  // Les adresses sont à la racine de l'interface et tout les importe : d'elles, un dossier se nomme `./kanban/…`, que les refus ci-dessus (`../…`) ne voient pas.
-  zone(['src/web/paths.ts'], NO_SERVER, refuse(['./**'], "paths.ts, que toute l'interface importe, n'importe rien d'elle.")),
+  zone(['src/web/paths.ts'], NO_SERVER, NO_SIBLING),
 ];
 
 export default tseslint.config(
