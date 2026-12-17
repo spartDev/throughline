@@ -11,6 +11,8 @@ export type TicketId = string;
 export interface StatusSnapshot {
   status: string;
   at: Date;
+  /** À date égale, rang du commit dans la lignée. Le premier à cette date n’en a pas (ADR 0020). */
+  order?: number;
   /**
    * Les critères d'acceptation du ticket sont-ils renseignés (autre chose que des blancs) dans ce même instantané ? Absent quand l'historique ne le dit pas :
    * une base dont le schéma n'a pas leur colonne, ou un commit d'avant elle. Seule l'Intention écrite le lit (`writtenIntentOf`) ; il ne date rien.
@@ -23,6 +25,9 @@ export interface DependencyHistory {
   target: TicketId;
   addedAt: Date;
   removedAt?: Date;
+  /** Même départage qu’à la date d’un instantané de statut (StatusSnapshot.order). */
+  addedOrder?: number;
+  removedOrder?: number;
   /**
    * Le `created_at` de la ligne de la dépendance, que bd écrit à la pose ; absent quand l'historique ne le donne pas (le lecteur ne
    * le relève que pour les liens d'Abandon). `addedAt` est le commit qui voit la dépendance le premier : un commit de lot de bd,
@@ -244,7 +249,7 @@ function periods(transitions: Transition[], matches: (status: string) => boolean
  * `toTransitions`) : elles ne mesurent aucune durée. Elles servent à situer deux tickets l'un par rapport à l'autre, là où
  * la borne de l'un ne dit rien de l'autre (le Bug d'origine, `analyzeFailures`).
  */
-export function recordedTransitions(snapshots: readonly StatusSnapshot[]): Transition[] {
+export function recordedTransitions(snapshots: readonly StatusSnapshot[]): StatusSnapshot[] {
   return snapshots.filter((snapshot, index) => snapshots[index - 1]?.status !== snapshot.status);
 }
 

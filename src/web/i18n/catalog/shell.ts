@@ -316,6 +316,15 @@ const fr = {
     /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
     link: 'Barrière',
   },
+  /** Demande de décision du Brief et de la File (ADR 0020). Le contenu du ticket reste dans sa langue. */
+  decisionQuestion: {
+    missing: 'Question non renseignée',
+    invalid: 'Demande illisible',
+    structured: 'Demande structurée',
+    barrier: 'Raison de la Barrière humaine',
+    options: (count: string, n: number) => n >= 2 ? `${count} options` : `${count} option`,
+    recommended: 'Option recommandée',
+  },
   /** Le Brief de l'accueil. Une validation de plus de 24 h n'est connue que par sa ligne : si des lignes manquent, ce nombre est un minimum. */
   brief: {
     greeting: (hour: number): string => (hour < 18 ? 'Bonjour' : 'Bonsoir'),
@@ -334,7 +343,6 @@ const fr = {
     title: 'À vous de décider',
     requests: (count: string, n: number, partial: boolean) => `${partial ? 'Au moins ' : ''}${count} ${n === 1 ? 'demande' : 'demandes'}`,
     overdueSuffix: ', soit plus de 24 h',
-    questionMissing: 'Question indisponible dans le Brief',
     more: (count: string, n: number) => n === 1 ? 'Une autre demande' : `${count} autres demandes`,
     attention: {
       title: 'Votre attention',
@@ -729,6 +737,14 @@ const en: typeof fr = {
     placed: (age: string, dated: boolean) => (dated ? `placed on ${age}` : `placed ${age}`),
     link: 'Barrier',
   },
+  decisionQuestion: {
+    missing: 'Question not provided',
+    invalid: 'Unreadable request',
+    structured: 'Structured request',
+    barrier: 'Human Barrier reason',
+    options: (count, n) => n === 1 ? '1 option' : `${count} options`,
+    recommended: 'Recommended option',
+  },
   brief: {
     greeting: (hour) => (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'),
     computedToday: (time) => `computed at ${time}`,
@@ -746,7 +762,6 @@ const en: typeof fr = {
     title: 'Yours to decide',
     requests: (count, n, partial) => `${partial ? 'At least ' : ''}${count} ${n === 1 ? 'request' : 'requests'}`,
     overdueSuffix: ', over 24 hours',
-    questionMissing: 'Question unavailable in the brief',
     more: (count, n) => n === 1 ? 'One more request' : `${count} more requests`,
     attention: {
       title: 'Your attention',

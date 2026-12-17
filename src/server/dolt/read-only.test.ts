@@ -613,6 +613,7 @@ describe('assertReadOnly', () => {
       ['dolt_diff_summary, en majuscules et entre accents graves', "select * from `DOLT_DIFF_SUMMARY`('abc', 'HEAD')"],
       // `lower` : la comparaison de `to_table_name` sans tenir compte de la casse (bdesk-38k.74 round 3, R1).
       ['lower', "select count(*) as c from dolt_schema_diff('abc', 'WORKING') s where lower(s.to_table_name) = 'dolt_nonlocal_tables'"],
+      ['octet_length, la taille de la demande (ADR 0020)', "select octet_length(json_extract(metadata, '$.throughline_decision')) from issues as of 'HEAD'"],
       // L'Outcome visé des Epics (ADR 0009) : Dolt lit le JSON des métadonnées, l'app ne reçoit qu'un texte.
       ['json_extract, json_type et json_unquote', "select json_unquote(json_extract(metadata, '$.outcome')) as o from issues where json_type(json_extract(metadata, '$.outcome')) = 'STRING'"],
     ])('laisse passer l’appel de la liste blanche : %s', (_label, sql) => {
@@ -628,7 +629,7 @@ describe('assertReadOnly', () => {
           return err as Error;
         }
       })();
-      for (const name of ['database', 'hashof', 'lag', 'count', 'sleep', 'lower', 'json_extract', 'json_type', 'json_unquote', 'dolt_log', 'dolt_schema_diff', 'dolt_diff_summary', 'dolt_diff_stat']) {
+      for (const name of ['database', 'hashof', 'lag', 'count', 'sleep', 'lower', 'json_extract', 'json_type', 'json_unquote', 'octet_length', 'dolt_log', 'dolt_schema_diff', 'dolt_diff_summary', 'dolt_diff_stat']) {
         expect(error?.message, name).toContain(name);
       }
     });

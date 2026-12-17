@@ -3,6 +3,7 @@
  * Types seulement : aucun code d'exécution, importable des deux côtés.
  */
 import type { BriefActions } from '../domain/brief';
+import type { DecisionQuestion } from '../domain/decisionQueue';
 import type { ProjectLearning } from '../domain/weekly';
 import type { Learning } from '../domain/learning';
 import type { Outcome, OutcomeRow } from '../domain/outcomes';
@@ -421,6 +422,8 @@ export type DecisionLoadState = 'under' | 'at' | 'over' | 'unknown';
 export interface DecisionQueueItem {
   project: string;
   ticket: SignalTicket;
+  /** Déclaration de l’orchestrateur ou raison de Barrière datée (ADR 0020). Absente sans source. */
+  decision?: DecisionQuestion;
   /**
    * Le début de son attente, celui de sa durée et de l'ordre : son entrée dans le séjour courant À valider ; ou, quand une Barrière humaine retenait déjà le
    * ticket à cette entrée (ou avait été levée une minute au plus avant), le début de ce maintien, borné à la dernière sortie d'À valider et à la dernière

@@ -1,0 +1,32 @@
+{
+  "throughline_decision": {
+    "version": 1,
+    "question": "Comment présenter les lots incomplets ?",
+    "requestedAt": "2026-12-16T08:15:00Z",
+    "options": [
+      {
+        "id": "tri",
+        "label": "Les placer en tête",
+        "consequence": "Le contrôle démarre plus tôt."
+      },
+      {
+        "id": "vue",
+        "label": "Créer une vue dédiée",
+        "consequence": "Il faudra ouvrir une autre page."
+      },
+      {
+        "id": "etat",
+        "label": "Garder le tri actuel",
+        "consequence": "Des lots peuvent être oubliés."
+      }
+    ],
+    "recommendation": {
+      "optionId": "tri",
+      "reason": "Le contrôle reste sur la même page."
+    },
+    "provided": [
+      { "type": "observation", "label": "Essai de tri", "reference": "essai-12" }
+    ],
+    "missing": ["Retour du second atelier"]
+  }
+}
