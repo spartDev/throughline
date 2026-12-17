@@ -5,13 +5,14 @@ import { projectOrigin } from '../../shared/project-origin';
 import { projectReason } from '../../shared/project-reasons';
 import { ReadAborted } from '../abort';
 import type { Config } from '../config';
-import { type DoltClient, type DoltDatabase, DoltNotFoundError, DoltQueryError, withOptions } from '../dolt/client';
-import { type ProjectHistory, readTicketHistories } from '../dolt/history';
+import { type DoltClient, type DoltDatabase, DoltNotFoundError, DoltQueryError, queryAll, withOptions } from '../dolt/client';
+import { hasCommittedHistorySchema, type ProjectHistory, readHistory, UNCOMMITTED_HISTORY_SCHEMA_SQL } from '../dolt/history';
 import { readLearning, readProjectLearning, readProjectOutcomes } from '../dolt/learning';
-import { type IssueBase, readHead, readIssueBase, readIssueParts } from '../dolt/reader';
+import { asText, HEAD_SQL, type IssueBase, readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
 import { type Discovery, type DiscoveredProject, discoverProjects, reasonOf } from './discovery';
 import { databaseFingerprint } from './fingerprint';
+import type { HistoryCache } from './history-cache';
 import { buildIssueDetail, buildIssues } from './issues';
 
 export class ProjectNotFoundError extends Error {
@@ -91,8 +92,14 @@ export interface ProjectService {
   learning(projectId: string, issueId: string, options?: ReadOptions): Promise<LearningResponse['learning']>;
   /** Suivi des Outcomes visés du Projet, à la demande (ADR 0019). */
   outcomes(projectId: string, options?: ReadOptions): Promise<ProjectOutcomesResponse>;
-  /** Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`). */
-  histories(projectId: string, options?: ReadOptions): Promise<ProjectHistory>;
+  /**
+   * Historique complet des tickets, pour `analyzeFlow`, avec les statuts que le Projet déclare, lus dans le même processus (`ProjectHistory`).
+   *
+   * `head` : le Dernier commit que l'appelant vient de lire (par `head`, plus bas), celui sous lequel il garde son analyse. Avec lui, et un cache de l'historique
+   * (`ProjectServiceOptions.historyCache`, ADR 0022), l'historique gardé pour ce commit est rendu sans lancer un seul processus `dolt` ; sinon il
+   * est lu, puis gardé pour le lancement suivant. Sans lui, il est toujours lu, et jamais gardé. Ce qui est rendu ne doit pas être modifié.
+   */
+  histories(projectId: string, options?: ReadOptions & { head?: string }): Promise<ProjectHistory>;
   /**
    * Hash du dernier commit Dolt du Projet : change à chaque commit, donc clé d'invalidation des calculs. Lecture de la voie `light`, qui ne fait pas la
    * queue derrière les autres (voir `QueryOptions.lane`) : quelques dizaines de millisecondes. Un demandeur qui part (`options.signal`) est libéré aussitôt
@@ -117,6 +124,11 @@ export interface ProjectServiceOptions {
    * échoué. 0 : aucun délai.
    */
   rescanIntervalMs?: number;
+  /**
+   * Où garder l'historique des Projets d'un lancement à l'autre (ADR 0022). Absent (le défaut) : rien n'est gardé ni relu, chaque
+   * `histories` lit Dolt. Seule la CLI en donne un (`cli.ts`) : un service construit ailleurs, un essai par exemple, n'écrit rien chez l'utilisateur.
+   */
+  historyCache?: HistoryCache;
 }
 
 /** Les rescans rapprochés partagent le même résultat : chacun lance un processus dolt par Projet. */
@@ -146,7 +158,7 @@ interface Scan {
 
 export function createProjectService(
   config: Config,
-  { dolt = createCheckedDoltClient(), rescanIntervalMs = RESCAN_MIN_INTERVAL_MS }: ProjectServiceOptions = {},
+  { dolt = createCheckedDoltClient(), rescanIntervalMs = RESCAN_MIN_INTERVAL_MS, historyCache }: ProjectServiceOptions = {},
 ): ProjectService {
   /** Le dernier scan lancé, achevé ou non, qu'il ait réussi ou échoué (voir `discover`). */
   let latest: Scan | undefined;
@@ -308,13 +320,63 @@ export function createProjectService(
 
     // L'historique est lu par la voie des analyses : il se partage entre toutes les requêtes du Projet (cache par HEAD) et ne doit
     // pas faire la queue derrière les fiches (voir `QueryOptions.lane`).
-    histories: (projectId, { signal } = {}) => read(projectId, (db) => readTicketHistories(withOptions(db, { lane: 'analysis' })), { signal }),
+    histories: (projectId, { signal, head } = {}) =>
+      read(
+        projectId,
+        async (db) => {
+          // Gardé pour cette base à ce Dernier commit (ADR 0022) : aucun processus dolt. Rien n'est lu dans la base, donc rien de ce qu'elle porte n'est
+          // exécuté ; rien n'y est vérifié non plus (le HEAD de l'appelant ne lit aucune table) : c'est la lecture suivante d'une table qui le sera.
+          const kept = head === undefined ? undefined : await historyCache?.read(db.dir, head);
+          if (signal?.aborted) throw new ReadAborted(); // parti pendant la lecture du fichier, qui ne s'interrompt pas
+          if (kept) return kept;
+          const analysis = withOptions(db, { lane: 'analysis' });
+          if (!historyCache || head === undefined) return (await readHistory(analysis)).history;
+          // L'historique se lit avec les colonnes du working set, que le Dernier commit ne dit pas (`UNCOMMITTED_HISTORY_SCHEMA_SQL`) : une lecture faite pendant
+          // qu'elles ne sont pas les siennes ne se garde pas sous lui. Elles sont relevées avant la lecture, qui ne part qu'une fois ce relevé rendu, puis après elle
+          // (`isStillAt`). Lancé en même temps qu'elle, le relevé pourrait attendre sa place pendant que la lecture part sans une colonne, et ne voir que le
+          // schéma revenu : il la précède donc, au prix d'une lecture légère avant une lecture qui coûte des secondes. Il prend la voie de l'historique, dont il
+          // est la première lecture : sur la voie `light`, les relevés de tous les Projets feraient la queue devant leurs historiques, avec les lectures du HEAD.
+          // Un échec de ce relevé ne dit rien : rien ne sera gardé, et l'historique est lu quand même. Sauf pour un demandeur parti pendant qu'il durait, que
+          // le relevé ait échoué par son départ ou par autre chose : l'abandon l'emporte, et l'historique n'est pas lu pour lui.
+          const committedBefore = await analysis.query(UNCOMMITTED_HISTORY_SCHEMA_SQL).then(hasCommittedHistorySchema).catch(() => false);
+          if (signal?.aborted) throw new ReadAborted();
+          const { history, boundToReadTime, latestCommitAt } = await readHistory(analysis);
+          const keepable = committedBefore && latestCommitAt && !boundToReadTime;
+          if (keepable && (await isStillAt(db, head))) historyCache.write(db.dir, head, history, latestCommitAt);
+          return history;
+        },
+        { signal },
+      ),
 
     // Le sondage du direct (bdesk-38k.8) lit le HEAD de chaque Projet suivi toutes les quelques secondes : un Projet que le
     // dernier scan connaît et dit lisible n'est pas redécouvert à cause de l'âge du scan (ce serait un processus dolt par
     // Projet, tous les Projets lus pour sonder un seul). Un Projet inconnu ou illisible est cherché comme pour toute lecture.
     head: (projectId, { signal } = {}) => read(projectId, readHead, { signal, lookupMaxAgeMs: Number.POSITIVE_INFINITY }),
   };
+}
+
+/**
+ * Le Dernier commit de la base est-il encore `head`, une fois l'historique lu ? L'historique se lit en plusieurs processus, chacun dans l'état de la
+ * base à son départ : un commit arrivé depuis que l'appelant a lu `head` a pu entrer dans l'un et pas dans l'autre. En mémoire, l'erreur ne dure
+ * pas (la demande suivante lit un autre HEAD et relit tout) ; gardé sur disque sous `head`, cet historique serait resservi tel quel le jour où la
+ * base revient à ce commit (un `reset`, une sauvegarde restaurée). On ne garde donc que ce qui a été lu entre deux lectures du même HEAD : une
+ * lecture légère de plus (voie `light`), après une lecture qui a coûté des secondes.
+ *
+ * Dans le même processus, le schéma que l'historique lit dans le working set : il doit être encore celui du Dernier commit, comme avant la
+ * lecture (`UNCOMMITTED_HISTORY_SCHEMA_SQL`, `histories`). Un changement de schéma arrivé pendant la lecture n'a pas pu entrer dans une partie
+ * de l'historique sans être vu ici ; seul un schéma changé puis remis tel quel entre les deux relevés leur échappe.
+ *
+ * Un échec de cette lecture ne dit rien : rien n'est gardé, et l'historique lu est rendu quand même. Seul un abandon du demandeur passe
+ * (`ReadAborted`), comme partout.
+ */
+async function isStillAt(db: DoltDatabase, head: string): Promise<boolean> {
+  try {
+    const [heads = [], schema = []] = await queryAll(db, [HEAD_SQL, UNCOMMITTED_HISTORY_SCHEMA_SQL], { lane: 'light' });
+    return asText(heads[0]?.head) === head && hasCommittedHistorySchema(schema);
+  } catch (err) {
+    if (err instanceof ReadAborted) throw err;
+    return false;
+  }
 }
 
 /** Le Projet tel que l'API l'expose : sans l'emplacement interne de la base. */

@@ -124,9 +124,25 @@ export interface ReadHistoryOptions {
    * L'instant de la lecture (défaut : l'horloge de la machine) : un commit daté après lui l'est forcément à tort (`ascendingDates`).
    * Les dates rendues en dépendent, donc le cache par HEAD des métriques et des Chronologies n'est pas une fonction du seul HEAD : si
    * l'horloge de la machine est en retard au moment d'une lecture, les commits récents restent ramenés à cet instant jusqu'au commit
-   * suivant ou au redémarrage (l'erreur est celle de l'horloge, pas davantage).
+   * suivant ou au redémarrage (l'erreur est celle de l'horloge, pas davantage). Le cache disque, lui, survit au redémarrage : il ne garde
+   * pas une telle lecture (`HistoryReading.boundToReadTime`, ADR 0022).
    */
   now?: () => Date;
+}
+
+/** Une lecture de l'historique d'un Projet, et ce qu'elle dit de sa propre durée de validité (`readHistory`). */
+export interface HistoryReading {
+  history: ProjectHistory;
+  /**
+   * La date la plus tardive des commits de la lignée, telle qu'enregistrée ; absente d'une lignée sans commit, qu'aucune base réelle ne rend (un
+   * `dolt init` en fait un) et qui ne se garde pas. Tant que l'horloge ne l'a pas atteinte, un commit est daté après l'instant de la lecture :
+   * `ascendingDates` le ramène au plus à cet instant, et la même base, au même Dernier commit, rend d'autres dates d'une lecture à l'autre. À partir
+   * d'elle, l'instant de la lecture ne sert plus : l'historique est fonction du seul Dernier commit. Le cache disque ne garde qu'une lecture faite à
+   * partir de cet instant, et ne la rend qu'à partir de lui : une horloge peut reculer d'un lancement à l'autre (`projects/history-cache.ts`, ADR 0022).
+   */
+  latestCommitAt?: Date;
+  /** Cette lecture a eu lieu avant `latestCommitAt` : ses dates sont celles de son instant, et elle ne se garde pas. */
+  boundToReadTime: boolean;
 }
 
 async function readHistoryRows(db: DoltDatabase) {
@@ -158,8 +174,17 @@ async function readHistoryRows(db: DoltDatabase) {
  * d'une machine peut reculer ou avancer, et un commit vient quand même après les précédents. Les statuts de tous les tickets et les
  * dépendances lisent ainsi des dates qui respectent l'ordre des commits, ce que la borne par ticket du domaine ne fait pas. Aucune date
  * de commit n'y est postérieure à l'instant de la lecture, relevé une fois les commits lus.
+ *
+ * Ce que rend cette lecture se garde sur disque d'un lancement à l'autre, par Dernier commit (ADR 0022) : qui change ce qu'elle rend pour une même
+ * base (une requête, l'assemblage, un champ de `TicketHistory`) monte `HISTORY_CACHE_VERSION` (`projects/history-cache.ts`), sans quoi les
+ * historiques déjà gardés resteraient ceux de l'ancienne lecture jusqu'au commit suivant de chaque Projet. `history-cache.guard.test.ts` le rappelle.
  */
-export async function readTicketHistories(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<ProjectHistory> {
+export async function readTicketHistories(db: DoltDatabase, options: ReadHistoryOptions = {}): Promise<ProjectHistory> {
+  return (await readHistory(db, options)).history;
+}
+
+/** `readTicketHistories`, avec ce que la lecture dit de sa durée de validité (`HistoryReading`) : ce que lit `ProjectService.histories`, qui la garde sur disque. */
+export async function readHistory(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<HistoryReading> {
   // Un statut peut avoir été commité après la lecture de la lignée. Relire une fois l’ensemble, liens compris.
   const first = await readHistoryRows(db);
   const retry = first.statusChanges.some((row) => row.commit_hash && !first.positions.has(asText(row.commit_hash)));
@@ -176,7 +201,12 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
       recordedCommits.push({ hash, at: parseDoltDate(row.changed_at) });
     }
   }
-  const commits = ascendingDates(recordedCommits, now());
+  const readAt = now();
+  const commits = ascendingDates(recordedCommits, readAt);
+  // Sans commit daté après l'instant de la lecture, `ascendingDates` ne se sert pas de cet instant : toute lecture faite à partir de la date du commit
+  // le plus tardif rend les mêmes dates. Les commits connus des seuls statuts comptent : leurs dates sont corrigées avec celles de la lignée.
+  const latest = recordedCommits.reduce((latest, commit) => Math.max(latest, commit.at.getTime()), Number.NEGATIVE_INFINITY);
+  const boundToReadTime = latest > readAt.getTime();
   const snapshots = new Map<string, StatusSnapshot[]>();
   const recreations = new Map<string, string>(); // tickets recréés : le commit où commence leur vie actuelle
   for (const row of statusChanges) {
@@ -217,8 +247,24 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
   });
   const declaredStatuses = toDeclaredStatuses(declared);
   if (declaredStatuses.handoff.length > 0 || declaredStatuses.others.length > 0) histories.declaredStatuses = declaredStatuses;
-  return histories;
+  return { history: histories, boundToReadTime, ...(recordedCommits.length > 0 && { latestCommitAt: new Date(latest) }) };
 }
+
+/**
+ * Ce que l'historique tire du working set, et non du Dernier commit : ses colonnes. `dolt_history_issues` et `dolt_history_dependencies` montrent chaque commit avec les
+ * colonnes que `issues` et `dependencies` ont dans le working set (`readStatusChanges`, `dependencyColumns`) : une colonne retirée sans commit (les critères d'acceptation,
+ * la date de pose d'un lien) manque alors à toute la lecture, sans que le Dernier commit ait bougé. Cette requête compte celles des deux tables dont le schéma du working
+ * set n'est pas celui du Dernier commit : à 0, la lecture est celle que ce commit détermine, et peut se garder sous lui (ADR 0022, `ProjectService.histories`).
+ *
+ * `dolt_schema_diff` compare deux racines sans résoudre aucun nom de table (`COMMIT_COMPARISON_FUNCTIONS`, `read-only.ts`). Il rend aussi les tables que `dolt_ignore`
+ * écarte des commits, qui diffèrent du Dernier commit tant qu'elles existent : seules comptent les deux tables que l'historique lit, sous leur nom d'avant ou d'après
+ * (une table renommée ou supprimée sans commit), sans égard pour la casse, comme Dolt les résout.
+ */
+export const UNCOMMITTED_HISTORY_SCHEMA_SQL = `select count(*) as changed from dolt_schema_diff('HEAD', 'WORKING') s
+  where lower(s.from_table_name) in ('issues', 'dependencies') or lower(s.to_table_name) in ('issues', 'dependencies')`;
+
+/** Ce que répond `UNCOMMITTED_HISTORY_SCHEMA_SQL` : aucune des tables que lit l'historique n'a, dans le working set, un autre schéma qu'au Dernier commit. */
+export const hasCommittedHistorySchema = (rows: Row[]): boolean => parseDoltInteger(rows[0]?.changed, 'changed') === 0;
 
 /**
  * Les changements de statut (`statusChangesSql`), avec la présence des critères d'acceptation quand le schéma a leur colonne. Ils se lisent d'abord avec elle : sur le

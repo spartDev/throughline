@@ -54,7 +54,8 @@ export function createChronologyService(projects: ProjectService, { graceMs = AN
     const entry = {
       head,
       analysis: new Flight(
-        (flightSignal) => projects.histories(projectId, { signal: flightSignal }).then((history) => analyzeChronologies(history, history.declaredStatuses ?? NO_DECLARED_STATUSES)),
+        // `head` : sous ce HEAD l'historique se garde d'un lancement à l'autre, et celui que les métriques ont lu sert ici sans être relu (ADR 0022).
+        (flightSignal) => projects.histories(projectId, { signal: flightSignal, head }).then((history) => analyzeChronologies(history, history.declaredStatuses ?? NO_DECLARED_STATUSES)),
         { graceMs },
       ),
     };
