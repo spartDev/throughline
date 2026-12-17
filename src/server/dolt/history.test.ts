@@ -882,7 +882,27 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
     });
   });
 
-  it('garde la date de `dolt_log` si le commit reste inconnu après une seule relecture de la lignée', async () => {
+  it('corrige ensemble les dates connues et tardives sans inventer de retrait du lien', async () => {
+    // Seul c0 est connu des liens. L’horloge recule après c0 puis après c2, et c5 est daté du futur.
+    const log = [4, 3, 4, 3, 3, 6].map((day, i) => ({ commit_hash: `c${i}`, date: `2026-10-0${day} 10:00:00.000` }));
+    const statuses = ['open', 'in_progress', 'in_review', 'in_integration', 'awaiting_human', 'closed'];
+    const db = fakeDb([
+      { match: /from issues/, rows: [{ id: 'a', issue_type: 'task' }] },
+      { match: /lag\(/, rows: log.map(({ commit_hash, date }, i) => ({ id: 'a', status: statuses[i], changed_at: date, restart: i === 0 ? 1 : 0, commit_hash })) },
+      { match: /select l\.commit_hash/, rows: log.slice(0, 1) },
+      columns(CURRENT_COLUMNS),
+      { match: /^select .* from dolt_history_dependencies$/s, rows: [{ commit_hash: 'c0', issue_id: 'a', depends_on_issue_id: 'b', type: 'blocks' }] },
+    ]);
+    const now = sinceDay('2026-10-05T12:00');
+    const [history] = await readTicketHistories(db, { now: () => now });
+    const third = sinceDay('2026-10-03T10:00');
+    expect(history?.statusSnapshots.map(({ at, order }) => [at, order])).toEqual([
+      [third, undefined], [third, 1], [third, 2], [third, 3], [third, 4], [now, undefined],
+    ]);
+    expect(history?.dependencies).toEqual([{ type: 'blocks', target: 'b', addedAt: third }]);
+  });
+
+  it('garde la date de `dolt_log` d’un statut tardif si elle respecte l’ordre après l’unique relecture', async () => {
     const db = fakeDb([
       { match: /from issues/, rows: [{ id: 'a', issue_type: 'task' }] },
       {

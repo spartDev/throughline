@@ -160,17 +160,23 @@ async function readHistoryRows(db: DoltDatabase) {
  * de commit n'y est postérieure à l'instant de la lecture, relevé une fois les commits lus.
  */
 export async function readTicketHistories(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<ProjectHistory> {
-  // Un statut peut avoir été commité après la lecture de la lignée. Relire une fois l’ensemble pour départager
-  // les changements à date égale sans inventer de retrait en prolongeant la lignée au-delà des dépendances lues.
-  // Si le commit reste inconnu, l’instantané garde la date brute de dolt_log (changed_at).
-  let rows = await readHistoryRows(db);
-  if (rows.statusChanges.some((row) => row.commit_hash && !rows.positions.has(asText(row.commit_hash)))) rows = await readHistoryRows(db);
-  const { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions } = rows;
-  const commits = ascendingDates(recordedCommits, now());
+  // Un statut peut avoir été commité après la lecture de la lignée. Relire une fois l’ensemble, liens compris.
+  const first = await readHistoryRows(db);
+  const retry = first.statusChanges.some((row) => row.commit_hash && !first.positions.has(asText(row.commit_hash)));
+  const { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions } = retry ? await readHistoryRows(db) : first;
 
-  // La requête des statuts suit les commits tous tickets confondus (seq desc). Si le décalage persiste,
-  // prolonger leur lignée d’un rang par commit, sans toucher à celle des dépendances.
-  const statusCommits = [...commits];
+  // Si le décalage persiste, la requête des statuts donne l’ordre des commits supplémentaires, tous tickets
+  // confondus (seq desc). Corriger les dates sur la lignée entière, même si l’horloge a reculé (ADR 0020).
+  const dependencyCommitCount = recordedCommits.length;
+  if (retry) {
+    for (const row of statusChanges) {
+      const hash = asText(row.commit_hash);
+      if (!hash || positions.has(hash)) continue;
+      positions.set(hash, recordedCommits.length);
+      recordedCommits.push({ hash, at: parseDoltDate(row.changed_at) });
+    }
+  }
+  const commits = ascendingDates(recordedCommits, now());
   const snapshots = new Map<string, StatusSnapshot[]>();
   const recreations = new Map<string, string>(); // tickets recréés : le commit où commence leur vie actuelle
   for (const row of statusChanges) {
@@ -181,14 +187,9 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
     if (restart && snapshots.has(id)) recreations.set(id, hash);
     const list = restart ? [] : (snapshots.get(id) ?? []);
     const criteria = parseDoltInteger(row.has_criteria, 'has_criteria'); // absent : l'historique ne dit rien des critères à ce commit
-    let index = positions.get(hash);
-    const at = index === undefined ? parseDoltDate(row.changed_at) : statusCommits[index]!.at;
-    if (hash && index === undefined) {
-      index = statusCommits.length;
-      positions.set(hash, index);
-      statusCommits.push({ hash, at });
-    }
-    const order = index === undefined ? undefined : orderAt(statusCommits, index);
+    const index = positions.get(hash);
+    const at = index === undefined ? parseDoltDate(row.changed_at) : commits[index]!.at;
+    const order = index === undefined ? undefined : orderAt(commits, index);
     list.push({
       status: asText(row.status),
       at,
@@ -198,7 +199,8 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
     snapshots.set(id, list);
   }
 
-  const dependencies = dependencyLifetimes(appearances, commits, recreations);
+  // Un commit connu des seuls statuts ne prouve aucun retrait de lien.
+  const dependencies = dependencyLifetimes(appearances, commits.slice(0, dependencyCommitCount), recreations);
   const labels = new Map<string, string[]>();
   for (const { issueId, label } of toLabelRecords(closureLabels)) labels.set(issueId, [...(labels.get(issueId) ?? []), label]);
 

@@ -160,7 +160,7 @@ describe.skipIf(!hasBinary('dolt'))('Demande de décision au Dernier commit (ADR
     }
   });
 
-  it('rattrape une lignée lue avant la sortie et le retour À valider dans la même seconde que la pose du lien', async () => {
+  it('rattrape une lignée lue avant la sortie et le retour À valider, même si l’horloge recule', async () => {
     const { base, projects, dir } = await atelier();
     base.sql(`
       insert into issues (id, title, created_at, updated_at) values ('a', 'A', '2026-10-01', '2026-10-01'), ('b', 'B', '2026-10-01', '2026-10-01');
@@ -211,21 +211,28 @@ describe.skipIf(!hasBinary('dolt'))('Demande de décision au Dernier commit (ADR
     base.sql(`
       insert into issues (id, title, created_at, updated_at) values ('z', 'Z', '2026-10-02', '2026-10-02');
       insert into dependencies values ('z', 'g', 'blocks', '2026-10-02')`);
-    for (const [day, before, after] of [[2, 'a', 'z'], [3, 'z', 'a']] as const) {
+    base.commit(2, 'Question sur Z');
+    // L’horloge revient au jour 1 pour tous les nouveaux statuts ou pour la seule Réouverture.
+    for (const { day, reopen, expected, before, after } of [
+      { day: 2, reopen: 2, expected: 2, before: 'a', after: 'z' },
+      { day: 1, reopen: 1, expected: 2, before: 'z', after: 'a' },
+      { day: 3, reopen: 3, expected: 3, before: 'z', after: 'a' },
+      { day: 3, reopen: 1, expected: 3, before: 'a', after: 'z' },
+    ]) {
       await yieldToEventLoop();
-      base.sql("update issues set status = 'closed' where id = 'g'");
-      base.commit(2, 'Clôture de la Barrière');
       const delayed = await db.query(COMMITS_SQL);
+      base.sql("update issues set status = 'closed' where id = 'g'");
+      base.commit(day, 'Clôture de la Barrière');
       base.sql(`update issues set status = 'in_progress' where id = ${sqlString(before)}`);
       base.commit(day, 'Sortie avant la Réouverture');
       base.sql("update issues set status = 'open' where id = 'g'; update issues set status = 'in_progress' where id = 'b'");
-      base.commit(day, 'Réouverture et sortie de B');
+      base.commit(reopen, 'Réouverture et sortie de B');
       base.sql(`update issues set status = 'in_progress' where id = ${sqlString(after)}`);
       base.commit(day, 'Sortie après la Réouverture');
       base.sql("update issues set status = 'awaiting_human' where id in ('a', 'b', 'z')");
       base.commit(day, 'Retour À valider');
 
-      const question = { source: 'barrier', id: 'g', question: 'Quel papier ?', requestedAt: `2026-10-0${day}T10:00:00.000Z` };
+      const question = { source: 'barrier', id: 'g', question: 'Quel papier ?', requestedAt: `2026-10-0${expected}T10:00:00.000Z` };
       expect.soft(await questions(delayed)).toStrictEqual({ [before]: question, b: question, [after]: undefined });
     }
   });
