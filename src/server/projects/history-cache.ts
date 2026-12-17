@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { DependencyHistory, StatusSnapshot, TicketHistory } from '../../domain/flow';
@@ -12,7 +12,8 @@ import { ensurePrivateDir, writeFileAtomically } from '../private-files';
  * La version de ce que le cache garde : la forme du fichier, et ce que la lecture de l'historique rend pour une même base (`readHistory`,
  * `dolt/history.ts`). Un fichier d'une autre version n'est pas lu, et le Projet est relu. À monter dès que l'une ou l'autre change : une requête
  * du lecteur, son assemblage, un champ de `TicketHistory`. Sans cela, un historique gardé par l'ancienne lecture serait servi jusqu'au commit
- * suivant de son Projet, donc indéfiniment pour un Projet qui ne bouge plus. `history-cache.guard.test.ts` échoue quand le lecteur change sans elle.
+ * suivant de son Projet, donc indéfiniment pour un Projet qui ne bouge plus. `history-cache.guard.test.ts` le rappelle : il échoue quand le lecteur
+ * change ce qu'il rend pour sa base factice, pas pour toute base (un changement qu'il ne voit pas demande la même montée).
  */
 export const HISTORY_CACHE_VERSION = 1;
 
@@ -20,19 +21,34 @@ export const HISTORY_CACHE_VERSION = 1;
  * L'historique des Projets gardé sur disque d'un lancement à l'autre (ADR 0022). Lire l'historique d'un Projet coûte des secondes et ne dépend que
  * de son Dernier commit ; le cache en mémoire des métriques et de la Chronologie repartait de rien à chaque lancement, et chacun relisait pour lui.
  *
- * Un fichier par base, celui du dernier Dernier commit gardé : rien ne s'accumule, et un commit de plus remplace le fichier. Il n'est rendu que pour
+ * Un fichier par base, celui du dernier Dernier commit gardé : un commit de plus remplace le fichier, au lieu d'en ajouter un. Il n'est rendu que pour
  * la base et le Dernier commit qu'il nomme. Le hash d'un commit Dolt dit tout son contenu et toute son ascendance : à hash égal, l'historique est le
  * même, sauf ce que `ProjectService.histories` écarte avant de garder (un commit arrivé pendant la lecture, une date qui dépend de l'horloge).
+ *
+ * Il n'est rendu, aussi, qu'à partir de la date du commit le plus tardif de la lignée (`HistoryReading.latestCommitAt`), que le fichier porte. Avant
+ * elle, une lecture de la base ramènerait à son instant les commits datés après lui : ce qui est gardé ne serait pas ce qu'elle rend. Cela n'arrive
+ * que si l'horloge a reculé depuis l'écriture (une horloge en avance, puis remise à l'heure) ; le Projet est alors relu, comme sans cache.
  *
  * C'est un confort, jamais une source : un fichier absent, illisible, d'une autre version ou d'une autre forme vaut une absence, et le Projet est
  * relu ; une écriture qui échoue est ignorée. Supprimer le dossier ne perd rien. Il ne contient que ce que rend le lecteur : identifiants, types,
  * statuts datés et dépendances des tickets, label du Renoncement, statuts déclarés ; aucun titre ni texte de ticket.
  */
 export interface HistoryCache {
-  /** L'historique gardé pour cette base à ce Dernier commit ; `undefined` quand il n'y en a pas, ou qu'il ne se relit pas. Ne lève jamais. */
+  /**
+   * L'historique gardé pour cette base à ce Dernier commit ; `undefined` quand il n'y en a pas, qu'il ne se relit pas, ou que l'horloge n'a pas
+   * atteint la date de son commit le plus tardif. Ne lève jamais.
+   */
   read(databasePath: string, head: string): Promise<ProjectHistory | undefined>;
-  /** Garde l'historique de cette base à ce Dernier commit, à la place du précédent. Ne lève jamais : sans écriture, le Projet sera relu. */
-  write(databasePath: string, head: string, history: ProjectHistory): void;
+  /**
+   * Garde l'historique de cette base à ce Dernier commit, à la place du précédent, avec la date du commit le plus tardif de sa lignée
+   * (`HistoryReading.latestCommitAt`). Ne lève jamais : sans écriture, le Projet sera relu.
+   */
+  write(databasePath: string, head: string, history: ProjectHistory, latestCommitAt: Date | undefined): void;
+}
+
+export interface HistoryCacheOptions {
+  /** L'instant présent (défaut : l'horloge de la machine) : un historique n'est pas rendu avant la date de son commit le plus tardif. */
+  now?: () => Date;
 }
 
 /** Le dossier du cache de l'historique : à côté de la configuration (`~/.config/throughline`), sous le dossier des caches de l'utilisateur. */
@@ -42,9 +58,10 @@ export function defaultHistoryCacheDirectory(home = homedir()): string {
 
 /**
  * Le cache de l'historique dans `directory`, créé s'il manque et réservé à son propriétaire (0700). Lève s'il ne peut pas l'être (un lien
- * symbolique, le dossier d'un autre utilisateur, un emplacement où l'on ne peut pas écrire) : l'appelant s'en passe et le dit (`cli.ts`).
+ * symbolique, le dossier d'un autre utilisateur, un parent où l'on ne peut pas le créer) : l'appelant s'en passe et le dit (`cli.ts`). Un dossier
+ * qui existe mais refuse ensuite les écritures (disque plein, volume en lecture seule) ne se voit pas ici : rien n'est gardé, sans un mot.
  */
-export function createHistoryCache(directory: string): HistoryCache {
+export function createHistoryCache(directory: string, { now = () => new Date() }: HistoryCacheOptions = {}): HistoryCache {
   ensurePrivateDir(directory);
   // Le nom du fichier ne dit rien du chemin de la base, et tient dans tout système de fichiers ; le fichier, lui, nomme la base (`database`).
   const fileOf = (databasePath: string) => join(directory, `${createHash('sha256').update(databasePath).digest('hex').slice(0, 32)}.json`);
@@ -52,23 +69,27 @@ export function createHistoryCache(directory: string): HistoryCache {
   return {
     async read(databasePath, head) {
       try {
-        const kept = fields(JSON.parse(await readFile(fileOf(databasePath), 'utf8')));
+        const file = fileOf(databasePath);
+        // Un vrai fichier seulement, comme `writeFileAtomically` : un lien symbolique n'est pas suivi, et un tube nommé ne ferait jamais rendre la main.
+        if (!(await lstat(file)).isFile()) return undefined;
+        const kept = fields(JSON.parse(await readFile(file, 'utf8')));
         if (kept.version !== HISTORY_CACHE_VERSION || kept.database !== databasePath || kept.head !== head) return undefined;
-        const history: ProjectHistory = list(kept.tickets, readTicket);
-        const declaredStatuses = optional(kept.declaredStatuses, readDeclaredStatuses);
-        if (declaredStatuses) history.declaredStatuses = declaredStatuses;
-        return history;
+        const latestCommitAt = optional(kept.latestCommitAt, date);
+        if (latestCommitAt && latestCommitAt.getTime() > now().getTime()) return undefined; // l'horloge a reculé : une lecture rendrait d'autres dates
+        const extras = present<HistoryExtras>({ declaredStatuses: optional(kept.declaredStatuses, readDeclaredStatuses) });
+        return Object.assign(list(kept.tickets, readTicket), extras);
       } catch {
         return undefined; // absent, tronqué, d'une autre forme : comme s'il n'y avait rien
       }
     },
 
-    write(databasePath, head, history) {
+    write(databasePath, head, history, latestCommitAt) {
       try {
         const kept: KeptHistory = {
           version: HISTORY_CACHE_VERSION,
           database: databasePath,
           head,
+          latestCommitAt: latestCommitAt && keepDate(latestCommitAt),
           tickets: history.map(keepTicket),
           declaredStatuses: history.declaredStatuses,
         };
@@ -87,17 +108,21 @@ export function createHistoryCache(directory: string): HistoryCache {
  */
 type Kept<T> = T extends Date ? number : T extends readonly (infer Item)[] ? Kept<Item>[] : T extends object ? { [K in keyof Required<T>]: Kept<T[K]> } : T;
 
+/** Tous les champs de `T`, les facultatifs compris : ce que la relecture doit avoir examiné avant de rendre un `T` (voir `Kept`). */
+type Every<T> = { [K in keyof Required<T>]: T[K] };
+
+/** Ce que `ProjectHistory` porte à côté de ses tickets : exigé comme les champs d'un ticket, à l'écriture et à la relecture. */
+type HistoryExtras = Omit<ProjectHistory, keyof TicketHistory[]>;
+
 /** Le contenu d'un fichier du cache. */
-interface KeptHistory {
+type KeptHistory = {
   version: number;
   database: string;
   head: string;
+  /** `HistoryReading.latestCommitAt` : le fichier n'est rendu qu'à partir de cet instant. Absent d'une lignée sans commit. */
+  latestCommitAt: number | undefined;
   tickets: Kept<TicketHistory>[];
-  declaredStatuses: DeclaredStatuses | undefined;
-}
-
-/** Tous les champs de `T`, les facultatifs compris : ce que la relecture doit avoir examiné avant de rendre un `T` (voir `Kept`). */
-type Every<T> = { [K in keyof Required<T>]: T[K] };
+} & Every<HistoryExtras>;
 
 /** Le fichier n'a pas la forme attendue. */
 class Unreadable extends Error {}

@@ -74,11 +74,12 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
   let directory: string;
   let base: Scratch;
 
-  /** Un lancement de l'app sur le dossier de cache : rien en mémoire, tout à relire ou à reprendre du fichier. */
-  function launch({ cached = true } = {}) {
+  /** Un lancement de l'app sur le dossier de cache : rien en mémoire, tout à relire ou à reprendre du fichier. `clock` : l'horloge que voit le cache. */
+  function launch({ cached = true, clock }: { cached?: boolean; clock?: () => Date } = {}) {
     const dolt = recording(createCheckedDoltClient());
     const config = { roots: [root], projects: [], hiddenProjects: [] };
-    const projects: ProjectService = createProjectService(config, { dolt, ...(cached ? { historyCache: createHistoryCache(directory) } : {}) });
+    const historyCache = cached ? createHistoryCache(directory, clock ? { now: clock } : {}) : undefined;
+    const projects: ProjectService = createProjectService(config, { dolt, ...(historyCache ? { historyCache } : {}) });
     const app = buildServer({ config, projects, metrics: createMetricsService(projects, { now: () => NOW, timeZone: 'UTC' }) });
     const get = async (url: string) => {
       const res = await app.inject({ method: 'GET', url });
@@ -101,7 +102,11 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
 
   const headOf = () => String(base.rows("select hashof('HEAD') as head")[0]?.head);
 
-  /** Un lancement précédent a demandé l'accueil : l'historique du Dernier commit est gardé. Chaque test s'en assure lui-même, sans compter sur celui d'avant. */
+  /**
+   * Un lancement précédent a demandé l'accueil : l'historique du Dernier commit est gardé. Chaque test s'en assure lui-même, et passe donc lancé seul.
+   * L'ordre du fichier compte pourtant : les deux derniers tests ajoutent des commits à la base que tous partagent, et le dernier (un commit daté de
+   * 2999) empêche de rien garder après lui.
+   */
   const warmed = async () => {
     expect((await launch().get(SIGNALS)).status).toBe(200);
     expect(keptHead()).toBe(headOf());
@@ -203,6 +208,22 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
     expect(next.historyReads()).toEqual([]);
   });
 
+  it('une horloge revenue avant la date du dernier commit : l’historique gardé n’est pas rendu, la base est relue et répond la même chose', async () => {
+    await warmed();
+    const expected = await launch({ cached: false }).get(CHRONOLOGY);
+
+    const earlier = launch({ clock: () => new Date(new Date(iso(8)).getTime() - 1) });
+    const answered = await earlier.get(CHRONOLOGY);
+
+    expect(earlier.historyReads().length).toBeGreaterThan(0);
+    expect(answered).toEqual(expected);
+    // À la date du dernier commit, le fichier vaut de nouveau.
+    const caughtUp = launch({ clock: () => new Date(iso(8)) });
+    expect(await caughtUp.get(CHRONOLOGY)).toEqual(expected);
+    expect(caughtUp.historyReads()).toEqual([]);
+  });
+
+  // Les deux tests qui suivent écrivent dans la base : ils restent les derniers, dans cet ordre.
   it('un commit de plus fait relire l’historique une fois ; le lancement d’après ne le relit plus et voit le commit', async () => {
     const before = headOf();
     base.sql(move('g-2', 'closed', 9));
@@ -221,6 +242,7 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
   });
 
   it('un commit daté après l’horloge n’est pas gardé : l’historique est relu à chaque lancement, comme avant le cache', async () => {
+    await warmed();
     const before = headOf();
     base.sql(move('g-1', 'open', 9));
     base.dolt('add', '-A');

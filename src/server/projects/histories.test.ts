@@ -172,6 +172,38 @@ describe('d’un lancement à l’autre', () => {
   });
 });
 
+describe('une horloge qui a reculé d’un lancement à l’autre', () => {
+  // Une machine dont l'horloge avançait garde un historique, puis est remise à l'heure : au même Dernier commit, une lecture de la base ramènerait à
+  // son instant les commits datés après lui. Ce qui est gardé ne serait pas ce qu'elle rend : la base est relue, comme sans cache.
+  it('le lancement suivant relit la base, et rend de nouveau ce qui est gardé une fois la date du dernier commit atteinte', async () => {
+    await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+
+    const earlier = fakeDolt(world());
+    await launch(earlier, createHistoryCache(directory, { now: () => at('2026-10-03T09:59:59') })).histories('alpha', { head: 'h1' });
+    expect(earlier.historyReads()).toBe(1);
+
+    const caughtUp = fakeDolt(world());
+    const kept = await launch(caughtUp, createHistoryCache(directory, { now: () => at('2026-10-03T10:00:00') })).histories('alpha', { head: 'h1' });
+    expect(caughtUp.historyReads()).toBe(0);
+    expect([...kept]).toStrictEqual(EXPECTED);
+  });
+
+  it('c’est la date la plus tardive de la lignée qui compte, pas celle de son dernier commit', async () => {
+    // c1 est daté après c2 : une lecture faite entre les deux dates ramènerait c1 à son instant.
+    const ahead = () => world({ log: [LOG[0] as Row, { commit_hash: 'c1', date: '2026-10-05 10:00:00.000' }, LOG[2] as Row] });
+    await launch(fakeDolt(ahead())).histories('alpha', { head: 'h1' });
+    expect(readdirSync(directory)).toHaveLength(1);
+
+    const between = fakeDolt(ahead());
+    await launch(between, createHistoryCache(directory, { now: () => at('2026-10-04T10:00:00') })).histories('alpha', { head: 'h1' });
+    expect(between.historyReads()).toBe(1);
+
+    const after = fakeDolt(ahead());
+    await launch(after, createHistoryCache(directory, { now: () => at('2026-10-05T10:00:00') })).histories('alpha', { head: 'h1' });
+    expect(after.historyReads()).toBe(0);
+  });
+});
+
 describe('ce qui n’est pas gardé', () => {
   /** L'historique est rendu quand même, et le lancement suivant relit. */
   async function expectNotKept(first: World, options: { head?: string } = { head: 'h1' }): Promise<void> {

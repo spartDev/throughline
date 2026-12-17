@@ -318,12 +318,12 @@ export function createProjectService(
       read(
         projectId,
         async (db) => {
-          // Gardé pour cette base à ce Dernier commit (ADR 0022) : aucun processus dolt. Le HEAD que l'appelant a lu l'a été par le client qui vérifie le
-          // SQL stocké ; ici rien n'est lu dans la base, donc rien de ce qu'elle porte n'est exécuté.
+          // Gardé pour cette base à ce Dernier commit (ADR 0022) : aucun processus dolt. Rien n'est lu dans la base, donc rien de ce qu'elle porte n'est
+          // exécuté ; rien n'y est vérifié non plus (le HEAD de l'appelant ne lit aucune table) : c'est la lecture suivante d'une table qui le sera.
           const kept = head === undefined ? undefined : await historyCache?.read(db.dir, head);
           if (kept) return kept;
-          const { history, boundToReadTime } = await readHistory(withOptions(db, { lane: 'analysis' }));
-          if (historyCache && head !== undefined && !boundToReadTime && (await isStillAt(db, head))) historyCache.write(db.dir, head, history);
+          const { history, boundToReadTime, latestCommitAt } = await readHistory(withOptions(db, { lane: 'analysis' }));
+          if (historyCache && head !== undefined && !boundToReadTime && (await isStillAt(db, head))) historyCache.write(db.dir, head, history, latestCommitAt);
           return history;
         },
         { signal },

@@ -127,10 +127,14 @@ export interface ReadHistoryOptions {
 export interface HistoryReading {
   history: ProjectHistory;
   /**
-   * Un commit de la lignée est daté après l'instant de la lecture : `ascendingDates` l'a ramené à cet instant, et la même lecture, au même Dernier
-   * commit, rendrait d'autres dates plus tard. Faux : aucune date ne dépend de l'horloge, l'historique est le même à tout instant ultérieur, donc
-   * fonction du seul Dernier commit, et le cache disque peut le garder (`projects/history-cache.ts`, ADR 0022).
+   * La date la plus tardive des commits de la lignée, telle qu'enregistrée ; absente d'une lignée sans commit. Tant que l'horloge ne l'a pas atteinte,
+   * un commit est daté après l'instant de la lecture : `ascendingDates` l'y ramène, et la même base, au même Dernier commit, rend d'autres dates d'une
+   * lecture à l'autre. À partir d'elle, l'instant de la lecture ne sert plus : l'historique est fonction du seul Dernier commit. Le cache disque ne
+   * garde qu'une lecture faite à partir de cet instant, et ne la rend qu'à partir de lui : une horloge peut reculer d'un lancement à l'autre
+   * (`projects/history-cache.ts`, ADR 0022).
    */
+  latestCommitAt?: Date;
+  /** Cette lecture a eu lieu avant `latestCommitAt` : ses dates sont celles de son instant, et elle ne se garde pas. */
   boundToReadTime: boolean;
 }
 
@@ -171,8 +175,10 @@ export async function readHistory(db: DoltDatabase, { now = () => new Date() }: 
   ]);
   const readAt = now();
   const commits = ascendingDates(recordedCommits, readAt);
-  // Sans commit daté après l'instant de la lecture, `ascendingDates` ne se sert pas de cet instant : toute lecture ultérieure rendrait les mêmes dates.
-  const boundToReadTime = recordedCommits.some((commit) => commit.at.getTime() > readAt.getTime());
+  // Sans commit daté après l'instant de la lecture, `ascendingDates` ne se sert pas de cet instant : toute lecture faite à partir de la date du commit
+  // le plus tardif rend les mêmes dates.
+  const latest = recordedCommits.reduce((latest, commit) => Math.max(latest, commit.at.getTime()), Number.NEGATIVE_INFINITY);
+  const boundToReadTime = latest > readAt.getTime();
 
   // La date de l'instantané est celle de son commit dans la lignée. `changed_at`, la date brute de `dolt_log`, ne sert qu'à un commit
   // arrivé entre les deux lectures, que la lignée lue plus tôt ne connaît pas encore.
@@ -211,7 +217,7 @@ export async function readHistory(db: DoltDatabase, { now = () => new Date() }: 
   });
   const declaredStatuses = toDeclaredStatuses(declared);
   if (declaredStatuses.handoff.length > 0 || declaredStatuses.others.length > 0) histories.declaredStatuses = declaredStatuses;
-  return { history: histories, boundToReadTime };
+  return { history: histories, boundToReadTime, ...(recordedCommits.length > 0 && { latestCommitAt: new Date(latest) }) };
 }
 
 /**

@@ -11,13 +11,25 @@ import { HISTORY_CACHE_VERSION } from './history-cache';
  * en rend. L'empreinte change dès que l'un ou l'autre change : c'est le moment de monter la version.
  *
  * C'est un rappel, pas une preuve : il ne voit que ce que cette base factice fait parcourir au lecteur (le schéma courant, puis une base sans la colonne
- * des critères d'acceptation ; pas les époques d'un schéma de dépendances migré). Un changement du lecteur qu'il ne voit pas demande la même montée.
+ * des critères d'acceptation ; une date de commit à corriger, un statut dont le commit manque à la lignée, deux dépendances nées au même commit). Il ne
+ * voit pas les époques d'un schéma de dépendances migré, ni l'ordre de ses colonnes de cible, ni une règle que cette base n'exerce pas. Un changement
+ * du lecteur qu'il ne voit pas demande la même montée.
  */
-const PINNED = { version: 1, digest: '04fc88230e2422676781785f3929a2fa05d3201c04054076ad1608ea698230dc' };
+const PINNED = { version: 1, digest: '33a88e2661c5a55c4afc47afe9ab99a8f924daee3b3b66fdb47ddab32091051d' };
 
-const LOG = ['c0', 'c1', 'c2', 'c3'].map((commit_hash, i) => ({ commit_hash, date: `2026-10-0${i + 1} 10:00:00.000` }));
+/** La lignée : l'horloge a reculé à c2, daté avant c1 (`ascendingDates` le ramène à la date de c1). */
+const LOG = [
+  { commit_hash: 'c0', date: '2026-10-01 10:00:00.000' },
+  { commit_hash: 'c1', date: '2026-10-02 10:00:00.000' },
+  { commit_hash: 'c2', date: '2026-10-01 12:00:00.000' },
+  { commit_hash: 'c3', date: '2026-10-04 10:00:00.000' },
+];
 
-/** Une base factice fixe : deux vies pour `p-3` (recréé à c3), un Blocage retiré, un lien d'Abandon daté, le label du Renoncement, des statuts déclarés. */
+/**
+ * Une base factice fixe : deux vies pour `p-3` (recréé à c3), un Blocage retiré, deux dépendances nées au même commit (rendues dans l'ordre de leur
+ * cible, pas de leur lecture), un lien d'Abandon daté, un statut posé par un commit que la lignée ne connaît pas (c9), le label du Renoncement, des
+ * statuts déclarés.
+ */
 function fixedBase({ criteria }: { criteria: boolean }): DoltDatabase & { queries: string[] } {
   const queries: string[] = [];
   const rows = (sql: string): Row[] => {
@@ -30,6 +42,7 @@ function fixedBase({ criteria }: { criteria: boolean }): DoltDatabase & { querie
         { id: 'p-1', status: 'in_review', changed_at: LOG[1]?.date, restart: 0, commit_hash: 'c1', ...has(1) },
         { id: 'p-1', status: 'closed', changed_at: LOG[2]?.date, restart: 0, commit_hash: 'c2', ...has(1) },
         { id: 'p-2', status: 'open', changed_at: LOG[0]?.date, restart: 1, commit_hash: 'c0' },
+        { id: 'p-2', status: 'in_progress', changed_at: '2026-10-04 12:00:00.000', restart: 0, commit_hash: 'c9' },
         { id: 'p-3', status: 'open', changed_at: LOG[0]?.date, restart: 1, commit_hash: 'c0', ...has(0) },
         { id: 'p-3', status: 'closed', changed_at: LOG[3]?.date, restart: 1, commit_hash: 'c3', ...has(0) },
       ];
@@ -41,6 +54,7 @@ function fixedBase({ criteria }: { criteria: boolean }): DoltDatabase & { querie
     }
     if (/^select .* from dolt_history_dependencies$/s.test(sql)) {
       return [
+        { commit_hash: 'c1', issue_id: 'p-1', depends_on_issue_id: 'p-3', type: 'related' },
         { commit_hash: 'c1', issue_id: 'p-1', depends_on_issue_id: 'p-2', type: 'blocks' },
         { commit_hash: 'c2', issue_id: 'p-1', depends_on_issue_id: 'p-2', type: 'blocks' },
         { commit_hash: 'c0', issue_id: 'p-3', depends_on_issue_id: 'p-1', type: 'blocks' },
@@ -65,8 +79,8 @@ it('le lecteur de l’historique n’a pas changé sans que la version du cache 
   const seen: unknown[] = [];
   for (const criteria of [true, false]) {
     const db = fixedBase({ criteria });
-    const { history, boundToReadTime } = await readHistory(db, { now: () => new Date('2026-10-12T12:00:00Z') });
-    seen.push({ queries: [...db.queries].sort(), history: [...history], declaredStatuses: history.declaredStatuses, boundToReadTime });
+    const { history, boundToReadTime, latestCommitAt } = await readHistory(db, { now: () => new Date('2026-10-12T12:00:00Z') });
+    seen.push({ queries: [...db.queries].sort(), history: [...history], declaredStatuses: history.declaredStatuses, boundToReadTime, latestCommitAt });
   }
   const digest = createHash('sha256').update(JSON.stringify(seen)).digest('hex');
 

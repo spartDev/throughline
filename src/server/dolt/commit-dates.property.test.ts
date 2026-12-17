@@ -251,8 +251,8 @@ describe.each(LINEAGE_READINGS)('ascendingDates sur des lignées dont quelques h
   });
 });
 
-// Ce sur quoi repose le cache disque de l'historique (ADR 0022) : un historique lu sans commit daté après l'instant de la lecture est gardé d'un
-// lancement à l'autre, donc relu à un instant ultérieur quelconque (`HistoryReading.boundToReadTime`).
+// Ce sur quoi repose le cache disque de l'historique (ADR 0022) : un historique lu à partir de la date du commit le plus tardif de la lignée
+// (`HistoryReading.latestCommitAt`) est gardé d'un lancement à l'autre, et rendu à tout instant à partir de cette date, jamais avant.
 describe('ascendingDates, sans commit daté après l’instant de la lecture', () => {
   it('ne dépend pas de cet instant : toute lecture ultérieure rend les mêmes dates', () => {
     const random = seededRandom(2212);
