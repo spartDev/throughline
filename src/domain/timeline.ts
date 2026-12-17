@@ -1,6 +1,6 @@
 import type { DeclaredStatuses } from '../shared/api';
 import { type Column, columnFor } from './columns';
-import { isWork, type TicketHistory, type TicketId, type Transition } from './flow';
+import { type DependencyHistory, isWork, type TicketHistory, type TicketId, type Transition } from './flow';
 import { type Interval, intersect, union } from './intervals';
 
 /**
@@ -112,12 +112,38 @@ function periodsOf(steps: Step[], matches: (status: string) => boolean): Interva
 
 /** Blocage par dépendance : `blocks` actif, vers une cible connue, pendant que la cible n'est pas fermée. */
 function dependencyBlockage(ticket: TicketHistory, stepsById: Map<TicketId, Step[]>): Interval[] {
+  return ticket.dependencies.filter((d) => d.type === 'blocks').flatMap((d) => heldBy(d, stepsById));
+}
+
+/** Les périodes où une dépendance `blocks` retient le ticket : active, vers une cible connue, pendant que la cible n'est pas fermée. */
+function heldBy(dependency: DependencyHistory, stepsById: Map<TicketId, Step[]>): Interval[] {
+  const target = stepsById.get(dependency.target);
+  if (!target) return [];
+  const active: Interval = [dependency.addedAt.getTime(), dependency.removedAt?.getTime() ?? END];
+  return intersect([active], periodsOf(target, (status) => status !== 'closed'));
+}
+
+/**
+ * Un maintien (bdesk-3e9.12) : `[from, to)`, une période où la Barrière humaine `gate` retenait le ticket ; `to` infini s'il dure encore. `from` est le jour où
+ * elle a posé la question au ticket (« Question posée le … », `ValidationWait.gate.askedAt`).
+ */
+export interface HumanGateHold {
+  gate: TicketId;
+  from: number;
+  to: number;
+}
+
+/**
+ * Les maintiens d'un ticket par les Barrières humaines du Projet (`humanGates`, leurs identifiants) : son Blocage par dépendance (`heldBy`), restreint aux
+ * dépendances vers elles. Un par période, avec sa Barrière. Seules les dépendances directes comptent : une Barrière humaine qui retient une Barrière d'un délai,
+ * qui retient le ticket, n'en donne pas. Ce que la File de décisions lit pour savoir depuis quand la question attend l'utilisateur (`validationWaitOf`).
+ *
+ * Contrairement aux Blocages de la Chronologie, un maintien ne s'arrête pas à la clôture du ticket : il dit quand la question a été posée, et une clôture puis une
+ * Réouverture ne la reposent pas. L'attente, elle, ne remonte jamais avant la dernière Réouverture (`validationWaitOf`) : les périodes où le ticket était fermé
+ * n'y entrent pas.
+ */
+export function humanGateHoldsOf(ticket: TicketHistory, stepsById: Map<TicketId, Step[]>, humanGates: ReadonlySet<TicketId>): HumanGateHold[] {
   return ticket.dependencies
-    .filter((d) => d.type === 'blocks')
-    .flatMap((d) => {
-      const target = stepsById.get(d.target);
-      if (!target) return [];
-      const active: Interval = [d.addedAt.getTime(), d.removedAt?.getTime() ?? END];
-      return intersect([active], periodsOf(target, (status) => status !== 'closed'));
-    });
+    .filter((d) => d.type === 'blocks' && humanGates.has(d.target))
+    .flatMap((d) => heldBy(d, stepsById).map(([from, to]) => ({ gate: d.target, from, to })));
 }

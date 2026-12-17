@@ -38,6 +38,20 @@ describe('signalSentence : les Signaux de relais', () => {
     expect(signalSentence(loop, 'en')).toBe('3 Send-backs to development, still not closed');
   });
 
+  it('dit d’une attente qui part d’une Barrière humaine (bdesk-3e9.12) qu’elle vous attend depuis la question, et sa part À valider', () => {
+    const waiting = {
+      kind: 'waitingValidation',
+      project: 'p',
+      ticket,
+      since: '2026-10-15T10:00:00.000Z',
+      gate: { id: 'g', askedAt: '2026-10-15T10:00:00.000Z', validationSince: '2026-10-20T10:00:00.000Z' },
+      duration: 7 * 86_400_000,
+    } as const;
+
+    expect(signalSentence(waiting, 'fr').replaceAll(' ', ' ')).toBe('Vous attend depuis 7 j, dont 2 j À valider');
+    expect(signalSentence(waiting, 'en').replaceAll(' ', ' ')).toBe('Awaiting you for 7 d, 2 d of it awaiting validation');
+  });
+
   it('les range après les autres sortes, sous leurs noms du glossaire', () => {
     expect(signalKinds('fr').slice(-2)).toEqual([
       { kind: 'waitingValidation', label: 'Validation qui attend' },

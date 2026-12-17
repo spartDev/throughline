@@ -6,9 +6,11 @@ import type { DecisionLoad, DecisionQueue, DecisionQueueItem, Project, SignalsRe
 import { typeMeta } from '../design/issue-palette';
 import { useFormat, useLanguage } from '../i18n';
 import { cx } from '../lib/cx';
+import { browserTimeZone } from '../lib/instant';
 import { useVisits } from '../issue/HistoryTrail';
 import { focusContainer, focusElement, focusIsAdrift, revealOnReturn } from '../lib/focus';
 import { titleOf, watchContent, zoneOf } from '../lib/zoneFocus';
+import { dayInZone } from '../metrics/format';
 import { MetricHelp } from '../metrics/MetricHelp';
 import { SpokenText } from '../metrics/SpokenText';
 import { paths } from '../paths';
@@ -103,14 +105,17 @@ const opensHere = (event: MouseEvent<HTMLAnchorElement>) => event.button === 0 &
 
 const rowKey = ({ project, ticket }: Pick<DecisionQueueItem, 'project' | 'ticket'>) => `${project}/${ticket.id}`;
 
-/** Le lien de la carte ou de la ligne rend le focus à la demande entière, même quand elle a changé de place. */
+/**
+ * Le lien du ticket de la carte (« Ouvrir le ticket ») ou de la ligne (son titre) rend le focus à la demande entière, même quand elle a changé de place. Ce lien,
+ * marqué `data-request-ticket`, et pas le premier de la demande : celui de la Barrière d'où part l'attente le précède.
+ */
 function focusRequest(slot: HTMLElement | null, row: string) {
   const request = slot?.querySelector(`[data-queue-row="${CSS.escape(row)}"]`);
   if (!request) return false;
   // Un retour vers les demandes suivantes doit rouvrir la liste avant d'y déplacer le focus.
   const list = request.closest('details');
   if (list) list.open = true;
-  if (!focusElement(request.querySelector('a'))) return false;
+  if (!focusElement(request.querySelector('a[data-request-ticket]'))) return false;
   revealOnReturn(request, 'nearest');
   return true;
 }
@@ -407,7 +412,8 @@ function Request({ item, projects, featured }: RequestProps) {
   const format = useFormat();
   const { decisionQueue: text, brief } = t.shell;
   const { ticket, sendBacks } = item;
-  const link = { to: paths.issue(item.project, ticket.id), row: { leftFromQueueRow: rowKey(item) } };
+  // Le lien du ticket, celui de la carte comme celui de la ligne : le retour sur la demande le retrouve par sa marque (`focusRequest`).
+  const link = { to: paths.issue(item.project, ticket.id), row: { leftFromQueueRow: rowKey(item) }, 'data-request-ticket': '' };
   const titleId = useId();
   const origins = (['review', 'integration', 'validation'] as const).filter((origin) => sendBacks[origin] > 0);
   const evidence = [
@@ -423,13 +429,16 @@ function Request({ item, projects, featured }: RequestProps) {
       {states.join(', ')}
     </span>
   ) : null;
-  // Une seule étiquette pour l'âge et le dépassement, distingué aussi par le pictogramme et l'intitulé.
+  // Une seule étiquette pour l'âge et le dépassement, distingué aussi par le pictogramme et l'intitulé. Quand une Barrière humaine posait déjà la question au
+  // passage À valider (`gate`, ADR 0011), l'attente part de la question et se dit « Vous attend » : « À valider depuis » dirait un séjour plus long que le vrai.
+  const { gate } = item;
   const AgeIcon = item.waitingValidation ? ClockAlert : Clock;
   const instant = format.formatDateTime(item.since);
+  const waiting = gate ? text.waitingSinceQuestion : text.waiting;
   const age = (
     <time
       dateTime={item.since}
-      title={item.waitingValidation ? `${text.overdue} · ${instant}` : instant}
+      title={item.waitingValidation ? `${gate ? text.overdueSinceQuestion : text.overdue} · ${instant}` : instant}
       className={cx(
         // Dans une ligne, l'âge et la priorité gardent leur infobulle au-dessus du lien étendu.
         'relative z-1 inline-flex min-w-0 items-center gap-1 rounded-md wrap-anywhere',
@@ -439,11 +448,29 @@ function Request({ item, projects, featured }: RequestProps) {
     >
       <AgeIcon size={featured ? 14 : 12} aria-hidden="true" className="shrink-0" />
       <span>
-        <SpokenText written={text.waiting(format.formatDuration(item.duration))} spoken={text.waiting(format.spokenDuration(item.duration))} />
+        <SpokenText written={waiting(format.formatDuration(item.duration))} spoken={waiting(format.spokenDuration(item.duration))} />
         {item.waitingValidation && <span className="sr-only">{brief.overdueSuffix}</span>}
       </span>
     </time>
   );
+  // Le jour de la question (`askedAt`, celui de la Barrière, même quand l'attente est bornée plus tard), celui du passage À valider, et la Barrière, qui ouvre
+  // son panneau comme sous « Questions bloquantes ». Dans une ligne, au-dessus du lien étendu, comme l'âge : ses dates gardent leur infobulle.
+  const day = (iso: string) => format.formatDay(dayInZone(iso, browserTimeZone()));
+  const question = gate ? (
+    <span className="relative z-1 wrap-anywhere">
+      <time dateTime={gate.askedAt} title={format.formatDateTime(gate.askedAt)}>
+        {text.asked(day(gate.askedAt))}
+      </time>
+      {' · '}
+      <time dateTime={gate.validationSince} title={format.formatDateTime(gate.validationSince)}>
+        {text.validationSince(day(gate.validationSince))}
+      </time>
+      {' · '}
+      <SignalsLink to={paths.issue(item.project, gate.id)} className="font-mono text-ink-3 hover:text-ink hover:underline">
+        <span className="sr-only">{text.questionLink}</span> {gate.id}
+      </SignalsLink>
+    </span>
+  ) : null;
   if (featured) {
     const icons = [FileText, MessageSquareText, RotateCcw, GitMerge];
     return (
@@ -461,6 +488,7 @@ function Request({ item, projects, featured }: RequestProps) {
           </div>
           {age}
         </div>
+        {question ? <p className="text-xs text-ink-2">{question}</p> : null}
         <div>
           <h3 id={titleId} className="max-w-[36ch] text-balance wrap-anywhere text-[clamp(1.125rem,2.23vw,1.4375rem)] font-semibold leading-tight tracking-[-.035em] text-ink">
             <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
@@ -505,6 +533,12 @@ function Request({ item, projects, featured }: RequestProps) {
           </span>
           <span aria-hidden="true">·</span>
           {age}
+          {question ? (
+            <>
+              <span aria-hidden="true">·</span>
+              {question}
+            </>
+          ) : null}
         </p>
         <p className="min-w-0 wrap-anywhere">
           <span className="sr-only">{typeMeta(ticket.type, language).label} </span>

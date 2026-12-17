@@ -3,7 +3,7 @@ import { sinceLastReopening } from './decisions';
 import type { MetricsInput, ProjectAnalysis, TrackedTicket } from './metrics';
 import { isMeasured } from './measured';
 import { reviewOf } from './review';
-import { type Signal, type SignalTicket, WAITING_VALIDATION_AFTER } from './signals';
+import { type Signal, type SignalTicket, type ValidationWait, validationWaitOf, WAITING_VALIDATION_AFTER } from './signals';
 
 /**
  * File de décisions, Capacité de décision et Porte humaine saturée (bdesk-3e9.6, CONTEXT.md, ADR 0011). Du code pur : le service des Signaux le compose avec
@@ -23,9 +23,17 @@ export type QueueSignalKind = Exclude<Extract<Signal, { ticket: SignalTicket }>[
 export interface DecisionRequest {
   project: string;
   ticket: SignalTicket;
-  /** Le début de son séjour courant continu À valider : la date de son statut courant. */
+  /**
+   * Le début de son attente (`validationWaitOf`) : son entrée dans le séjour courant À valider, la date de son statut courant ; ou, quand une Barrière humaine
+   * posait déjà la question, le début de ce maintien, borné à la dernière sortie d'À valider et à la dernière Réouverture (`gate`).
+   */
   since: number;
-  /** La Durée écoulée continue dans le statut, à l'instant du calcul ; nulle, jamais négative, pour un statut daté après cet instant. */
+  /**
+   * La Barrière humaine dont part l'attente, le jour où elle a posé la question (`askedAt`, jamais borné) et l'entrée dans le séjour courant À valider ; absente
+   * quand l'attente part de cette entrée.
+   */
+  gate?: ValidationWait['gate'];
+  /** La Durée écoulée continue depuis `since`, à l'instant du calcul ; nulle, jamais négative, pour un début daté après cet instant. */
   duration: number;
   /** Validation qui attend : plus de 24 heures (`WAITING_VALIDATION_AFTER`), 24 heures pile ne suffisent pas. */
   waitingValidation: boolean;
@@ -67,11 +75,13 @@ export const awaitingValidationCountOf = (issues: readonly Pick<Issue, 'type' | 
 const WRITTEN_INTENT: Record<'true' | 'false' | 'null', WrittenIntentState> = { true: 'present', false: 'absent', null: 'unknown' };
 
 /**
- * La File de décisions des Projets à `now` : leurs tickets À valider, du plus ancien au plus récent ; à égalité, par identifiant de Projet puis de ticket (deux
- * Projets peuvent avoir le même), comparés unité par unité (`byCodeUnits`). `signals` : les Signaux de ces Projets au même instant (`signalsOf`), dont chaque ligne nomme ceux de son ticket.
+ * La File de décisions des Projets à `now` : leurs tickets À valider, de l'attente la plus ancienne à la plus récente ; à égalité, par identifiant de Projet puis
+ * de ticket (deux Projets peuvent avoir le même), comparés unité par unité (`byCodeUnits`). `signals` : les Signaux de ces Projets au même instant (`signalsOf`),
+ * dont chaque ligne nomme ceux de son ticket. L'attente est celle de la Validation qui attend (`validationWaitOf`) : même début, même seuil.
  *
  * Le début d'une attente est toujours connu : un ticket mesuré a au moins son statut de création, et son statut courant est daté. Un statut daté après
- * `now` (un commit tombé pendant le calcul, une horloge qui a reculé) donne une attente nulle : la ligne vient en dernier, sans marque.
+ * `now` (un commit tombé pendant le calcul, une horloge qui a reculé) donne une attente nulle, sans remontée à une Barrière humaine : la ligne vient en dernier,
+ * sans marque, et le Signal, qui ne voit pas encore ce statut, se tait aussi.
  */
 export function decisionQueueOf(projects: readonly MetricsInput[], signals: readonly Signal[], now: number): DecisionRequest[] {
   const others = new Map<string, QueueSignalKind[]>();
@@ -82,15 +92,17 @@ export function decisionQueueOf(projects: readonly MetricsInput[], signals: read
   }
   return projects
     .flatMap(({ id: project, analysis }) =>
-      analysis.tickets.filter(isAwaiting).map((ticket): DecisionRequest => {
-        const since = (currentStep(ticket) as { at: number }).at;
-        const duration = Math.max(0, now - since);
+      analysis.tickets.flatMap((ticket): DecisionRequest[] => {
+        // Son statut au Dernier commit, quelle que soit l'heure du calcul : la règle du compte (`isAwaiting`).
+        const wait = validationWaitOf(ticket, ticket.timeline.steps, now);
+        if (wait === null) return [];
+        const duration = Math.max(0, now - wait.since);
         const attempt = sinceLastReopening(ticket.timeline.steps);
         const { rounds, sendBacks } = reviewOf(attempt, analysis.declaredStatuses);
-        return {
+        return [{
           project,
           ticket: { id: ticket.id, title: ticket.title, type: ticket.type, priority: ticket.priority },
-          since,
+          ...wait,
           duration,
           waitingValidation: duration > WAITING_VALIDATION_AFTER,
           writtenIntent: WRITTEN_INTENT[String(ticket.writtenIntent) as keyof typeof WRITTEN_INTENT],
@@ -99,7 +111,7 @@ export function decisionQueueOf(projects: readonly MetricsInput[], signals: read
           integrationObserved: attempt.some(({ status }) => status === 'in_integration'),
           blocked: ticket.timeline.blockages.some(([, end]) => end === Number.POSITIVE_INFINITY),
           signals: others.get(`${project}\0${ticket.id}`) ?? [],
-        };
+        }];
       }),
     )
     .sort((a, b) => a.since - b.since || byCodeUnits(a.project, b.project) || byCodeUnits(a.ticket.id, b.ticket.id));

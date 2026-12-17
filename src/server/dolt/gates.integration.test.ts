@@ -318,3 +318,50 @@ describe.skipIf(!hasBinary('dolt'))('Barrières : une base dont les tickets n’
     expect(board.body.issues.find((issue) => issue.id === 't-1')?.blockedBy).toEqual(['g-1']);
   });
 });
+
+/**
+ * L'attente d'une demande qui part d'une Barrière humaine (bdesk-3e9.12), de bout en bout : t-1 dépend de la Barrière humaine g-1 dès le jour 1, passe À valider au
+ * jour 3, et g-1 est levée une seconde plus tard ; t-2, la même chose avec une Barrière d'un délai (g-2). Ce qu'attend chaque Barrière vient de sa colonne
+ * `await_type`, au Dernier commit.
+ */
+describe.skipIf(!hasBinary('dolt'))('Barrières : l’attente d’une validation part de la Barrière humaine qu’elle remplace', { timeout: 120_000 }, () => {
+  let signals: SignalsResponse;
+
+  beforeAll(async () => {
+    const root = realpathSync(scratchDir('bdesk-gates-wait-'));
+    const base = createDatabase(isolatedDoltEnv(), projectDir(root, 'relais'));
+    await yieldToEventLoop();
+    base.sql(schema(true));
+    await yieldToEventLoop();
+    const c = (id: string, type: string, awaitType?: string) => create(true, id, type, '', awaitType);
+    const script: [string, string[]][] = [
+      [stamp(1), [c('g-1', 'gate', 'human'), c('g-2', 'gate', 'timer'), c('t-1', 'task'), c('t-2', 'task'), waitsOn('t-1', 'g-1'), waitsOn('t-2', 'g-2')]],
+      [stamp(2), [move('t-1', 'in_progress', 2), move('t-2', 'in_progress', 2)]],
+      [stamp(3), [move('t-1', 'awaiting_human', 3), move('t-2', 'awaiting_human', 3)]],
+      ['2026-10-03 10:00:01', [move('g-1', 'closed', 3), move('g-2', 'closed', 3)]],
+    ];
+    for (const [at, statements] of script) {
+      await yieldToEventLoop();
+      base.sql(statements.join(';\n'));
+      base.dolt('add', '-A');
+      base.dolt('commit', '--allow-empty', '-m', `relais ${at}`, '--date', `${at.replace(' ', 'T')}Z`);
+    }
+    await yieldToEventLoop();
+
+    const app = buildServer({ config: { roots: [root], projects: [], hiddenProjects: [] }, live: { intervalMs: 3_600_000 } });
+    try {
+      const res = await app.inject({ url: '/api/signals?project=relais&timeZone=Europe%2FParis&include=decisionQueue' });
+      expect(res.statusCode).toBe(200);
+      signals = res.json<SignalsResponse>();
+    } finally {
+      await app.close();
+    }
+  }, 180_000);
+
+  it('fait partir l’attente de t-1 de la pose de sa Barrière humaine, et celle de t-2 de son entrée À valider', () => {
+    const byId = new Map(signals.decisionQueue?.items.map((item) => [item.ticket.id, item]));
+    expect(byId.get('t-1')).toMatchObject({ since: '2026-10-01T10:00:00.000Z', gate: { id: 'g-1', askedAt: '2026-10-01T10:00:00.000Z', validationSince: '2026-10-03T10:00:00.000Z' } });
+    expect(byId.get('t-2')).toMatchObject({ since: '2026-10-03T10:00:00.000Z' });
+    expect(byId.get('t-2')).not.toHaveProperty('gate');
+  });
+});

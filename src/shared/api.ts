@@ -372,8 +372,11 @@ export type ApiSignal =
    * `since` : le début de la première.
    */
   | { kind: 'risingStock'; project: string; stock: number[]; since: string }
-  /** Validation qui attend : À valider depuis `since`, depuis plus de 24 heures de Durée écoulée (`duration`). */
-  | { kind: 'waitingValidation'; project: string; ticket: SignalTicket; since: string; duration: number }
+  /**
+   * Validation qui attend : un ticket À valider dont l'attente part de `since` et dure plus de 24 heures de Durée écoulée (`duration`). L'attente est celle de la
+   * File de décisions (`DecisionQueueItem.since`, `gate`).
+   */
+  | { kind: 'waitingValidation'; project: string; ticket: SignalTicket; since: string; gate?: DecisionQueueGate; duration: number }
   /** Boucle de Retours : un ticket non fermé qui a subi `sendBacks` Retours, au moins 3. */
   | { kind: 'sendBackLoop'; project: string; ticket: SignalTicket; sendBacks: number };
 
@@ -418,11 +421,17 @@ export type DecisionLoadState = 'under' | 'at' | 'over' | 'unknown';
 export interface DecisionQueueItem {
   project: string;
   ticket: SignalTicket;
-  /** Le début de son séjour courant continu À valider. */
+  /**
+   * Le début de son attente, celui de sa durée et de l'ordre : son entrée dans le séjour courant À valider ; ou, quand une Barrière humaine retenait déjà le
+   * ticket à cette entrée (ou avait été levée une minute au plus avant), le début de ce maintien, borné à la dernière sortie d'À valider et à la dernière
+   * Réouverture (`gate`, ADR 0011).
+   */
   since: string;
-  /** La Durée écoulée continue dans le statut à `generatedAt`, Blocages compris (l'Attente humaine des métriques, elle, les retranche) ; jamais négative. */
+  /** La Barrière humaine dont part l'attente ; absente quand l'attente part de l'entrée À valider. */
+  gate?: DecisionQueueGate;
+  /** La Durée écoulée continue depuis `since` à `generatedAt`, Blocages compris (l'Attente humaine des métriques, elle, les retranche) ; jamais négative. */
   duration: number;
-  /** Validation qui attend : À valider depuis plus de 24 heures. */
+  /** Validation qui attend : une attente de plus de 24 heures. */
   waitingValidation: boolean;
   writtenIntent: WrittenIntentState;
   /** Tours de relecture de la tentative en cours : depuis la dernière Réouverture, ou la création. */
@@ -435,6 +444,19 @@ export interface DecisionQueueItem {
   blocked: boolean;
   /** Ses autres Signaux (Dérive, Blocage long, Boucle de Retours…), dans l'ordre de la page : une demande, une ligne. */
   signals: Array<Exclude<ApiSignal['kind'], 'waitingValidation' | 'unusualWip' | 'stalledFlow' | 'risingStock'>>;
+}
+
+/** La Barrière humaine d'où part l'attente d'une demande (bdesk-3e9.12). Instants en ISO. */
+export interface DecisionQueueGate {
+  id: string;
+  /**
+   * Le jour où elle a posé la question au ticket, le début de son maintien, jamais borné : « Question posée le … ». Plus ancien que `since` quand l'attente est
+   * bornée à une sortie d'À valider ou à une Réouverture ; postérieur à sa création (`HumanGate.createdAt`) si la dépendance a été posée plus tard ou la Barrière
+   * rouverte.
+   */
+  askedAt: string;
+  /** L'entrée du ticket dans le séjour courant À valider. */
+  validationSince: string;
 }
 
 /** Le compte de tous les Projets suivis contre la Capacité de décision : le même sur l'accueil et sur la page de chaque Projet. */
