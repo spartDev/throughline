@@ -30,12 +30,18 @@ describe('règle ESLint des frontières entre couches', () => {
     ["le domaine vers l'interface", 'src/domain/exemple.ts', "import { paths } from '../web/paths';"],
     ['le domaine vers Node', 'src/domain/exemple.ts', "import { readFileSync } from 'node:fs';"],
     ['le domaine vers un sous-module de Node', 'src/domain/exemple.ts', "import { readFile } from 'node:fs/promises';"],
+    // Node sans préfixe : `node:*` ne le voit pas (relecture de la PR #57).
+    ['le domaine vers Node sans préfixe', 'src/domain/exemple.ts', "import { readFileSync } from 'fs';"],
+    ['le domaine vers un sous-module de Node sans préfixe', 'src/domain/exemple.ts', "import { readFile } from 'fs/promises';"],
+    ['le domaine vers child_process', 'src/domain/exemple.ts', "import { execFileSync } from 'child_process';"],
+    ['le contrat vers Node sans préfixe', 'src/shared/exemple.ts', "import { join } from 'path';"],
     ['le domaine vers React', 'src/domain/exemple.ts', "import { useMemo } from 'react';"],
     ['le contrat vers le domaine, même pour un type', 'src/shared/exemple.ts', "import type { Learning } from '../domain/learning';"],
     ['le contrat vers le serveur', 'src/shared/exemple.ts', "import type { Config } from '../server/config';"],
     ["le serveur vers l'interface", 'src/server/exemple.ts', "import { paths } from '../web/paths';"],
     ["l'interface vers le serveur", 'src/web/pages/Exemple.tsx', "import { DEFAULT_PORT } from '../../server/server';"],
     ["l'interface vers Node", 'src/web/kanban/exemple.ts', "import { join } from 'node:path';"],
+    ["l'interface vers Node sans préfixe", 'src/web/kanban/exemple.ts', "import { readFileSync } from 'fs';"],
     // src/server/ : routes et assemblage → services → dolt/
     ['une lecture Dolt vers un service', 'src/server/dolt/exemple.ts', "import type { ProjectService } from '../projects/service';"],
     ['une lecture Dolt vers les routes', 'src/server/dolt/exemple.ts', "import { registerApi } from '../api';"],
@@ -76,6 +82,9 @@ describe('règle ESLint des frontières entre couches', () => {
     ['une fonctionnalité vers une autre', 'src/web/weekly/Exemple.tsx', "import { ReadNote } from '../evening/ReadNote';"],
     ['data/ vers le socle', 'src/web/data/exemple.ts', "import { useLanguage } from '../i18n';\nimport { browserTimeZone } from '../lib/instant';"],
     ['le socle vers le socle et les adresses', 'src/web/ui/Exemple.tsx', "import { useT } from '../i18n';\nimport { cx } from '../lib/cx';\nimport { paths } from '../paths';"],
+    // `domain`, `events` et `path` sont aussi des modules de Node : seul leur nom exact est refusé, pas un fichier ou un dossier qui le porte.
+    ["l'interface vers un fichier du nom d'un module de Node", 'src/web/kanban/exemple.ts', "import { calendar } from '../../domain/calendar';\nimport { on } from './events';\nimport { join } from '../lib/path';"],
+    ['le serveur vers Node, avec ou sans préfixe', 'src/server/dolt/exemple.ts', "import { readFileSync } from 'fs';\nimport { join } from 'node:path';"],
     // Un module du domaine ou un sous-dossier du même nom qu'une fonctionnalité n'est pas cette fonctionnalité.
     ['le socle vers le module metrics du domaine', 'src/web/lib/exemple.ts', "import { median } from '../../domain/metrics';"],
     ['les traductions vers leur sous-dossier metrics', 'src/web/i18n/catalog/metrics.ts', "import { core } from './metrics/core';"],

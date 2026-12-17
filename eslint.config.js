@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
@@ -47,11 +48,21 @@ const TEST_CODE = ['src/**/*.test.{ts,tsx}', 'src/**/testing/**', 'src/web/test/
  * dossier (`i18n/catalog/metrics/`), ni `../../domain/metrics`, un module et non un dossier.
  */
 const into = (dirs) => dirs.map((dir) => `../**/${dir}/**`);
-/** Ce qu'une zone n'importe pas, et la phrase que lit celui qui l'a importé. */
-const refuse = (group, message) => ({ group, message: `Frontière entre couches (ADR 0021) : ${message}` });
+/**
+ * Ce qu'une zone n'importe pas, et la phrase que lit celui qui l'a importé : des motifs (`group`) et, au besoin, des modules nommés exactement (`names`).
+ */
+const refuse = (group, text, names = []) => {
+  const message = `Frontière entre couches (ADR 0021) : ${text}`;
+  return { pattern: { group, message }, paths: names.map((name) => ({ name, message })) };
+};
+/**
+ * Les modules de Node écrits sans préfixe (`fs`, `fs/promises`, `child_process`), que `node:*` ne voit pas. Par leur nom exact, jamais par motif : `domain` en est
+ * un, et le motif `domain` refuserait `../domain/statuses`.
+ */
+const NODE_UNPREFIXED = builtinModules.filter((name) => !name.startsWith('node:'));
 
 const NO_WEB = refuse([...into(['web']), 'react', 'react-dom', 'react-dom/*', 'react-router', '@tanstack/*'], "rien ici ne dépend de l'interface (src/web, React).");
-const NO_SERVER = refuse([...into(['server']), 'node:*', 'fastify', '@fastify/*'], 'rien ici ne dépend du serveur (src/server, Node, Fastify).');
+const NO_SERVER = refuse([...into(['server']), 'node:*', 'fastify', '@fastify/*'], 'rien ici ne dépend du serveur (src/server, Node, Fastify).', NODE_UNPREFIXED);
 const NO_DOMAIN = refuse(into(['domain']), "src/shared n'importe rien de src/, pas même un type : une forme que le serveur et l'interface échangent se déclare ici.");
 // `../api`, et non `**/api` : `../../shared/api` est le contrat, que tout le serveur lit.
 const NO_ROUTES = refuse(['../api', '../server', '../cli', ...into(['live'])], "un service ou une lecture Dolt n'importe ni les routes ni l'assemblage du serveur.");
@@ -68,7 +79,9 @@ const NO_DATA = refuse(into(['data']), "le socle n'importe pas data/ : un compos
 const zone = (files, ...refusals) => ({
   files,
   ignores: TEST_CODE,
-  rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: refusals }] },
+  rules: {
+    '@typescript-eslint/no-restricted-imports': ['error', { patterns: refusals.map((refusal) => refusal.pattern), paths: refusals.flatMap((refusal) => refusal.paths) }],
+  },
 });
 const inServer = (dirs) => dirs.map((dir) => `src/server/${dir}/**/*.ts`);
 const inWeb = (dirs) => dirs.map((dir) => `src/web/${dir}/**/*.{ts,tsx}`);
