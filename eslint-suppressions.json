@@ -1,0 +1,97 @@
+{
+  "src/shared/api.ts": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 5
+    }
+  },
+  "src/web/data/projectNames.ts": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/epics/EpicView.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/epics/LearningSection.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/epics/OutcomesView.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/epics/TimeSection.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/evening/ReadNote.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/i18n/catalog/kanban.ts": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/i18n/format.ts": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/issue/IssuePanel.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/lib/signals.ts": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 3
+    }
+  },
+  "src/web/ui/GateWait.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/ui/IssueBadges.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/ui/ProjectTile.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/ui/states.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/velocity/Cases.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/velocity/VelocityView.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/weekly/ReviewCopies.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  },
+  "src/web/weekly/WeeklyReview.tsx": {
+    "@typescript-eslint/no-restricted-imports": {
+      "count": 1
+    }
+  }
+}

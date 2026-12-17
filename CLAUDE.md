@@ -90,11 +90,18 @@ _Add your build and test commands here_
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+Un cœur de calculs purs entouré d'entrées-sorties, et une règle : **un import ne va que vers le bas** (ADR 0021). `pnpm lint` la vérifie.
+
+- `src/` : `web/` et `server/` (jamais l'un vers l'autre) → `domain/` (calculs purs : ni Node, ni Fastify, ni React) → `shared/` (les formes des données échangées ; n'importe rien de `src/`).
+- `src/server/` : routes et assemblage (`api.ts`, `server.ts`, `cli.ts`, `live/`) → services (`projects/`, `metrics/`, `chronology/`) → `dolt/`, seul à écrire du SQL.
+- `src/web/` : assemblage (`main.tsx`, `App.tsx`, `routes.tsx`) → `pages/` → fonctionnalités (`kanban/`, `epics/`, `metrics/`, `issue/`, `evening/`, `weekly/`, `velocity/`, `palette/`, `live/`, `shell/`) → `data/` → socle (`ui/`, `lib/`, `design/`, `theme/`, `shortcuts/`, `markdown/`, `i18n/`, `paths.ts`).
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- Où va le code : un calcul sans entrée-sortie dans `src/domain/` ; une forme que le serveur et l'interface échangent dans `src/shared/` ; une requête SQL dans `src/server/dolt/` ; ce que deux niveaux de l'interface partagent, dans le plus bas des deux.
+- Pas de dossiers `ports/`, `adapters/` ni `use-cases/`, pas de conversion entre un modèle interne et le contrat : le domaine calcule les formes de `shared/`.
+- Un nouveau dossier de `src/web/` s'inscrit à son niveau dans `eslint.config.js` (`WEB_FEATURES` ou `WEB_BASE`) : `boundaries-lint.test.ts` échoue sinon.
+- `eslint-suppressions.json` compte les écarts d'avant la règle et ne fait que diminuer : n'y ajoutez rien ; après en avoir corrigé un, `pnpm lint --prune-suppressions`.
 
 ## Sous-agents
 
