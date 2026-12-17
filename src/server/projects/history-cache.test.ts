@@ -189,13 +189,19 @@ describe('une écriture impossible ne casse rien', () => {
     expect(await cache.read(BASE, 'h1')).toStrictEqual(sample());
   });
 
-  // Sous root, un dossier en lecture seule reste inscriptible : rien à vérifier.
-  it.skipIf(process.getuid?.() === 0)('un dossier devenu non inscriptible : l’écriture est ignorée', async () => {
+  // Un dossier à la place du fichier : le renommage échoue quel que soit l'utilisateur (un dossier en lecture seule, lui, reste inscriptible sous root).
+  it('un fichier qui ne peut pas être remplacé : l’écriture est ignorée, sans fichier temporaire laissé', async () => {
     const cache = createHistoryCache(directory);
-    chmodSync(directory, 0o500);
+    cache.write(BASE, 'h1', sample());
+    const file = onlyFile();
+    rmSync(file);
+    mkdirSync(file);
+    writeFileSync(join(file, 'occupé'), '');
 
-    expect(() => cache.write(BASE, 'h1', sample())).not.toThrow();
-    expect(await cache.read(BASE, 'h1')).toBeUndefined();
+    expect(() => cache.write(BASE, 'h2', sample())).not.toThrow();
+
+    expect(readdirSync(directory)).toEqual([expect.stringMatching(/^[0-9a-f]{32}\.json$/)]);
+    expect(await cache.read(BASE, 'h2')).toBeUndefined();
   });
 
   it('un dossier retiré après coup (les caches vidés pendant que l’app tourne) : l’écriture est ignorée, la lecture ne rend rien', async () => {
