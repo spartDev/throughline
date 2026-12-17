@@ -15,7 +15,7 @@ import { HISTORY_CACHE_VERSION } from './history-cache';
  * voit pas les époques d'un schéma de dépendances migré, ni l'ordre de ses colonnes de cible, ni une règle que cette base n'exerce pas. Un changement
  * du lecteur qu'il ne voit pas demande la même montée.
  */
-const PINNED = { version: 1, digest: '1e94a2ded43b3351e2a2436eb4aab132a11836f8bdcf67665870970f7e93570b' };
+const PINNED = { version: 2, digest: '1e94a2ded43b3351e2a2436eb4aab132a11836f8bdcf67665870970f7e93570b' };
 
 /** La lignée : l'horloge a reculé à c2, daté avant c1 (`ascendingDates` le ramène à la date de c1). */
 const LOG = [

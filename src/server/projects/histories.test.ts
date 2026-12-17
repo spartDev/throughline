@@ -38,8 +38,9 @@ const LOG = [
 ];
 
 /** Un faux client Dolt qui sait répondre à la découverte, au HEAD et à la lecture de l'historique, et garde les requêtes reçues. */
-function fakeDolt(world: World): DoltClient & { sqls: string[]; historyReads: () => number } {
+function fakeDolt(world: World): DoltClient & { sqls: string[]; lanes: [sql: string, lane: string | undefined][]; historyReads: () => number } {
   const sqls: string[] = [];
+  const lanes: [sql: string, lane: string | undefined][] = [];
   const answer = (sql: string, dir: string): Row[] => {
     if (sql.includes("'issue_prefix'")) return [{ value: 'p' }];
     if (sql === HEAD_SQL) {
@@ -72,11 +73,13 @@ function fakeDolt(world: World): DoltClient & { sqls: string[]; historyReads: ()
   };
   return {
     sqls,
+    lanes,
     historyReads: () => sqls.filter((sql) => /lag\(/.test(sql)).length,
     open: (dir) => ({
       dir,
-      async query(sql) {
+      async query(sql, options) {
         sqls.push(sql);
+        lanes.push([sql, options?.lane]);
         return answer(sql, dir);
       },
     }),
@@ -333,6 +336,9 @@ describe('ce que le cache coûte à une lecture', () => {
     const read = dolt.sqls.filter((sql) => !sql.includes("'issue_prefix'"));
     expect(read[0]).toBe(SCHEMA_SQL);
     expect(read.slice(-2)).toEqual([HEAD_SQL, SCHEMA_SQL]);
+    // Le premier prend la voie de l'historique, qu'il précède ; les deux derniers la voie légère, comme toute lecture du HEAD.
+    const checks = dolt.lanes.filter(([sql]) => sql === SCHEMA_SQL || sql === HEAD_SQL).map(([, lane]) => lane);
+    expect(checks).toEqual(['analysis', 'light', 'light']);
   });
 
   it('une seule quand la lecture ne se gardera pas de toute façon (ses dates dépendent de l’horloge) : rien n’est relu après elle', async () => {

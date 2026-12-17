@@ -171,7 +171,8 @@ describe('un fichier par base', () => {
 
 describe('un fichier qui ne se relit pas vaut une absence', () => {
   it.each<[string, (kept: Record<string, unknown>) => unknown]>([
-    ['une autre version', (kept) => ({ ...kept, version: HISTORY_CACHE_VERSION + 1 })],
+    ['une version d’après', (kept) => ({ ...kept, version: HISTORY_CACHE_VERSION + 1 })],
+    ['une version d’avant', (kept) => ({ ...kept, version: HISTORY_CACHE_VERSION - 1 })],
     ['sans version', (kept) => ({ ...kept, version: undefined })],
     ['une autre base dans le fichier', (kept) => ({ ...kept, database: '/ailleurs' })],
     ['un tableau à la place de l’objet', (kept) => [kept]],

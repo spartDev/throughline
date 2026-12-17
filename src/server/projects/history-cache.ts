@@ -14,8 +14,11 @@ import { ensurePrivateDir, writeFileAtomically } from '../private-files';
  * du lecteur, son assemblage, un champ de `TicketHistory`. Sans cela, un historique gardé par l'ancienne lecture serait servi jusqu'au commit
  * suivant de son Projet, donc indéfiniment pour un Projet qui ne bouge plus. `history-cache.guard.test.ts` le rappelle : il échoue quand le lecteur
  * change ce qu'il rend pour sa base factice, pas pour toute base (un changement qu'il ne voit pas demande la même montée).
+ *
+ * 2 : le lecteur rend le rang des statuts et des liens à date égale (`order`, `addedOrder`, `removedOrder`, ADR 0020), que celui de la version 1
+ * ne rendait pas.
  */
-export const HISTORY_CACHE_VERSION = 1;
+export const HISTORY_CACHE_VERSION = 2;
 
 /**
  * L'historique des Projets gardé sur disque d'un lancement à l'autre (ADR 0022). Lire l'historique d'un Projet coûte des secondes et ne dépend que

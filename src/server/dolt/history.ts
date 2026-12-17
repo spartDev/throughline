@@ -266,11 +266,6 @@ export const UNCOMMITTED_HISTORY_SCHEMA_SQL = `select count(*) as changed from d
 /** Ce que répond `UNCOMMITTED_HISTORY_SCHEMA_SQL` : aucune des tables que lit l'historique n'a, dans le working set, un autre schéma qu'au Dernier commit. */
 export const hasCommittedHistorySchema = (rows: Row[]): boolean => parseDoltInteger(rows[0]?.changed, 'changed') === 0;
 
-/** `hasCommittedHistorySchema`, lu dans la base par la voie `light`, qui ne fait pas la queue derrière les lectures lourdes en cours. */
-export async function readsCommittedHistorySchema(db: DoltDatabase): Promise<boolean> {
-  return hasCommittedHistorySchema(await db.query(UNCOMMITTED_HISTORY_SCHEMA_SQL, { lane: 'light' }));
-}
-
 /**
  * Les changements de statut (`statusChangesSql`), avec la présence des critères d'acceptation quand le schéma a leur colonne. Ils se lisent d'abord avec elle : sur le
  * schéma de bd d'aujourd'hui, pas un processus de plus qu'avant, ni une lecture de plus à attendre avant celle des statuts, la plus longue de l'historique.

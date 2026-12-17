@@ -6,7 +6,7 @@ import { projectReason } from '../../shared/project-reasons';
 import { ReadAborted } from '../abort';
 import type { Config } from '../config';
 import { type DoltClient, type DoltDatabase, DoltNotFoundError, DoltQueryError, queryAll, withOptions } from '../dolt/client';
-import { hasCommittedHistorySchema, type ProjectHistory, readHistory, readsCommittedHistorySchema, UNCOMMITTED_HISTORY_SCHEMA_SQL } from '../dolt/history';
+import { hasCommittedHistorySchema, type ProjectHistory, readHistory, UNCOMMITTED_HISTORY_SCHEMA_SQL } from '../dolt/history';
 import { readLearning, readProjectLearning, readProjectOutcomes } from '../dolt/learning';
 import { asText, HEAD_SQL, type IssueBase, readHead, readIssueBase, readIssueParts } from '../dolt/reader';
 import { createCheckedDoltClient } from '../dolt/stored-sql';
@@ -333,11 +333,12 @@ export function createProjectService(
           if (!historyCache || head === undefined) return (await readHistory(analysis)).history;
           // L'historique se lit avec les colonnes du working set, que le Dernier commit ne dit pas (`UNCOMMITTED_HISTORY_SCHEMA_SQL`) : une lecture faite pendant
           // qu'elles ne sont pas les siennes ne se garde pas sous lui. Elles sont relevées avant la lecture, qui ne part qu'une fois ce relevé rendu, puis après elle
-          // (`isStillAt`). Lancé en même temps qu'elle, le relevé pourrait attendre sa place dans sa voie pendant que la lecture part sans une colonne, et ne voir
-          // que le schéma revenu : il la précède donc, au prix d'une lecture légère avant une lecture qui coûte des secondes.
+          // (`isStillAt`). Lancé en même temps qu'elle, le relevé pourrait attendre sa place pendant que la lecture part sans une colonne, et ne voir que le
+          // schéma revenu : il la précède donc, au prix d'une lecture légère avant une lecture qui coûte des secondes. Il prend la voie de l'historique, dont il
+          // est la première lecture : sur la voie `light`, les relevés de tous les Projets feraient la queue devant leurs historiques, avec les lectures du HEAD.
           // Un échec de ce relevé ne dit rien : rien ne sera gardé, et l'historique est lu quand même. Sauf pour un demandeur parti pendant qu'il durait, que
           // le relevé ait échoué par son départ ou par autre chose : l'abandon l'emporte, et l'historique n'est pas lu pour lui.
-          const committedBefore = await readsCommittedHistorySchema(db).catch(() => false);
+          const committedBefore = await analysis.query(UNCOMMITTED_HISTORY_SCHEMA_SQL).then(hasCommittedHistorySchema).catch(() => false);
           if (signal?.aborted) throw new ReadAborted();
           const { history, boundToReadTime, latestCommitAt } = await readHistory(analysis);
           const keepable = committedBefore && latestCommitAt && !boundToReadTime;
