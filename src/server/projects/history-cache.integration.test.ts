@@ -76,10 +76,10 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
   let base: Scratch;
 
   /** Un lancement de l'app sur le dossier de cache : rien en mémoire, tout à relire ou à reprendre du fichier. `clock` : l'horloge que voit le cache. */
-  function launch({ cached = true, clock }: { cached?: boolean; clock?: () => Date } = {}) {
+  function launch({ cached = true, clock, into = directory }: { cached?: boolean; clock?: () => Date; into?: string } = {}) {
     const dolt = recording(createCheckedDoltClient());
     const config = { roots: [root], projects: [], hiddenProjects: [] };
-    const historyCache = cached ? createHistoryCache(directory, clock ? { now: clock } : {}) : undefined;
+    const historyCache = cached ? createHistoryCache(into, clock ? { now: clock } : {}) : undefined;
     const projects: ProjectService = createProjectService(config, { dolt, ...(historyCache ? { historyCache } : {}) });
     const app = buildServer({ config, projects, metrics: createMetricsService(projects, { now: () => NOW, timeZone: 'UTC' }) });
     const get = async (url: string) => {
@@ -95,10 +95,10 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
   const CHRONOLOGY = '/api/projects/gamma/issues/g-2/chronology';
 
   /** Le fichier du cache : le Dernier commit qu'il nomme. */
-  const keptHead = () => {
-    const [name, ...others] = readdirSync(directory);
+  const keptHead = (from = directory) => {
+    const [name, ...others] = readdirSync(from);
     expect(others).toEqual([]);
-    return name === undefined ? undefined : (JSON.parse(readFileSync(join(directory, name), 'utf8')) as { head: string }).head;
+    return name === undefined ? undefined : (JSON.parse(readFileSync(join(from, name), 'utf8')) as { head: string }).head;
   };
 
   const headOf = () => String(base.rows("select hashof('HEAD') as head")[0]?.head);
@@ -222,6 +222,57 @@ describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base 
     const caughtUp = launch({ clock: () => new Date(iso(8)) });
     expect(await caughtUp.get(CHRONOLOGY)).toEqual(expected);
     expect(caughtUp.historyReads()).toEqual([]);
+  });
+
+  // Le working set seul change ici, et il est remis tel quel : la base que les tests partagent reste à son Dernier commit.
+  it.each([
+    ['les critères d’acceptation retirés de `issues`', 'issues', 'acceptance_criteria'],
+    ['la date de pose retirée de `dependencies`', 'dependencies', 'created_at'],
+  ])('un schéma changé sans commit (%s) : rien n’est gardé ; le schéma revenu, l’historique gardé est celui du Dernier commit', async (_what, table, column) => {
+    const into = join(scratchDir('bdesk-history-cache-it-schema-'), 'history');
+    const expected = await readTicketHistories(createCheckedDoltClient().open(join(root, 'gamma', '.beads', 'embeddeddolt', 'tdb')));
+    const head = headOf();
+    base.sql(`alter table ${table} drop column ${column}`);
+    try {
+      expect(headOf()).toBe(head); // sans commit, le Dernier commit ne bouge pas : la clé du cache ne voit rien
+      const during = launch({ into });
+
+      const degraded = await during.projects.histories('gamma', { head });
+
+      // Dolt montre l'historique avec les colonnes du working set : la lecture a perdu ce que la colonne portait.
+      expect(degraded).not.toEqual(expected);
+      expect(keptHead(into)).toBeUndefined();
+    } finally {
+      base.dolt('checkout', table);
+    }
+    expect(headOf()).toBe(head);
+
+    const restored = launch({ into });
+    expect(await restored.projects.histories('gamma', { head })).toStrictEqual(expected);
+    expect(restored.historyReads().length).toBeGreaterThan(0);
+    expect(keptHead(into)).toBe(head);
+
+    const next = launch({ into });
+    expect(await next.projects.histories('gamma', { head })).toStrictEqual(expected);
+    expect(next.historyReads()).toEqual([]);
+  });
+
+  it('ce qui change sans commit ailleurs que dans le schéma lu n’empêche pas de garder : des lignes de `issues`, une table que l’historique ne lit pas', async () => {
+    const into = join(scratchDir('bdesk-history-cache-it-working-'), 'history');
+    const expected = await readTicketHistories(createCheckedDoltClient().open(join(root, 'gamma', '.beads', 'embeddeddolt', 'tdb')));
+    const head = headOf();
+    // Une écriture qui n'est pas encore commitée, et une table du working set seul (comme celles que `dolt_ignore` écarte des commits).
+    base.sql("update issues set title = 'Titre en cours' where id = 'g-3'; create table scratch_local (id int primary key);");
+    try {
+      const during = launch({ into });
+
+      expect(await during.projects.histories('gamma', { head })).toStrictEqual(expected);
+
+      expect(keptHead(into)).toBe(head);
+    } finally {
+      base.sql('drop table scratch_local');
+      base.dolt('checkout', 'issues');
+    }
   });
 
   // Les deux tests qui suivent écrivent dans la base : ils restent les derniers, dans cet ordre.

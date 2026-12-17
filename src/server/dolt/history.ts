@@ -251,6 +251,27 @@ export async function readHistory(db: DoltDatabase, { now = () => new Date() }: 
 }
 
 /**
+ * Ce que l'historique tire du working set, et non du Dernier commit : ses colonnes. `dolt_history_issues` et `dolt_history_dependencies` montrent chaque commit avec les
+ * colonnes que `issues` et `dependencies` ont dans le working set (`readStatusChanges`, `dependencyColumns`) : une colonne retirée sans commit (les critères d'acceptation,
+ * la date de pose d'un lien) manque alors à toute la lecture, sans que le Dernier commit ait bougé. Cette requête compte celles des deux tables dont le schéma du working
+ * set n'est pas celui du Dernier commit : à 0, la lecture est celle que ce commit détermine, et peut se garder sous lui (ADR 0022, `ProjectService.histories`).
+ *
+ * `dolt_schema_diff` compare deux racines sans résoudre aucun nom de table (`COMMIT_COMPARISON_FUNCTIONS`, `read-only.ts`). Il rend aussi les tables que `dolt_ignore`
+ * écarte des commits, qui diffèrent du Dernier commit tant qu'elles existent : seules comptent les deux tables que l'historique lit, sous leur nom d'avant ou d'après
+ * (une table renommée ou supprimée sans commit), sans égard pour la casse, comme Dolt les résout.
+ */
+export const UNCOMMITTED_HISTORY_SCHEMA_SQL = `select count(*) as changed from dolt_schema_diff('HEAD', 'WORKING') s
+  where lower(s.from_table_name) in ('issues', 'dependencies') or lower(s.to_table_name) in ('issues', 'dependencies')`;
+
+/** Ce que répond `UNCOMMITTED_HISTORY_SCHEMA_SQL` : aucune des tables que lit l'historique n'a, dans le working set, un autre schéma qu'au Dernier commit. */
+export const hasCommittedHistorySchema = (rows: Row[]): boolean => parseDoltInteger(rows[0]?.changed, 'changed') === 0;
+
+/** `hasCommittedHistorySchema`, lu dans la base par la voie `light`, qui ne fait pas la queue derrière les lectures lourdes en cours. */
+export async function readsCommittedHistorySchema(db: DoltDatabase): Promise<boolean> {
+  return hasCommittedHistorySchema(await db.query(UNCOMMITTED_HISTORY_SCHEMA_SQL, { lane: 'light' }));
+}
+
+/**
  * Les changements de statut (`statusChangesSql`), avec la présence des critères d'acceptation quand le schéma a leur colonne. Ils se lisent d'abord avec elle : sur le
  * schéma de bd d'aujourd'hui, pas un processus de plus qu'avant, ni une lecture de plus à attendre avant celle des statuts, la plus longue de l'historique.
  *

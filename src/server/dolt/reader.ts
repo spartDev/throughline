@@ -92,8 +92,10 @@ export async function readIssuePrefix(db: DoltDatabase): Promise<string | null> 
  * auto-commit. Une seule requête légère : de quoi savoir, sans relire l'historique, si un résultat calculé est périmé.
  * Elle passe par la voie `light`, qui ne fait pas la queue derrière les lectures lourdes en cours.
  */
+export const HEAD_SQL = "select hashof('HEAD') as head";
+
 export async function readHead(db: DoltDatabase): Promise<string> {
-  const rows = await db.query("select hashof('HEAD') as head", { lane: 'light' });
+  const rows = await db.query(HEAD_SQL, { lane: 'light' });
   const head = asText(rows[0]?.head);
   if (!head) throw new DoltQueryError({ code: 'head-unreadable', params: { path: db.dir } }, db.dir);
   return head;

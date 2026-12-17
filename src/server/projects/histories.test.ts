@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadAborted } from '../abort';
 import { type DoltClient, DoltQueryError, type Row } from '../dolt/client';
+import { UNCOMMITTED_HISTORY_SCHEMA_SQL as SCHEMA_SQL } from '../dolt/history';
 import { scratchDir } from '../testing/scratch';
 import { createHistoryCache, type HistoryCache } from './history-cache';
 import { createProjectService, type ProjectService } from './service';
@@ -22,6 +23,11 @@ interface World {
   log: Row[];
   /** La lecture du HEAD échoue (une base tenue par un autre processus, par exemple). */
   headFails?: boolean;
+  /**
+   * À chaque relevé du schéma (le dernier se répète) : combien des tables de l'historique ont, dans le working set, un autre schéma qu'au Dernier
+   * commit, ou `fails` quand ce relevé échoue. Sans rien : aucune, le schéma est celui du Dernier commit.
+   */
+  schema?: (number | 'fails')[];
   declared?: string;
 }
 
@@ -39,6 +45,11 @@ function fakeDolt(world: World): DoltClient & { sqls: string[]; historyReads: ()
     if (sql === HEAD_SQL) {
       if (world.headFails) throw new DoltQueryError({ code: 'head-unreadable', params: { path: dir } }, dir);
       return [{ head: world.heads.length > 1 ? world.heads.shift() : world.heads[0] }];
+    }
+    if (sql === SCHEMA_SQL) {
+      const changed = (world.schema && world.schema.length > 1 ? world.schema.shift() : world.schema?.[0]) ?? 0;
+      if (changed === 'fails') throw new DoltQueryError({ code: 'head-unreadable', params: { path: dir } }, dir);
+      return [{ changed }];
     }
     if (/^select id, issue_type from issues /.test(sql)) return [{ id: 'p-1', issue_type: 'task' }, { id: 'p-2', issue_type: 'epic' }];
     if (/lag\(/.test(sql)) {
@@ -263,6 +274,17 @@ describe('ce qui n’est pas gardé', () => {
 
   it('un historique dont la relecture du Dernier commit échoue : rien ne dit qu’il n’a pas bougé', () => expectNotKept(world({ headFails: true })));
 
+  // Dolt montre l'historique avec les colonnes du working set : une colonne retirée sans commit manque à toute la lecture, au même Dernier commit.
+  it('un historique lu pendant que le schéma du working set n’était pas celui du Dernier commit', () => expectNotKept(world({ schema: [1] })));
+
+  it('même quand le schéma est revenu avant la fin de la lecture : elle a pu partir sans la colonne', () => expectNotKept(world({ schema: [1, 0] })));
+
+  it('ni quand il a changé pendant la lecture : une partie de l’historique a pu se lire sans la colonne', () => expectNotKept(world({ schema: [0, 1] })));
+
+  it('un historique dont le relevé du schéma échoue au départ : rien ne dit quelles colonnes il a lues', () => expectNotKept(world({ schema: ['fails', 0] })));
+
+  it('ou échoue après la lecture', () => expectNotKept(world({ schema: [0, 'fails'] })));
+
   it('un historique dont un commit est daté après l’instant de la lecture : ses dates dépendent de l’horloge', () =>
     expectNotKept(world({ log: [...LOG.slice(0, 2), { commit_hash: 'c2', date: '2999-01-01 00:00:00.000' }] })));
 
@@ -294,26 +316,50 @@ describe('sans cache (le défaut du service)', () => {
 
     expect(dolt.historyReads()).toBe(2);
     expect(dolt.sqls).not.toContain(HEAD_SQL);
+    expect(dolt.sqls).not.toContain(SCHEMA_SQL);
     expect(readdirSync(join(directory, '..'))).toEqual([]);
   });
 });
 
 describe('ce que le cache coûte à une lecture', () => {
-  it('une seule lecture de plus, légère : le Dernier commit, relu une fois l’historique lu', async () => {
+  it('deux lectures de plus, légères : le schéma au départ, puis le Dernier commit et le schéma une fois l’historique lu', async () => {
     const dolt = fakeDolt(world());
 
     await launch(dolt).histories('alpha', { head: 'h1' });
 
     expect(dolt.sqls.filter((sql) => sql === HEAD_SQL)).toHaveLength(1);
-    expect(dolt.sqls.at(-1)).toBe(HEAD_SQL);
+    expect(dolt.sqls.filter((sql) => sql === SCHEMA_SQL)).toHaveLength(2);
+    // Le premier relevé part avant toute lecture de l'historique ; le second le suit, avec le Dernier commit.
+    const read = dolt.sqls.filter((sql) => !sql.includes("'issue_prefix'"));
+    expect(read[0]).toBe(SCHEMA_SQL);
+    expect(read.slice(-2)).toEqual([HEAD_SQL, SCHEMA_SQL]);
   });
 
-  it('aucune quand la lecture ne se gardera pas de toute façon (ses dates dépendent de l’horloge)', async () => {
+  it('une seule quand la lecture ne se gardera pas de toute façon (ses dates dépendent de l’horloge) : rien n’est relu après elle', async () => {
     const dolt = fakeDolt(world({ log: [...LOG.slice(0, 2), { commit_hash: 'c2', date: '2999-01-01 00:00:00.000' }] }));
 
     await launch(dolt).histories('alpha', { head: 'h1' });
 
     expect(dolt.sqls).not.toContain(HEAD_SQL);
+    expect(dolt.sqls.filter((sql) => sql === SCHEMA_SQL)).toHaveLength(1);
+  });
+
+  it('ni le Dernier commit ni le schéma ne sont relus après une lecture partie avec un autre schéma que celui du Dernier commit', async () => {
+    const dolt = fakeDolt(world({ schema: [1] }));
+
+    await launch(dolt).histories('alpha', { head: 'h1' });
+
+    expect(dolt.sqls).not.toContain(HEAD_SQL);
+    expect(dolt.sqls.filter((sql) => sql === SCHEMA_SQL)).toHaveLength(1);
+  });
+
+  it('aucune sans Dernier commit : rien ne se gardera', async () => {
+    const dolt = fakeDolt(world());
+
+    await launch(dolt).histories('alpha');
+
+    expect(dolt.sqls).not.toContain(HEAD_SQL);
+    expect(dolt.sqls).not.toContain(SCHEMA_SQL);
   });
 });
 
