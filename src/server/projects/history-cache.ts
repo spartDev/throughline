@@ -1,0 +1,185 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { DependencyHistory, StatusSnapshot, TicketHistory } from '../../domain/flow';
+import { isHandoffStatus, STATUS_CATEGORIES } from '../../domain/statuses';
+import type { CustomStatus, DeclaredStatuses, HandoffStatus, StatusCategory } from '../../shared/api';
+import type { ProjectHistory } from '../dolt/history';
+import { ensurePrivateDir, writeFileAtomically } from '../private-files';
+
+/**
+ * La version de ce que le cache garde : la forme du fichier, et ce que la lecture de l'historique rend pour une même base (`readHistory`,
+ * `dolt/history.ts`). Un fichier d'une autre version n'est pas lu, et le Projet est relu. À monter dès que l'une ou l'autre change : une requête
+ * du lecteur, son assemblage, un champ de `TicketHistory`. Sans cela, un historique gardé par l'ancienne lecture serait servi jusqu'au commit
+ * suivant de son Projet, donc indéfiniment pour un Projet qui ne bouge plus. `history-cache.guard.test.ts` échoue quand le lecteur change sans elle.
+ */
+export const HISTORY_CACHE_VERSION = 1;
+
+/**
+ * L'historique des Projets gardé sur disque d'un lancement à l'autre (ADR 0022). Lire l'historique d'un Projet coûte des secondes et ne dépend que
+ * de son Dernier commit ; le cache en mémoire des métriques et de la Chronologie repartait de rien à chaque lancement, et chacun relisait pour lui.
+ *
+ * Un fichier par base, celui du dernier Dernier commit gardé : rien ne s'accumule, et un commit de plus remplace le fichier. Il n'est rendu que pour
+ * la base et le Dernier commit qu'il nomme. Le hash d'un commit Dolt dit tout son contenu et toute son ascendance : à hash égal, l'historique est le
+ * même, sauf ce que `ProjectService.histories` écarte avant de garder (un commit arrivé pendant la lecture, une date qui dépend de l'horloge).
+ *
+ * C'est un confort, jamais une source : un fichier absent, illisible, d'une autre version ou d'une autre forme vaut une absence, et le Projet est
+ * relu ; une écriture qui échoue est ignorée. Supprimer le dossier ne perd rien. Il ne contient que ce que rend le lecteur : identifiants, types,
+ * statuts datés et dépendances des tickets, label du Renoncement, statuts déclarés ; aucun titre ni texte de ticket.
+ */
+export interface HistoryCache {
+  /** L'historique gardé pour cette base à ce Dernier commit ; `undefined` quand il n'y en a pas, ou qu'il ne se relit pas. Ne lève jamais. */
+  read(databasePath: string, head: string): Promise<ProjectHistory | undefined>;
+  /** Garde l'historique de cette base à ce Dernier commit, à la place du précédent. Ne lève jamais : sans écriture, le Projet sera relu. */
+  write(databasePath: string, head: string, history: ProjectHistory): void;
+}
+
+/** Le dossier du cache de l'historique : à côté de la configuration (`~/.config/throughline`), sous le dossier des caches de l'utilisateur. */
+export function defaultHistoryCacheDirectory(home = homedir()): string {
+  return join(home, '.cache', 'throughline', 'history');
+}
+
+/**
+ * Le cache de l'historique dans `directory`, créé s'il manque et réservé à son propriétaire (0700). Lève s'il ne peut pas l'être (un lien
+ * symbolique, le dossier d'un autre utilisateur, un emplacement où l'on ne peut pas écrire) : l'appelant s'en passe et le dit (`cli.ts`).
+ */
+export function createHistoryCache(directory: string): HistoryCache {
+  ensurePrivateDir(directory);
+  // Le nom du fichier ne dit rien du chemin de la base, et tient dans tout système de fichiers ; le fichier, lui, nomme la base (`database`).
+  const fileOf = (databasePath: string) => join(directory, `${createHash('sha256').update(databasePath).digest('hex').slice(0, 32)}.json`);
+
+  return {
+    async read(databasePath, head) {
+      try {
+        const kept = fields(JSON.parse(await readFile(fileOf(databasePath), 'utf8')));
+        if (kept.version !== HISTORY_CACHE_VERSION || kept.database !== databasePath || kept.head !== head) return undefined;
+        const history: ProjectHistory = list(kept.tickets, readTicket);
+        const declaredStatuses = optional(kept.declaredStatuses, readDeclaredStatuses);
+        if (declaredStatuses) history.declaredStatuses = declaredStatuses;
+        return history;
+      } catch {
+        return undefined; // absent, tronqué, d'une autre forme : comme s'il n'y avait rien
+      }
+    },
+
+    write(databasePath, head, history) {
+      try {
+        const kept: KeptHistory = {
+          version: HISTORY_CACHE_VERSION,
+          database: databasePath,
+          head,
+          tickets: history.map(keepTicket),
+          declaredStatuses: history.declaredStatuses,
+        };
+        writeFileAtomically(fileOf(databasePath), JSON.stringify(kept));
+      } catch {
+        // disque plein, dossier retiré, date invalide : rien n'est gardé, le Projet sera relu
+      }
+    },
+  };
+}
+
+/**
+ * La forme gardée d'une valeur du lecteur : la même, ses dates en millisecondes depuis l'époque. Tous les champs y sont exigés, les facultatifs
+ * compris (absents, ils valent `undefined`, que JSON n'écrit pas) : un champ ajouté à `TicketHistory` ne compile pas tant que le cache ne sait
+ * pas le garder, au lieu de manquer en silence aux historiques relus.
+ */
+type Kept<T> = T extends Date ? number : T extends readonly (infer Item)[] ? Kept<Item>[] : T extends object ? { [K in keyof Required<T>]: Kept<T[K]> } : T;
+
+/** Le contenu d'un fichier du cache. */
+interface KeptHistory {
+  version: number;
+  database: string;
+  head: string;
+  tickets: Kept<TicketHistory>[];
+  declaredStatuses: DeclaredStatuses | undefined;
+}
+
+/** Tous les champs de `T`, les facultatifs compris : ce que la relecture doit avoir examiné avant de rendre un `T` (voir `Kept`). */
+type Every<T> = { [K in keyof Required<T>]: T[K] };
+
+/** Le fichier n'a pas la forme attendue. */
+class Unreadable extends Error {}
+
+const unreadable = (): never => {
+  throw new Unreadable();
+};
+
+/** Une date invalide ne se garde pas : JSON l'écrirait `null`, et le fichier ne se relirait jamais. */
+const keepDate = (date: Date): number => (Number.isNaN(date.getTime()) ? unreadable() : date.getTime());
+
+const keepSnapshot = ({ status, at, hasAcceptanceCriteria }: StatusSnapshot): Kept<StatusSnapshot> => ({ status, at: keepDate(at), hasAcceptanceCriteria });
+
+const keepDependency = ({ type, target, addedAt, removedAt, createdAt }: DependencyHistory): Kept<DependencyHistory> => ({
+  type,
+  target,
+  addedAt: keepDate(addedAt),
+  removedAt: removedAt && keepDate(removedAt),
+  createdAt: createdAt && keepDate(createdAt),
+});
+
+const keepTicket = ({ id, type, statusSnapshots, dependencies, labels }: TicketHistory): Kept<TicketHistory> => ({
+  id,
+  type,
+  statusSnapshots: statusSnapshots.map(keepSnapshot),
+  dependencies: dependencies.map(keepDependency),
+  labels: labels && [...labels],
+});
+
+const fields = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : unreadable();
+const text = (value: unknown): string => (typeof value === 'string' ? value : unreadable());
+const flag = (value: unknown): boolean => (typeof value === 'boolean' ? value : unreadable());
+/** Un instant que `Date` sait porter : un entier de millisecondes dans ses bornes (±8,64e15). */
+const date = (value: unknown): Date => (typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= 8.64e15 ? new Date(value) : unreadable());
+const list = <T>(value: unknown, item: (value: unknown) => T): T[] => (Array.isArray(value) ? value.map(item) : unreadable());
+const optional = <T>(value: unknown, item: (value: unknown) => T): T | undefined => (value === undefined ? undefined : item(value));
+
+/** `every` sans ses champs absents : la relecture rend les mêmes objets que le lecteur, qui n'écrit pas un champ facultatif qu'il n'a pas. */
+const present = <T extends object>(every: Every<T>): T => Object.fromEntries(Object.entries(every).filter(([, value]) => value !== undefined)) as T;
+
+function readSnapshot(value: unknown): StatusSnapshot {
+  const { status, at, hasAcceptanceCriteria } = fields(value);
+  return present<StatusSnapshot>({ status: text(status), at: date(at), hasAcceptanceCriteria: optional(hasAcceptanceCriteria, flag) });
+}
+
+function readDependency(value: unknown): DependencyHistory {
+  const { type, target, addedAt, removedAt, createdAt } = fields(value);
+  return present<DependencyHistory>({
+    type: text(type),
+    target: text(target),
+    addedAt: date(addedAt),
+    removedAt: optional(removedAt, date),
+    createdAt: optional(createdAt, date),
+  });
+}
+
+function readTicket(value: unknown): TicketHistory {
+  const { id, type, statusSnapshots, dependencies, labels } = fields(value);
+  return present<TicketHistory>({
+    id: text(id),
+    type: text(type),
+    statusSnapshots: list(statusSnapshots, readSnapshot),
+    dependencies: list(dependencies, readDependency),
+    labels: optional(labels, (all) => list(all, text)),
+  });
+}
+
+const handoff = (value: unknown): HandoffStatus => {
+  const name = text(value);
+  return isHandoffStatus(name) ? name : unreadable();
+};
+
+const category = (value: unknown): StatusCategory | null =>
+  value === null ? null : (STATUS_CATEGORIES.find((known) => known === value) ?? unreadable());
+
+function readCustomStatus(value: unknown): CustomStatus {
+  const { name, category: declared } = fields(value);
+  return present<CustomStatus>({ name: text(name), category: category(declared) });
+}
+
+function readDeclaredStatuses(value: unknown): DeclaredStatuses {
+  const { handoff: relays, others } = fields(value);
+  return present<DeclaredStatuses>({ handoff: list(relays, handoff), others: list(others, readCustomStatus) });
+}

@@ -1,0 +1,270 @@
+import { mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ReadAborted } from '../abort';
+import { type DoltClient, DoltQueryError, type Row } from '../dolt/client';
+import { scratchDir } from '../testing/scratch';
+import { createHistoryCache, type HistoryCache } from './history-cache';
+import { createProjectService, type ProjectService } from './service';
+
+/**
+ * `ProjectService.histories` et le cache de l'historique (ADR 0022), sur un faux client Dolt qui compte ce qu'on lui demande : ce qui est gardé, ce qui
+ * ne l'est pas, et ce qu'un lancement suivant ne relit plus. La même chose sur une vraie base : `history-cache.integration.test.ts`.
+ */
+
+const HEAD_SQL = "select hashof('HEAD') as head";
+
+const at = (iso: string) => new Date(`${iso}Z`);
+
+/** Ce que la base factice rend : son Dernier commit à chaque lecture du HEAD (le dernier se répète), et son journal. */
+interface World {
+  heads: string[];
+  log: Row[];
+  /** La lecture du HEAD échoue (une base tenue par un autre processus, par exemple). */
+  headFails?: boolean;
+  declared?: string;
+}
+
+const LOG = [
+  { commit_hash: 'c0', date: '2026-10-01 10:00:00.000' },
+  { commit_hash: 'c1', date: '2026-10-02 10:00:00.000' },
+  { commit_hash: 'c2', date: '2026-10-03 10:00:00.000' },
+];
+
+/** Un faux client Dolt qui sait répondre à la découverte, au HEAD et à la lecture de l'historique, et garde les requêtes reçues. */
+function fakeDolt(world: World): DoltClient & { sqls: string[]; historyReads: () => number } {
+  const sqls: string[] = [];
+  const answer = (sql: string, dir: string): Row[] => {
+    if (sql.includes("'issue_prefix'")) return [{ value: 'p' }];
+    if (sql === HEAD_SQL) {
+      if (world.headFails) throw new DoltQueryError({ code: 'head-unreadable', params: { path: dir } }, dir);
+      return [{ head: world.heads.length > 1 ? world.heads.shift() : world.heads[0] }];
+    }
+    if (/^select id, issue_type from issues /.test(sql)) return [{ id: 'p-1', issue_type: 'task' }, { id: 'p-2', issue_type: 'epic' }];
+    if (/lag\(/.test(sql)) {
+      return [
+        { id: 'p-1', status: 'open', changed_at: '2026-10-01 10:00:00.000', restart: 1, commit_hash: 'c0', has_criteria: 0 },
+        { id: 'p-1', status: 'closed', changed_at: '2026-10-03 10:00:00.000', restart: 0, commit_hash: 'c2', has_criteria: 1 },
+        { id: 'p-2', status: 'open', changed_at: '2026-10-01 10:00:00.000', restart: 1, commit_hash: 'c0' },
+      ];
+    }
+    if (/select l\.commit_hash/.test(sql)) return world.log;
+    if (sql === 'show columns from dolt_history_dependencies') {
+      return ['issue_id', 'type', 'depends_on_issue_id', 'created_at', 'commit_hash'].map((Field) => ({ Field, Type: 'varchar(64)' }));
+    }
+    if (/^select .* from dolt_history_dependencies$/s.test(sql)) return [{ commit_hash: 'c1', issue_id: 'p-1', depends_on_issue_id: 'p-2', type: 'blocks' }];
+    if (/^select issue_id, label from labels /.test(sql)) return [{ issue_id: 'p-1', label: 'declined' }];
+    if (/^select `value` from config /.test(sql)) return world.declared === undefined ? [] : [{ value: world.declared }];
+    throw new Error(`requête inattendue : ${sql}`);
+  };
+  return {
+    sqls,
+    historyReads: () => sqls.filter((sql) => /lag\(/.test(sql)).length,
+    open: (dir) => ({
+      dir,
+      async query(sql) {
+        sqls.push(sql);
+        return answer(sql, dir);
+      },
+    }),
+  };
+}
+
+let root: string;
+let directory: string;
+
+beforeEach(() => {
+  root = realpathSync(scratchDir('bdesk-histories-'));
+  directory = join(scratchDir('bdesk-histories-cache-'), 'history');
+  for (const name of ['alpha', 'beta']) {
+    const beads = join(root, name, '.beads');
+    mkdirSync(join(beads, 'embeddeddolt', name, '.dolt'), { recursive: true });
+    writeFileSync(join(beads, 'metadata.json'), JSON.stringify({ backend: 'dolt', database: 'dolt', dolt_mode: 'embedded', dolt_database: name }));
+  }
+});
+
+/** Un lancement de l'app : un service neuf, sans rien en mémoire, sur le même dossier de cache (ou sans cache). */
+function launch(dolt: DoltClient, historyCache: HistoryCache | undefined = createHistoryCache(directory)): ProjectService {
+  return createProjectService({ roots: [root], projects: [], hiddenProjects: [] }, { dolt, historyCache });
+}
+
+const world = (over: Partial<World> = {}): World => ({ heads: ['h1'], log: LOG, ...over });
+
+const EXPECTED = [
+  {
+    id: 'p-1',
+    type: 'task',
+    statusSnapshots: [
+      { status: 'open', at: at('2026-10-01T10:00:00'), hasAcceptanceCriteria: false },
+      { status: 'closed', at: at('2026-10-03T10:00:00'), hasAcceptanceCriteria: true },
+    ],
+    dependencies: [{ type: 'blocks', target: 'p-2', addedAt: at('2026-10-02T10:00:00'), removedAt: at('2026-10-03T10:00:00') }],
+    labels: ['declined'],
+  },
+  { id: 'p-2', type: 'epic', statusSnapshots: [{ status: 'open', at: at('2026-10-01T10:00:00') }], dependencies: [] },
+];
+
+describe('d’un lancement à l’autre', () => {
+  it('le lancement suivant rend le même historique sans rien lire dans la base', async () => {
+    const first = fakeDolt(world({ declared: 'in_review:wip,qa:wip' }));
+    const read = await launch(first).histories('alpha', { head: 'h1' });
+    expect(first.historyReads()).toBe(1);
+
+    const second = fakeDolt(world({ declared: 'in_review:wip,qa:wip' }));
+    const kept = await launch(second).histories('alpha', { head: 'h1' });
+
+    expect(kept).toStrictEqual(read);
+    expect([...kept]).toStrictEqual(EXPECTED);
+    expect(kept.declaredStatuses).toStrictEqual({ handoff: ['in_review'], others: [{ name: 'qa', category: 'wip' }] });
+    // La découverte lit le préfixe de chaque Projet ; rien d'autre : ni l'historique, ni même le HEAD (l'appelant l'a lu).
+    expect(second.sqls.filter((sql) => !sql.includes("'issue_prefix'"))).toEqual([]);
+  });
+
+  it('dans un même lancement aussi : qui redemande le même Dernier commit ne relit pas (la Chronologie après les métriques)', async () => {
+    const dolt = fakeDolt(world());
+    const projects = launch(dolt);
+
+    await projects.histories('alpha', { head: 'h1' });
+    await projects.histories('alpha', { head: 'h1' });
+
+    expect(dolt.historyReads()).toBe(1);
+  });
+
+  it('un commit de plus fait relire, et remplace ce qui était gardé', async () => {
+    await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+
+    const dolt = fakeDolt(world({ heads: ['h2'] }));
+    const projects = launch(dolt);
+    await projects.histories('alpha', { head: 'h2' });
+    await projects.histories('alpha', { head: 'h2' });
+
+    expect(dolt.historyReads()).toBe(1);
+    expect(readdirSync(directory)).toHaveLength(1);
+    // L'ancien commit n'est plus gardé : y revenir relit.
+    const back = fakeDolt(world());
+    await launch(back).histories('alpha', { head: 'h1' });
+    expect(back.historyReads()).toBe(1);
+  });
+
+  it('garde chaque Projet sous sa base : l’un ne sert pas l’autre', async () => {
+    const dolt = fakeDolt(world());
+    const projects = launch(dolt);
+
+    await projects.histories('alpha', { head: 'h1' });
+    await projects.histories('beta', { head: 'h1' });
+
+    expect(dolt.historyReads()).toBe(2);
+    expect(readdirSync(directory)).toHaveLength(2);
+  });
+
+  it('un fichier qui ne se relit pas fait relire la base, puis est réparé', async () => {
+    await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+    const [name] = readdirSync(directory);
+    writeFileSync(join(directory, name ?? ''), '{"version":');
+
+    const dolt = fakeDolt(world());
+    expect([...(await launch(dolt).histories('alpha', { head: 'h1' }))]).toStrictEqual(EXPECTED);
+    expect(dolt.historyReads()).toBe(1);
+
+    const next = fakeDolt(world());
+    await launch(next).histories('alpha', { head: 'h1' });
+    expect(next.historyReads()).toBe(0);
+  });
+});
+
+describe('ce qui n’est pas gardé', () => {
+  /** L'historique est rendu quand même, et le lancement suivant relit. */
+  async function expectNotKept(first: World, options: { head?: string } = { head: 'h1' }): Promise<void> {
+    const read = await launch(fakeDolt(first)).histories('alpha', options);
+    expect(read).toHaveLength(2);
+    expect(readdirSync(directory)).toEqual([]);
+
+    const next = fakeDolt(world());
+    await launch(next).histories('alpha', { head: 'h1' });
+    expect(next.historyReads()).toBe(1);
+  }
+
+  it('un historique lu pendant qu’un commit arrivait : le Dernier commit n’est plus celui de l’appelant', () =>
+    expectNotKept(world({ heads: ['h2'] })));
+
+  it('un historique dont la relecture du Dernier commit échoue : rien ne dit qu’il n’a pas bougé', () => expectNotKept(world({ headFails: true })));
+
+  it('un historique dont un commit est daté après l’instant de la lecture : ses dates dépendent de l’horloge', () =>
+    expectNotKept(world({ log: [...LOG.slice(0, 2), { commit_hash: 'c2', date: '2999-01-01 00:00:00.000' }] })));
+
+  it('un historique demandé sans Dernier commit : rien ne dit sous quelle clé le garder', () => expectNotKept(world(), {}));
+
+  it('et sans Dernier commit, ce qui est gardé n’est pas rendu non plus', async () => {
+    await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+
+    const dolt = fakeDolt(world());
+    await launch(dolt).histories('alpha');
+
+    expect(dolt.historyReads()).toBe(1);
+  });
+});
+
+describe('sans cache (le défaut du service)', () => {
+  it('lit à chaque demande, sans lecture de plus : le Dernier commit n’est pas relu après l’historique', async () => {
+    const dolt = fakeDolt(world());
+    const projects = createProjectService({ roots: [root], projects: [], hiddenProjects: [] }, { dolt });
+
+    await projects.histories('alpha', { head: 'h1' });
+    await projects.histories('alpha', { head: 'h1' });
+
+    expect(dolt.historyReads()).toBe(2);
+    expect(dolt.sqls).not.toContain(HEAD_SQL);
+    expect(readdirSync(join(directory, '..'))).toEqual([]);
+  });
+});
+
+describe('ce que le cache coûte à une lecture', () => {
+  it('une seule lecture de plus, légère : le Dernier commit, relu une fois l’historique lu', async () => {
+    const dolt = fakeDolt(world());
+
+    await launch(dolt).histories('alpha', { head: 'h1' });
+
+    expect(dolt.sqls.filter((sql) => sql === HEAD_SQL)).toHaveLength(1);
+    expect(dolt.sqls.at(-1)).toBe(HEAD_SQL);
+  });
+
+  it('aucune quand la lecture ne se gardera pas de toute façon (ses dates dépendent de l’horloge)', async () => {
+    const dolt = fakeDolt(world({ log: [...LOG.slice(0, 2), { commit_hash: 'c2', date: '2999-01-01 00:00:00.000' }] }));
+
+    await launch(dolt).histories('alpha', { head: 'h1' });
+
+    expect(dolt.sqls).not.toContain(HEAD_SQL);
+  });
+});
+
+describe('un demandeur qui part', () => {
+  it('est libéré même quand l’historique est gardé', async () => {
+    await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(launch(fakeDolt(world())).histories('alpha', { head: 'h1', signal: controller.signal })).rejects.toBeInstanceOf(ReadAborted);
+  });
+
+  it('pendant la relecture du Dernier commit : l’abandon passe tel quel, et rien n’est gardé', async () => {
+    const controller = new AbortController();
+    const inner = fakeDolt(world());
+    // La relecture du HEAD, la dernière lecture, voit le demandeur partir.
+    const dolt: DoltClient = {
+      open: (dir) => {
+        const db = inner.open(dir);
+        return {
+          dir,
+          query: async (sql, options) => {
+            if (sql !== HEAD_SQL) return db.query(sql, options);
+            controller.abort();
+            throw new ReadAborted();
+          },
+        };
+      },
+    };
+
+    await expect(launch(dolt).histories('alpha', { head: 'h1', signal: controller.signal })).rejects.toBeInstanceOf(ReadAborted);
+    expect(readdirSync(directory)).toEqual([]);
+  });
+});

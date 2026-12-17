@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import open from 'open';
 import { loadConfig } from './config';
+import { createHistoryCache, defaultHistoryCacheDirectory, type HistoryCache } from './projects/history-cache';
 import { createProjectService } from './projects/service';
 import { DEFAULT_PORT, HOST, startServer } from './server';
 
@@ -19,7 +20,21 @@ const config = loadConfig();
 const webRoot = values.dev ? undefined : join(dirname(fileURLToPath(import.meta.url)), 'web');
 const port = Number(values.port);
 
-const projects = createProjectService(config);
+/**
+ * Le cache de l'historique des Projets (ADR 0022), dans le dossier des caches de l'utilisateur. S'il ne peut pas être préparé, l'app s'en passe
+ * et le dit une fois : elle marche comme avant, en relisant l'historique complet de chaque Projet à chaque lancement.
+ */
+function openHistoryCache(): HistoryCache | undefined {
+  const directory = defaultHistoryCacheDirectory();
+  try {
+    return createHistoryCache(directory);
+  } catch (err) {
+    console.warn(`Cache de l'historique indisponible (${directory}) : ${err instanceof Error ? err.message : String(err)}. L'historique des Projets sera relu en entier à chaque lancement.`);
+    return undefined;
+  }
+}
+
+const projects = createProjectService(config, { historyCache: openHistoryCache() });
 // Journal du serveur : les avertissements seulement (un Projet dont la lecture échoue, par exemple), pas les requêtes.
 await startServer({ config, webRoot, projects, port, allowAnyLocalPort: values.dev, logger: { level: 'warn' } });
 

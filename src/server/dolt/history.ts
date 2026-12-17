@@ -117,9 +117,21 @@ export interface ReadHistoryOptions {
    * L'instant de la lecture (défaut : l'horloge de la machine) : un commit daté après lui l'est forcément à tort (`ascendingDates`).
    * Les dates rendues en dépendent, donc le cache par HEAD des métriques et des Chronologies n'est pas une fonction du seul HEAD : si
    * l'horloge de la machine est en retard au moment d'une lecture, les commits récents restent ramenés à cet instant jusqu'au commit
-   * suivant ou au redémarrage (l'erreur est celle de l'horloge, pas davantage).
+   * suivant ou au redémarrage (l'erreur est celle de l'horloge, pas davantage). Le cache disque, lui, survit au redémarrage : il ne garde
+   * pas une telle lecture (`HistoryReading.boundToReadTime`, ADR 0022).
    */
   now?: () => Date;
+}
+
+/** Une lecture de l'historique d'un Projet, et ce qu'elle dit de sa propre durée de validité (`readHistory`). */
+export interface HistoryReading {
+  history: ProjectHistory;
+  /**
+   * Un commit de la lignée est daté après l'instant de la lecture : `ascendingDates` l'a ramené à cet instant, et la même lecture, au même Dernier
+   * commit, rendrait d'autres dates plus tard. Faux : aucune date ne dépend de l'horloge, l'historique est le même à tout instant ultérieur, donc
+   * fonction du seul Dernier commit, et le cache disque peut le garder (`projects/history-cache.ts`, ADR 0022).
+   */
+  boundToReadTime: boolean;
 }
 
 /**
@@ -137,8 +149,17 @@ export interface ReadHistoryOptions {
  * d'une machine peut reculer ou avancer, et un commit vient quand même après les précédents. Les statuts de tous les tickets et les
  * dépendances lisent ainsi des dates qui respectent l'ordre des commits, ce que la borne par ticket du domaine ne fait pas. Aucune date
  * de commit n'y est postérieure à l'instant de la lecture, relevé une fois les commits lus.
+ *
+ * Ce que rend cette lecture se garde sur disque d'un lancement à l'autre, par Dernier commit (ADR 0022) : qui change ce qu'elle rend pour une même
+ * base (une requête, l'assemblage, un champ de `TicketHistory`) monte `HISTORY_CACHE_VERSION` (`projects/history-cache.ts`), sans quoi les
+ * historiques déjà gardés resteraient ceux de l'ancienne lecture jusqu'au commit suivant de chaque Projet. `history-cache.guard.test.ts` le rappelle.
  */
-export async function readTicketHistories(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<ProjectHistory> {
+export async function readTicketHistories(db: DoltDatabase, options: ReadHistoryOptions = {}): Promise<ProjectHistory> {
+  return (await readHistory(db, options)).history;
+}
+
+/** `readTicketHistories`, avec ce que la lecture dit de sa durée de validité (`HistoryReading`) : ce que lit `ProjectService.histories`, qui la garde sur disque. */
+export async function readHistory(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<HistoryReading> {
   const commitsRequest = db
     .query(COMMITS_SQL)
     .then((rows) => rows.map((row): Commit => ({ hash: asText(row.commit_hash), at: parseDoltDate(row.date) })));
@@ -148,7 +169,10 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
     commitsRequest,
     readDependencyAppearances(db, commitsRequest),
   ]);
-  const commits = ascendingDates(recordedCommits, now());
+  const readAt = now();
+  const commits = ascendingDates(recordedCommits, readAt);
+  // Sans commit daté après l'instant de la lecture, `ascendingDates` ne se sert pas de cet instant : toute lecture ultérieure rendrait les mêmes dates.
+  const boundToReadTime = recordedCommits.some((commit) => commit.at.getTime() > readAt.getTime());
 
   // La date de l'instantané est celle de son commit dans la lignée. `changed_at`, la date brute de `dolt_log`, ne sert qu'à un commit
   // arrivé entre les deux lectures, que la lignée lue plus tôt ne connaît pas encore.
@@ -187,7 +211,7 @@ export async function readTicketHistories(db: DoltDatabase, { now = () => new Da
   });
   const declaredStatuses = toDeclaredStatuses(declared);
   if (declaredStatuses.handoff.length > 0 || declaredStatuses.others.length > 0) histories.declaredStatuses = declaredStatuses;
-  return histories;
+  return { history: histories, boundToReadTime };
 }
 
 /**

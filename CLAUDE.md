@@ -15,7 +15,7 @@ pnpm typecheck && pnpm lint
 ```
 
 - `src/domain/` : logique métier pure (Transitions, Livraisons, Blocage, durées) — aucune dépendance au serveur ni à Dolt.
-- `src/server/` : Fastify, config (`~/.config/throughline/config.json`, racines par défaut `~/Developer`), CLI.
+- `src/server/` : Fastify, config (`~/.config/throughline/config.json`, racines par défaut `~/Developer`), CLI. La CLI garde l'historique des Projets dans `~/.cache/throughline/history`, par Dernier commit (ADR 0022) : supprimer ce dossier fait tout relire, sans rien perdre ; changer ce que rend `readHistory` monte `HISTORY_CACHE_VERSION`.
 - `src/web/` : React 19 + Tailwind 4 + TanStack Query.
 - Nom visible : Throughline (`src/web/lib/appName.ts`). Rien de ce que voit l'utilisateur (catalogue, `index.html`, raisons renvoyées par le serveur, sortie de la CLI) ne cite beads ni bd : il suit des Projets, pas un outil (garde du catalogue : `src/web/i18n/noUnderlyingTool.test.ts`).
 

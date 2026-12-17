@@ -250,3 +250,29 @@ describe.each(LINEAGE_READINGS)('ascendingDates sur des lignées dont quelques h
     }
   });
 });
+
+// Ce sur quoi repose le cache disque de l'historique (ADR 0022) : un historique lu sans commit daté après l'instant de la lecture est gardé d'un
+// lancement à l'autre, donc relu à un instant ultérieur quelconque (`HistoryReading.boundToReadTime`).
+describe('ascendingDates, sans commit daté après l’instant de la lecture', () => {
+  it('ne dépend pas de cet instant : toute lecture ultérieure rend les mêmes dates', () => {
+    const random = seededRandom(2212);
+    for (let run = 0; run < 6000; run++) {
+      const times = drawTimes(random, 1 + random(12), random(4));
+      const input = commitsAt(times);
+      // Le plus tôt des instants sans commit futur : celui du commit le plus tardif.
+      const earliest = Math.max(...times);
+
+      const then = timesOf(ascendingDates(input, new Date(earliest)));
+
+      expect(timesOf(ascendingDates(input, new Date(earliest + 1 + random(90) * DAY))), `${times}`).toEqual(then);
+      expect(timesOf(ascendingDates(input, AFTER_ALL)), `${times}`).toEqual(then);
+    }
+  });
+
+  it('en dépend dès qu’un commit est daté après lui (ce qu’on ne garde donc pas)', () => {
+    const input = commitsAt([BASE, BASE + 3 * DAY]);
+
+    expect(timesOf(ascendingDates(input, new Date(BASE + DAY)))).toEqual([BASE, BASE + DAY]);
+    expect(timesOf(ascendingDates(input, new Date(BASE + 2 * DAY)))).toEqual([BASE, BASE + 2 * DAY]);
+  });
+});

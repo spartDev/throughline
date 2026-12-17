@@ -166,7 +166,8 @@ export function createMetricsService(
   function historyOf(projectId: string, head: string): Flight<ProjectHistory> {
     const known = historyReads.get(projectId);
     if (known?.head === head && !known.read.abandoned) return known.read;
-    const entry = { head, read: new Flight((flightSignal) => projects.histories(projectId, { signal: flightSignal }), { graceMs }) };
+    // `head` : le HEAD que la requête vient de lire, sous lequel l'historique se garde d'un lancement à l'autre (ADR 0022).
+    const entry = { head, read: new Flight((flightSignal) => projects.histories(projectId, { signal: flightSignal, head }), { graceMs }) };
     historyReads.set(projectId, entry);
     entry.read.start();
     entry.read.done.catch(() => {
