@@ -16,6 +16,7 @@ import { SpokenText } from '../metrics/SpokenText';
 import { paths } from '../paths';
 import { Button } from '../ui/Button';
 import { PriorityBadge, TypeGlyph } from '../ui/IssueBadges';
+import { DecisionQuestion } from './DecisionQuestion';
 import { SectionTitle } from './Page';
 import { type NamedProject, ProjectName } from './ProjectName';
 
@@ -411,7 +412,8 @@ function Request({ item, projects, featured }: RequestProps) {
   const { language, t } = useLanguage();
   const format = useFormat();
   const { decisionQueue: text, brief } = t.shell;
-  const { ticket, sendBacks } = item;
+  const { ticket, sendBacks, decision } = item;
+  const hasQuestion = decision && decision.source !== 'invalid';
   // Le lien du ticket, celui de la carte comme celui de la ligne : le retour sur la demande le retrouve par sa marque (`focusRequest`).
   const link = { to: paths.issue(item.project, ticket.id), row: { leftFromQueueRow: rowKey(item) }, 'data-request-ticket': '' };
   const titleId = useId();
@@ -490,11 +492,14 @@ function Request({ item, projects, featured }: RequestProps) {
         </div>
         {question ? <p className="text-xs text-ink-2">{question}</p> : null}
         <div>
-          <h3 id={titleId} className="max-w-[36ch] text-balance wrap-anywhere text-[clamp(1.125rem,2.23vw,1.4375rem)] font-semibold leading-tight tracking-[-.035em] text-ink">
+          <h3 id={titleId} className={cx('wrap-anywhere font-semibold', hasQuestion
+            ? 'text-ui text-ink-2'
+            : 'max-w-[36ch] text-balance text-[clamp(1.125rem,2.23vw,1.4375rem)] leading-tight tracking-[-.035em] text-ink')}>
             <span className="sr-only">{typeMeta(ticket.type, language).label} </span>
             {ticketTitle(ticket, language)}
           </h3>
         </div>
+        <DecisionQuestion item={item} featured />
         <ul aria-label={brief.evidence} className="order-last flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2 sm:order-none">
           {evidence.map((piece, i) => {
             const Icon = icons[i]!;
@@ -516,7 +521,6 @@ function Request({ item, projects, featured }: RequestProps) {
             {brief.open}
             <ArrowRight size={16} aria-hidden="true" />
           </SignalsLink>
-          <p className="text-xs text-ink-2">{brief.questionMissing}</p>
         </div>
       </>
     );
@@ -548,6 +552,7 @@ function Request({ item, projects, featured }: RequestProps) {
           <span className="mr-2 inline-block max-w-full align-baseline font-mono text-xs text-ink-3">{ticket.id}</span>
           <PriorityBadge priority={ticket.priority} className="relative z-1 text-xs" />
         </p>
+        <DecisionQuestion item={item} />
         <p className="wrap-anywhere text-xs text-ink-2">
           {evidence.join(' · ')}
           {other ? <> · {other}</> : null}

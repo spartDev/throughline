@@ -682,6 +682,7 @@ describe('readTicketHistories', () => {
       expect(query).not.toContain('commit_order');
       expect(query).not.toMatch(/order by[^)]*\bl\.date/);
     }
+    expect(statusQuery).toMatch(/order by seq desc$/); // tous tickets confondus, même après un décalage entre les lectures
     expect(commitQuery).toMatch(/order by ln\.seq desc$/); // du plus ancien au plus récent
   });
 
@@ -763,7 +764,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
 
     const histories = await readTicketHistories(db);
 
-    expect(histories.find((h) => h.id === 't')?.dependencies).toEqual([{ type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-01T14:00') }]);
+    expect(histories.find((h) => h.id === 't')?.dependencies).toEqual([{ type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-01T14:00'), addedOrder: 3 }]);
     expect(analyzeFlow(histories).get('t')).toMatchObject({ dependencyWait: 0, blockedTime: 6 * HOUR });
     const phases = analyzeChronologies(histories, NO_DECLARED_STATUSES).of('t')?.blockages.flatMap((blockage) => blockage.phases.map((phase) => phase.kind));
     expect(phases).toEqual(['work']);
@@ -779,7 +780,9 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
 
     const histories = await readTicketHistories(db);
 
-    expect(histories.find((h) => h.id === 'b')?.statusSnapshots.map((s) => s.at.toISOString().slice(11, 16))).toEqual(['09:00', '12:00']);
+    const blocker = histories.find((h) => h.id === 'b');
+    expect(blocker?.statusSnapshots.map((s) => s.at.toISOString().slice(11, 16))).toEqual(['09:00', '12:00']);
+    expect(blocker?.statusSnapshots.at(-1)?.order).toBe(2);
     expect(analyzeFlow(histories).get('t')?.dependencyWait).toBe(3 * HOUR); // b a bloqué t de 09:00 à son démarrage, 12:00
   });
 
@@ -828,7 +831,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
     const histories = await readTicketHistories(db);
 
     expect(histories.find((h) => h.id === 't')?.dependencies).toEqual([
-      { type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-02T10:00'), removedAt: sinceDay('2026-10-04T10:00') }, // et non le 3
+      { type: 'blocks', target: 'b', addedAt: sinceDay('2026-10-02T10:00'), removedAt: sinceDay('2026-10-04T10:00'), removedOrder: 3 }, // et non le 3
     ]);
   });
 
@@ -879,7 +882,27 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
     });
   });
 
-  it('date d’après `dolt_log` un instantané dont le commit est arrivé entre les deux lectures : la lignée lue plus tôt ne le connaît pas', async () => {
+  it('corrige ensemble les dates connues et tardives sans inventer de retrait du lien', async () => {
+    // Seul c0 est connu des liens. L’horloge recule après c0 puis après c2, et c5 est daté du futur.
+    const log = [4, 3, 4, 3, 3, 6].map((day, i) => ({ commit_hash: `c${i}`, date: `2026-10-0${day} 10:00:00.000` }));
+    const statuses = ['open', 'in_progress', 'in_review', 'in_integration', 'awaiting_human', 'closed'];
+    const db = fakeDb([
+      { match: /from issues/, rows: [{ id: 'a', issue_type: 'task' }] },
+      { match: /lag\(/, rows: log.map(({ commit_hash, date }, i) => ({ id: 'a', status: statuses[i], changed_at: date, restart: i === 0 ? 1 : 0, commit_hash })) },
+      { match: /select l\.commit_hash/, rows: log.slice(0, 1) },
+      columns(CURRENT_COLUMNS),
+      { match: /^select .* from dolt_history_dependencies$/s, rows: [{ commit_hash: 'c0', issue_id: 'a', depends_on_issue_id: 'b', type: 'blocks' }] },
+    ]);
+    const now = sinceDay('2026-10-05T12:00');
+    const [history] = await readTicketHistories(db, { now: () => now });
+    const third = sinceDay('2026-10-03T10:00');
+    expect(history?.statusSnapshots.map(({ at, order }) => [at, order])).toEqual([
+      [third, undefined], [third, 1], [third, 2], [third, 3], [third, 4], [now, undefined],
+    ]);
+    expect(history?.dependencies).toEqual([{ type: 'blocks', target: 'b', addedAt: third }]);
+  });
+
+  it('garde la date de `dolt_log` d’un statut tardif si elle respecte l’ordre après l’unique relecture', async () => {
     const db = fakeDb([
       { match: /from issues/, rows: [{ id: 'a', issue_type: 'task' }] },
       {
@@ -902,6 +925,7 @@ describe('readTicketHistories : l’horloge d’un commit recule ou avance (bdes
 
     const [history] = await readTicketHistories(db);
 
+    expect(db.queries.filter((sql) => sql.includes('select l.commit_hash'))).toHaveLength(2);
     expect(history?.statusSnapshots).toEqual([
       { status: 'open', at: sinceDay('2026-10-01T10:00') },
       { status: 'closed', at: sinceDay('2026-10-03T10:00') },

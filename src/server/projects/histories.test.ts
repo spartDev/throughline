@@ -42,11 +42,13 @@ function fakeDolt(world: World): DoltClient & { sqls: string[]; historyReads: ()
     }
     if (/^select id, issue_type from issues /.test(sql)) return [{ id: 'p-1', issue_type: 'task' }, { id: 'p-2', issue_type: 'epic' }];
     if (/lag\(/.test(sql)) {
+      // Les statuts que porte la lignée : un commit que le journal n'a pas n'a pas de statut non plus (sinon le lecteur relirait, le croyant arrivé entre-temps).
+      const known = new Set(world.log.map((commit) => commit.commit_hash));
       return [
         { id: 'p-1', status: 'open', changed_at: '2026-10-01 10:00:00.000', restart: 1, commit_hash: 'c0', has_criteria: 0 },
         { id: 'p-1', status: 'closed', changed_at: '2026-10-03 10:00:00.000', restart: 0, commit_hash: 'c2', has_criteria: 1 },
         { id: 'p-2', status: 'open', changed_at: '2026-10-01 10:00:00.000', restart: 1, commit_hash: 'c0' },
-      ];
+      ].filter((row) => known.has(row.commit_hash));
     }
     if (/select l\.commit_hash/.test(sql)) return world.log;
     if (sql === 'show columns from dolt_history_dependencies') {

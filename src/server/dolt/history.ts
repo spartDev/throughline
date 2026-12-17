@@ -13,6 +13,13 @@ export interface Commit {
   at: Date;
 }
 
+/** Deux commits peuvent partager la même date, notamment après `ascendingDates`. Garder le rang des suivants
+ * pour les départager du premier, sans déplacer les dates qui mesurent les durées (ADR 0020). */
+function orderAt(commits: readonly Commit[], index: number): number | undefined {
+  const at = commits[index]?.at;
+  return at && at.getTime() === commits[index - 1]?.at.getTime() ? index : undefined;
+}
+
 /** Une dépendance vue dans l'état du Projet à un commit donné. */
 export interface DependencyAppearance {
   commit: string;
@@ -84,7 +91,7 @@ function statusChangesSql(criteria: boolean): string {
     ) lagged
   ) s
   where restart = 1 or previous <> status
-  order by id, seq desc`;
+  order by seq desc`;
 }
 
 /** Les commits de la lignée, du plus ancien au plus récent. */
@@ -129,13 +136,27 @@ export interface HistoryReading {
   /**
    * La date la plus tardive des commits de la lignée, telle qu'enregistrée ; absente d'une lignée sans commit, qu'aucune base réelle ne rend (un
    * `dolt init` en fait un) et qui ne se garde pas. Tant que l'horloge ne l'a pas atteinte, un commit est daté après l'instant de la lecture :
-   * `ascendingDates` le ramène au plus à cet instant, et la même base, au même Dernier commit, rend d'autres dates d'une lecture à l'autre. À partir d'elle, l'instant de la lecture ne sert plus : l'historique est fonction du seul Dernier commit. Le cache disque ne
-   * garde qu'une lecture faite à partir de cet instant, et ne la rend qu'à partir de lui : une horloge peut reculer d'un lancement à l'autre
-   * (`projects/history-cache.ts`, ADR 0022).
+   * `ascendingDates` le ramène au plus à cet instant, et la même base, au même Dernier commit, rend d'autres dates d'une lecture à l'autre. À partir
+   * d'elle, l'instant de la lecture ne sert plus : l'historique est fonction du seul Dernier commit. Le cache disque ne garde qu'une lecture faite à
+   * partir de cet instant, et ne la rend qu'à partir de lui : une horloge peut reculer d'un lancement à l'autre (`projects/history-cache.ts`, ADR 0022).
    */
   latestCommitAt?: Date;
   /** Cette lecture a eu lieu avant `latestCommitAt` : ses dates sont celles de son instant, et elle ne se garde pas. */
   boundToReadTime: boolean;
+}
+
+async function readHistoryRows(db: DoltDatabase) {
+  const commitsRequest = db
+    .query(COMMITS_SQL)
+    .then((rows) => rows.map((row): Commit => ({ hash: asText(row.commit_hash), at: parseDoltDate(row.date) })));
+  const [[tickets = [], closureLabels = [], declared = []], statusChanges, recordedCommits, appearances] = await Promise.all([
+    queryAll(db, [`select id, issue_type from issues ${AT_HEAD} order by id`, CLOSURE_LABELS_SQL, CUSTOM_STATUSES_SQL]),
+    readStatusChanges(db),
+    commitsRequest,
+    readDependencyAppearances(db, commitsRequest),
+  ]);
+  const positions = new Map(recordedCommits.map((commit, index) => [commit.hash, index]));
+  return { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions };
 }
 
 /**
@@ -164,43 +185,52 @@ export async function readTicketHistories(db: DoltDatabase, options: ReadHistory
 
 /** `readTicketHistories`, avec ce que la lecture dit de sa durée de validité (`HistoryReading`) : ce que lit `ProjectService.histories`, qui la garde sur disque. */
 export async function readHistory(db: DoltDatabase, { now = () => new Date() }: ReadHistoryOptions = {}): Promise<HistoryReading> {
-  const commitsRequest = db
-    .query(COMMITS_SQL)
-    .then((rows) => rows.map((row): Commit => ({ hash: asText(row.commit_hash), at: parseDoltDate(row.date) })));
-  const [[tickets = [], closureLabels = [], declared = []], statusChanges, recordedCommits, appearances] = await Promise.all([
-    queryAll(db, [`select id, issue_type from issues ${AT_HEAD} order by id`, CLOSURE_LABELS_SQL, CUSTOM_STATUSES_SQL]),
-    readStatusChanges(db),
-    commitsRequest,
-    readDependencyAppearances(db, commitsRequest),
-  ]);
+  // Un statut peut avoir été commité après la lecture de la lignée. Relire une fois l’ensemble, liens compris.
+  const first = await readHistoryRows(db);
+  const retry = first.statusChanges.some((row) => row.commit_hash && !first.positions.has(asText(row.commit_hash)));
+  const { tickets, closureLabels, declared, statusChanges, recordedCommits, appearances, positions } = retry ? await readHistoryRows(db) : first;
+
+  // Si le décalage persiste, la requête des statuts donne l’ordre des commits supplémentaires, tous tickets
+  // confondus (seq desc). Corriger les dates sur la lignée entière, même si l’horloge a reculé (ADR 0020).
+  const dependencyCommitCount = recordedCommits.length;
+  if (retry) {
+    for (const row of statusChanges) {
+      const hash = asText(row.commit_hash);
+      if (!hash || positions.has(hash)) continue;
+      positions.set(hash, recordedCommits.length);
+      recordedCommits.push({ hash, at: parseDoltDate(row.changed_at) });
+    }
+  }
   const readAt = now();
   const commits = ascendingDates(recordedCommits, readAt);
   // Sans commit daté après l'instant de la lecture, `ascendingDates` ne se sert pas de cet instant : toute lecture faite à partir de la date du commit
-  // le plus tardif rend les mêmes dates.
+  // le plus tardif rend les mêmes dates. Les commits connus des seuls statuts comptent : leurs dates sont corrigées avec celles de la lignée.
   const latest = recordedCommits.reduce((latest, commit) => Math.max(latest, commit.at.getTime()), Number.NEGATIVE_INFINITY);
   const boundToReadTime = latest > readAt.getTime();
-
-  // La date de l'instantané est celle de son commit dans la lignée. `changed_at`, la date brute de `dolt_log`, ne sert qu'à un commit
-  // arrivé entre les deux lectures, que la lignée lue plus tôt ne connaît pas encore.
-  const dates = new Map(commits.map((commit) => [commit.hash, commit.at]));
   const snapshots = new Map<string, StatusSnapshot[]>();
   const recreations = new Map<string, string>(); // tickets recréés : le commit où commence leur vie actuelle
   for (const row of statusChanges) {
     const id = asText(row.id);
+    const hash = asText(row.commit_hash);
     const restart = parseDoltInteger(row.restart, 'restart') === 1; // un nombre, ou une chaîne derrière un dolt sql-server
     // Une nouvelle vie du ticket (recréation après un trou) fait oublier la précédente, dépendances comprises.
-    if (restart && snapshots.has(id)) recreations.set(id, asText(row.commit_hash));
+    if (restart && snapshots.has(id)) recreations.set(id, hash);
     const list = restart ? [] : (snapshots.get(id) ?? []);
     const criteria = parseDoltInteger(row.has_criteria, 'has_criteria'); // absent : l'historique ne dit rien des critères à ce commit
+    const index = positions.get(hash);
+    const at = index === undefined ? parseDoltDate(row.changed_at) : commits[index]!.at;
+    const order = index === undefined ? undefined : orderAt(commits, index);
     list.push({
       status: asText(row.status),
-      at: dates.get(asText(row.commit_hash)) ?? parseDoltDate(row.changed_at),
+      at,
+      ...(order === undefined ? {} : { order }),
       ...(criteria === undefined ? {} : { hasAcceptanceCriteria: criteria === 1 }),
     });
     snapshots.set(id, list);
   }
 
-  const dependencies = dependencyLifetimes(appearances, commits, recreations);
+  // Un commit connu des seuls statuts ne prouve aucun retrait de lien.
+  const dependencies = dependencyLifetimes(appearances, commits.slice(0, dependencyCommitCount), recreations);
   const labels = new Map<string, string[]>();
   for (const { issueId, label } of toLabelRecords(closureLabels)) labels.set(issueId, [...(labels.get(issueId) ?? []), label]);
 
@@ -357,7 +387,15 @@ export function dependencyLifetimes(
       // Une horloge qui recule peut dater le commit suivant avant le premier : le retrait ne précède jamais l'ajout.
       const removedAt = next && next.getTime() < addedAt.getTime() ? addedAt : next;
       const createdAt = created?.get(last);
-      list.push({ type, target: to, addedAt, ...(removedAt ? { removedAt } : {}), ...(createdAt ? { createdAt } : {}) });
+      const addedOrder = orderAt(commits, first);
+      const removedOrder = orderAt(commits, last + 1);
+      list.push({
+        type, target: to, addedAt,
+        ...(addedOrder === undefined ? {} : { addedOrder }),
+        ...(removedAt ? { removedAt } : {}),
+        ...(removedOrder === undefined ? {} : { removedOrder }),
+        ...(createdAt ? { createdAt } : {}),
+      });
     }
     lifetimes.set(from, list);
   }

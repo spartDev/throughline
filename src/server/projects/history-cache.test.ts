@@ -18,10 +18,12 @@ function sample(): ProjectHistory {
       statusSnapshots: [
         { status: 'open', at: at('2026-10-01T10:00:00'), hasAcceptanceCriteria: false },
         { status: 'in_review', at: at('2026-10-02T10:00:00.123'), hasAcceptanceCriteria: true },
+        { status: 'in_progress', at: at('2026-10-02T10:00:00.123'), order: 2 },
         { status: 'closed', at: at('2026-10-03T10:00:00') },
       ],
       dependencies: [
         { type: 'blocks', target: 'p-2', addedAt: at('2026-10-02T10:00:00'), removedAt: at('2026-10-03T10:00:00') },
+        { type: 'related', target: 'p-3', addedAt: at('2026-10-02T10:00:00'), addedOrder: 2, removedAt: at('2026-10-02T10:00:00'), removedOrder: 3 },
         { type: 'supersedes', target: 'p-3', addedAt: at('2026-10-03T10:00:00'), createdAt: at('2026-04-25T23:34:56') },
       ],
       labels: ['declined'],
@@ -67,7 +69,10 @@ describe('ce que le cache rend', () => {
 
     expect(kept).toStrictEqual(sample());
     expect(kept?.declaredStatuses).toStrictEqual(sample().declaredStatuses);
-    expect(kept?.[0]?.statusSnapshots[2]).not.toHaveProperty('hasAcceptanceCriteria');
+    expect(kept?.[0]?.statusSnapshots[3]).not.toHaveProperty('hasAcceptanceCriteria');
+    expect(kept?.[0]?.statusSnapshots[0]).not.toHaveProperty('order');
+    expect(kept?.[0]?.dependencies[0]).not.toHaveProperty('addedOrder');
+    expect(kept?.[0]?.dependencies[0]).not.toHaveProperty('removedOrder');
     expect(kept?.[0]?.dependencies[0]).not.toHaveProperty('createdAt');
     expect(kept?.[1]).not.toHaveProperty('labels');
   });
@@ -180,6 +185,9 @@ describe('un fichier qui ne se relit pas vaut une absence', () => {
     ['sans date du commit le plus tardif (un fichier d’avant elle)', (kept) => ({ ...kept, latestCommitAt: undefined })],
     ['une date du commit le plus tardif nulle', (kept) => ({ ...kept, latestCommitAt: null })],
     ['une date hors des bornes', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: 9e15 }], dependencies: [] }] })],
+    ['un rang qui n’est pas un entier', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: 0, order: 1.5 }], dependencies: [] }] })],
+    ['un rang négatif', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [], dependencies: [{ type: 'blocks', target: 'p-2', addedAt: 0, addedOrder: -1 }] }] })],
+    ['un rang de retrait en texte', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [], dependencies: [{ type: 'blocks', target: 'p-2', addedAt: 0, removedAt: 0, removedOrder: '3' }] }] })],
     ['des critères qui ne sont pas un booléen', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [{ status: 'open', at: 0, hasAcceptanceCriteria: 1 }], dependencies: [] }] })],
     ['une dépendance sans cible', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [], dependencies: [{ type: 'blocks', addedAt: 0 }] }] })],
     ['des labels qui ne sont pas des textes', (kept) => ({ ...kept, tickets: [{ id: 'p-1', type: 'task', statusSnapshots: [], dependencies: [], labels: [1] }] })],

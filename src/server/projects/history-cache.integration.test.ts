@@ -69,7 +69,8 @@ function recording(inner: DoltClient): DoltClient & { sqls: string[] } {
 /** Les lectures qui font l'historique : les changements de statut, les commits de la lignée, les dépendances à chaque commit. */
 const historyReadsOf = (sqls: string[]) => sqls.filter((sql) => sql.includes('from dolt_history_issues h') || sql === COMMITS_SQL || sql.includes('dolt_history_dependencies'));
 
-describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base Dolt', () => {
+// Chaque test lance plusieurs services neufs, donc des dizaines de processus dolt : les 5 s de vitest n'y suffisent pas quand la machine est chargée.
+describe.skipIf(!hasBinary('dolt'))('cache de l’historique sur une vraie base Dolt', { timeout: 120_000 }, () => {
   let root: string;
   let directory: string;
   let base: Scratch;

@@ -1,9 +1,11 @@
 import type { DecisionLoadState, Issue, MetricsSendBackOrigin, WrittenIntentState } from '../shared/api';
+import type { DecisionDeclaration } from './decision-input';
 import { sinceLastReopening } from './decisions';
+import { recordedTransitions, type StatusSnapshot, type TicketHistory } from './flow';
 import type { MetricsInput, ProjectAnalysis, TrackedTicket } from './metrics';
 import { isMeasured } from './measured';
 import { reviewOf } from './review';
-import { type Signal, type SignalTicket, type ValidationWait, validationWaitOf, WAITING_VALIDATION_AFTER } from './signals';
+import { HUMAN_GATE_TOLERANCE, type Signal, type SignalTicket, type ValidationWait, validationWaitOf, WAITING_VALIDATION_AFTER } from './signals';
 
 /**
  * File de décisions, Capacité de décision et Porte humaine saturée (bdesk-3e9.6, CONTEXT.md, ADR 0011). Du code pur : le service des Signaux le compose avec
@@ -19,10 +21,15 @@ const AWAITING = 'awaiting_human';
 /** Les autres Signaux d'un ticket que sa ligne nomme : ceux qui désignent un ticket, sauf la Validation qui attend, que la ligne marque elle-même. */
 export type QueueSignalKind = Exclude<Extract<Signal, { ticket: SignalTicket }>['kind'], 'waitingValidation'>;
 
+/** La dernière question pertinente peut différer de la Barrière qui a fait commencer l’attente (ADR 0020). */
+export type DecisionQuestion = DecisionDeclaration | { source: 'barrier'; id: string; question: string; requestedAt: string };
+type QueueProject = MetricsInput & { questions?: ReadonlyMap<string, DecisionQuestion> };
+
 /** Une demande de la File de décisions : un ticket À valider, son attente et ses preuves. Instants et durées en ms. */
 export interface DecisionRequest {
   project: string;
   ticket: SignalTicket;
+  decision?: DecisionQuestion;
   /**
    * Le début de son attente (`validationWaitOf`) : son entrée dans le séjour courant À valider, la date de son statut courant ; ou, quand une Barrière humaine
    * posait déjà la question, le début de ce maintien, borné à la dernière sortie d'À valider et à la dernière Réouverture (`gate`).
@@ -56,6 +63,75 @@ const currentStep = (ticket: TrackedTicket) => ticket.timeline.steps.at(-1);
 
 const isAwaiting = (ticket: TrackedTicket) => currentStep(ticket)?.status === AWAITING;
 
+type Change = Pick<StatusSnapshot, 'at' | 'order'>;
+type HumanBarrier = { opened: Change; closed?: Change; reason?: string };
+
+const compareChanges = (a: Change, b: Change) => a.at.getTime() - b.at.getTime() || (a.order ?? 0) - (b.order ?? 0);
+const later = (a: Change, b: Change) => compareChanges(a, b) < 0 ? b : a;
+
+/** Les déclarations priment, même illisibles. Pour le repli (ADR 0020), deux commits peuvent prouver un maintien
+ * sans durée mesurable. On lit donc les changements eux-mêmes, avant leur réduction en intervalles pour l’âge. */
+export function decisionQuestionsOf(
+  analysis: ProjectAnalysis, current: ReadonlyMap<string, Issue>, history: readonly TicketHistory[], declarations?: ReadonlyMap<string, DecisionDeclaration>,
+): ReadonlyMap<string, DecisionQuestion> {
+  const questions = new Map<string, DecisionQuestion>(declarations);
+  const awaiting = new Map<string, number>();
+  for (const ticket of analysis.tickets) {
+    const entry = currentStep(ticket);
+    if (entry?.status === AWAITING && !questions.has(ticket.id)) awaiting.set(ticket.id, entry.at);
+  }
+  if (!awaiting.size) return questions;
+
+  const barriers = new Map<string, HumanBarrier>();
+  for (const { id, statusSnapshots } of history) {
+    const gate = current.get(id)?.gate;
+    if (gate?.awaits !== 'human') continue;
+    const transitions = recordedTransitions(statusSnapshots);
+    const opened = sinceLastReopening(transitions)[0];
+    const last = transitions.at(-1);
+    if (opened && opened.status !== 'closed') {
+      barriers.set(id, { opened, closed: last?.status === 'closed' ? last : undefined, reason: gate.reason });
+    }
+  }
+  if (!barriers.size) return questions;
+  for (const ticket of history) {
+    const entry = awaiting.get(ticket.id);
+    if (entry === undefined || !ticket.dependencies.length) continue;
+    const hold = latestHold(ticket, entry, barriers);
+    const question = hold && barriers.get(hold.gate)?.reason;
+    if (hold && question) questions.set(ticket.id, { source: 'barrier', id: hold.gate, question, requestedAt: hold.from.at.toISOString() });
+  }
+  return questions;
+}
+
+function latestHold(ticket: TicketHistory, entry: number, barriers: ReadonlyMap<string, HumanBarrier>) {
+  const steps = recordedTransitions(ticket.statusSnapshots);
+  const created = steps[0];
+  if (!created) return;
+  const boundary = steps.findLast((_, index) => {
+    const previous = steps[index - 1]?.status;
+    return previous === AWAITING || previous === 'closed';
+  });
+  let latest: { gate: string; from: Change } | undefined;
+  for (const link of ticket.dependencies) {
+    if (link.type !== 'blocks') continue;
+    const gate = barriers.get(link.target);
+    if (!gate) continue;
+    const { opened, closed } = gate;
+    // Un retrait avant la clôture libère ce ticket sans lever la Barrière pour les autres.
+    if (link.removedAt && (!closed || compareChanges({ at: link.removedAt, order: link.removedOrder }, closed) < 0)) continue;
+    // Un lien neuf peut rejoindre une Barrière déjà ouverte. Rouvrir le ticket seul ne renouvelle pas un ancien lien.
+    const relation = later(opened, { at: link.addedAt, order: link.addedOrder });
+    if (boundary && compareChanges(relation, boundary) < 0) continue;
+    const from = later(relation, created);
+    if (closed && (compareChanges(from, closed) >= 0 || Math.abs(closed.at.getTime() - entry) > HUMAN_GATE_TOLERANCE)) continue;
+    if (!latest || (compareChanges(from, latest.from) || byCodeUnits(latest.gate, link.target)) > 0) {
+      latest = { gate: link.target, from };
+    }
+  }
+  return latest;
+}
+
 /**
  * Un Projet a une File de décisions s'il a À valider, déclaré ou porté par un de ses tickets, à quelque moment de son historique (`ProjectAnalysis.handoff`) :
  * la règle du Coût d'attention et des Livraisons sans Feu vert. Ailleurs, aucun ticket ne peut attendre l'utilisateur, et une file vide ne dirait que cela.
@@ -83,7 +159,7 @@ const WRITTEN_INTENT: Record<'true' | 'false' | 'null', WrittenIntentState> = { 
  * `now` (un commit tombé pendant le calcul, une horloge qui a reculé) donne une attente nulle, sans remontée à une Barrière humaine : la ligne vient en dernier,
  * sans marque, et le Signal, qui ne voit pas encore ce statut, se tait aussi.
  */
-export function decisionQueueOf(projects: readonly MetricsInput[], signals: readonly Signal[], now: number): DecisionRequest[] {
+export function decisionQueueOf(projects: readonly QueueProject[], signals: readonly Signal[], now: number): DecisionRequest[] {
   const others = new Map<string, QueueSignalKind[]>();
   for (const signal of signals) {
     if (!('ticket' in signal) || signal.kind === 'waitingValidation') continue;
@@ -91,7 +167,7 @@ export function decisionQueueOf(projects: readonly MetricsInput[], signals: read
     others.set(key, [...(others.get(key) ?? []), signal.kind]);
   }
   return projects
-    .flatMap(({ id: project, analysis }) =>
+    .flatMap(({ id: project, analysis, questions }) =>
       analysis.tickets.flatMap((ticket): DecisionRequest[] => {
         // Son statut au Dernier commit, quelle que soit l'heure du calcul : la règle du compte (`isAwaiting`).
         const wait = validationWaitOf(ticket, ticket.timeline.steps, now);
@@ -99,9 +175,11 @@ export function decisionQueueOf(projects: readonly MetricsInput[], signals: read
         const duration = Math.max(0, now - wait.since);
         const attempt = sinceLastReopening(ticket.timeline.steps);
         const { rounds, sendBacks } = reviewOf(attempt, analysis.declaredStatuses);
+        const decision = questions?.get(ticket.id);
         return [{
           project,
           ticket: { id: ticket.id, title: ticket.title, type: ticket.type, priority: ticket.priority },
+          ...(decision ? { decision } : {}),
           ...wait,
           duration,
           waitingValidation: duration > WAITING_VALIDATION_AFTER,

@@ -134,13 +134,15 @@ const unreadable = (): never => {
 /** Une date invalide ne se garde pas : JSON l'écrirait `null`, et le fichier ne se relirait jamais. */
 const keepDate = (date: Date): number => (Number.isNaN(date.getTime()) ? unreadable() : date.getTime());
 
-const keepSnapshot = ({ status, at, hasAcceptanceCriteria }: StatusSnapshot): Kept<StatusSnapshot> => ({ status, at: keepDate(at), hasAcceptanceCriteria });
+const keepSnapshot = ({ status, at, order, hasAcceptanceCriteria }: StatusSnapshot): Kept<StatusSnapshot> => ({ status, at: keepDate(at), order, hasAcceptanceCriteria });
 
-const keepDependency = ({ type, target, addedAt, removedAt, createdAt }: DependencyHistory): Kept<DependencyHistory> => ({
+const keepDependency = ({ type, target, addedAt, removedAt, addedOrder, removedOrder, createdAt }: DependencyHistory): Kept<DependencyHistory> => ({
   type,
   target,
   addedAt: keepDate(addedAt),
   removedAt: removedAt && keepDate(removedAt),
+  addedOrder,
+  removedOrder,
   createdAt: createdAt && keepDate(createdAt),
 });
 
@@ -158,6 +160,8 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : un
 const flag = (value: unknown): boolean => (typeof value === 'boolean' ? value : unreadable());
 /** Un instant que `Date` sait porter : un entier de millisecondes dans ses bornes (±8,64e15). */
 const date = (value: unknown): Date => (typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= 8.64e15 ? new Date(value) : unreadable());
+/** Le rang d'un commit dans la lignée (`StatusSnapshot.order`) : un entier positif ou nul. */
+const rank = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : unreadable());
 const list = <T>(value: unknown, item: (value: unknown) => T): T[] => (Array.isArray(value) ? value.map(item) : unreadable());
 const optional = <T>(value: unknown, item: (value: unknown) => T): T | undefined => (value === undefined ? undefined : item(value));
 
@@ -165,17 +169,19 @@ const optional = <T>(value: unknown, item: (value: unknown) => T): T | undefined
 const present = <T extends object>(every: Every<T>): T => Object.fromEntries(Object.entries(every).filter(([, value]) => value !== undefined)) as T;
 
 function readSnapshot(value: unknown): StatusSnapshot {
-  const { status, at, hasAcceptanceCriteria } = fields(value);
-  return present<StatusSnapshot>({ status: text(status), at: date(at), hasAcceptanceCriteria: optional(hasAcceptanceCriteria, flag) });
+  const { status, at, order, hasAcceptanceCriteria } = fields(value);
+  return present<StatusSnapshot>({ status: text(status), at: date(at), order: optional(order, rank), hasAcceptanceCriteria: optional(hasAcceptanceCriteria, flag) });
 }
 
 function readDependency(value: unknown): DependencyHistory {
-  const { type, target, addedAt, removedAt, createdAt } = fields(value);
+  const { type, target, addedAt, removedAt, addedOrder, removedOrder, createdAt } = fields(value);
   return present<DependencyHistory>({
     type: text(type),
     target: text(target),
     addedAt: date(addedAt),
     removedAt: optional(removedAt, date),
+    addedOrder: optional(addedOrder, rank),
+    removedOrder: optional(removedOrder, rank),
     createdAt: optional(createdAt, date),
   });
 }
