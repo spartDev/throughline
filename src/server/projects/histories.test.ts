@@ -326,6 +326,26 @@ describe('un demandeur qui part', () => {
     await expect(launch(fakeDolt(world())).histories('alpha', { head: 'h1', signal: controller.signal })).rejects.toBeInstanceOf(ReadAborted);
   });
 
+  it('pendant la lecture du fichier gardé : l’abandon l’emporte, l’historique n’est pas rendu à qui est parti', async () => {
+    await launch(fakeDolt(world())).histories('alpha', { head: 'h1' });
+    const controller = new AbortController();
+    const inner = createHistoryCache(directory);
+    // Le fichier est lu en entier, puis le demandeur part avant que l'historique lui soit rendu.
+    const leaving: HistoryCache = {
+      read: async (databasePath, head) => {
+        const kept = await inner.read(databasePath, head);
+        expect(kept).toBeDefined();
+        controller.abort();
+        return kept;
+      },
+      write: inner.write,
+    };
+    const dolt = fakeDolt(world());
+
+    await expect(launch(dolt, leaving).histories('alpha', { head: 'h1', signal: controller.signal })).rejects.toBeInstanceOf(ReadAborted);
+    expect(dolt.historyReads()).toBe(0);
+  });
+
   it('pendant la relecture du Dernier commit : l’abandon passe tel quel, et rien n’est gardé', async () => {
     const controller = new AbortController();
     const inner = fakeDolt(world());
