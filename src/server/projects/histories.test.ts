@@ -281,7 +281,7 @@ describe('ce qui n’est pas gardé', () => {
 
   it('ni quand il a changé pendant la lecture : une partie de l’historique a pu se lire sans la colonne', () => expectNotKept(world({ schema: [0, 1] })));
 
-  it('un historique dont le relevé du schéma échoue au départ : rien ne dit quelles colonnes il a lues', () => expectNotKept(world({ schema: ['fails', 0] })));
+  it('un historique dont le relevé du schéma échoue avant la lecture : rien ne dit quelles colonnes elle a lues', () => expectNotKept(world({ schema: ['fails', 0] })));
 
   it('ou échoue après la lecture', () => expectNotKept(world({ schema: [0, 'fails'] })));
 
@@ -322,14 +322,14 @@ describe('sans cache (le défaut du service)', () => {
 });
 
 describe('ce que le cache coûte à une lecture', () => {
-  it('deux lectures de plus, légères : le schéma au départ, puis le Dernier commit et le schéma une fois l’historique lu', async () => {
+  it('deux lectures de plus, légères : le schéma avant la lecture, puis le Dernier commit et le schéma une fois l’historique lu', async () => {
     const dolt = fakeDolt(world());
 
     await launch(dolt).histories('alpha', { head: 'h1' });
 
     expect(dolt.sqls.filter((sql) => sql === HEAD_SQL)).toHaveLength(1);
     expect(dolt.sqls.filter((sql) => sql === SCHEMA_SQL)).toHaveLength(2);
-    // Le premier relevé part avant toute lecture de l'historique ; le second le suit, avec le Dernier commit.
+    // Le premier relevé précède toute lecture de l'historique ; le second la suit, avec le Dernier commit.
     const read = dolt.sqls.filter((sql) => !sql.includes("'issue_prefix'"));
     expect(read[0]).toBe(SCHEMA_SQL);
     expect(read.slice(-2)).toEqual([HEAD_SQL, SCHEMA_SQL]);
@@ -360,6 +360,91 @@ describe('ce que le cache coûte à une lecture', () => {
 
     expect(dolt.sqls).not.toContain(HEAD_SQL);
     expect(dolt.sqls).not.toContain(SCHEMA_SQL);
+  });
+});
+
+describe('le relevé du schéma avant la lecture', () => {
+  /** Une base dont le premier relevé du schéma n'aboutit que quand on le libère : de quoi voir ce qui part avant lui. */
+  function gated(inner: ReturnType<typeof fakeDolt>): { dolt: DoltClient; release: () => void } {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    const dolt: DoltClient = {
+      open: (dir) => {
+        const db = inner.open(dir);
+        return {
+          dir,
+          query: async (sql, options) => {
+            if (sql === SCHEMA_SQL && first) {
+              first = false;
+              await gate;
+            }
+            return db.query(sql, options);
+          },
+        };
+      },
+    };
+    return { dolt, release };
+  }
+
+  it('la lecture de l’historique ne part pas avant lui : un relevé qui attend sa place ne peut pas voir un schéma revenu après le départ de la lecture', async () => {
+    const inner = fakeDolt(world());
+    const { dolt, release } = gated(inner);
+
+    const reading = launch(dolt).histories('alpha', { head: 'h1' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Le relevé n'a pas répondu : rien de l'historique n'est encore lu.
+    expect(inner.historyReads()).toBe(0);
+
+    release();
+    expect([...(await reading)]).toStrictEqual(EXPECTED);
+    expect(inner.historyReads()).toBe(1);
+    expect(readdirSync(directory)).toHaveLength(1);
+  });
+
+  it('un demandeur parti pendant ce relevé reçoit l’abandon, et l’historique n’est pas lu pour lui', async () => {
+    const controller = new AbortController();
+    const inner = fakeDolt(world());
+    const dolt: DoltClient = {
+      open: (dir) => {
+        const db = inner.open(dir);
+        return {
+          dir,
+          query: async (sql, options) => {
+            if (sql !== SCHEMA_SQL) return db.query(sql, options);
+            controller.abort();
+            throw new ReadAborted();
+          },
+        };
+      },
+    };
+
+    await expect(launch(dolt).histories('alpha', { head: 'h1', signal: controller.signal })).rejects.toBeInstanceOf(ReadAborted);
+    expect(inner.historyReads()).toBe(0);
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it('même quand le relevé échoue pour une autre raison au moment où le demandeur part', async () => {
+    const controller = new AbortController();
+    const inner = fakeDolt(world());
+    const dolt: DoltClient = {
+      open: (dir) => {
+        const db = inner.open(dir);
+        return {
+          dir,
+          query: async (sql, options) => {
+            if (sql !== SCHEMA_SQL) return db.query(sql, options);
+            controller.abort();
+            throw new DoltQueryError({ code: 'head-unreadable', params: { path: dir } }, dir);
+          },
+        };
+      },
+    };
+
+    await expect(launch(dolt).histories('alpha', { head: 'h1', signal: controller.signal })).rejects.toBeInstanceOf(ReadAborted);
+    expect(inner.historyReads()).toBe(0);
   });
 });
 

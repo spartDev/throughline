@@ -332,11 +332,15 @@ export function createProjectService(
           const analysis = withOptions(db, { lane: 'analysis' });
           if (!historyCache || head === undefined) return (await readHistory(analysis)).history;
           // L'historique se lit avec les colonnes du working set, que le Dernier commit ne dit pas (`UNCOMMITTED_HISTORY_SCHEMA_SQL`) : une lecture faite pendant
-          // qu'elles ne sont pas les siennes ne se garde pas sous lui. Elles sont relevées au départ de la lecture, en même temps qu'elle (une lecture légère, qui
-          // ne la retarde pas), puis après elle (`isStillAt`). Un échec de ce relevé ne dit rien : rien n'est gardé ; un abandon sort par la lecture elle-même.
-          const committedAtStart = readsCommittedHistorySchema(db).catch(() => false);
+          // qu'elles ne sont pas les siennes ne se garde pas sous lui. Elles sont relevées avant la lecture, qui ne part qu'une fois ce relevé rendu, puis après elle
+          // (`isStillAt`). Lancé en même temps qu'elle, le relevé pourrait attendre sa place dans sa voie pendant que la lecture part sans une colonne, et ne voir
+          // que le schéma revenu : il la précède donc, au prix d'une lecture légère avant une lecture qui coûte des secondes.
+          // Un échec de ce relevé ne dit rien : rien ne sera gardé, et l'historique est lu quand même. Sauf pour un demandeur parti pendant qu'il durait, que
+          // le relevé ait échoué par son départ ou par autre chose : l'abandon l'emporte, et l'historique n'est pas lu pour lui.
+          const committedBefore = await readsCommittedHistorySchema(db).catch(() => false);
+          if (signal?.aborted) throw new ReadAborted();
           const { history, boundToReadTime, latestCommitAt } = await readHistory(analysis);
-          const keepable = latestCommitAt && !boundToReadTime && (await committedAtStart);
+          const keepable = committedBefore && latestCommitAt && !boundToReadTime;
           if (keepable && (await isStillAt(db, head))) historyCache.write(db.dir, head, history, latestCommitAt);
           return history;
         },
@@ -357,7 +361,7 @@ export function createProjectService(
  * base revient à ce commit (un `reset`, une sauvegarde restaurée). On ne garde donc que ce qui a été lu entre deux lectures du même HEAD : une
  * lecture légère de plus (voie `light`), après une lecture qui a coûté des secondes.
  *
- * Dans le même processus, le schéma que l'historique lit dans le working set : il doit être encore celui du Dernier commit, comme au départ de la
+ * Dans le même processus, le schéma que l'historique lit dans le working set : il doit être encore celui du Dernier commit, comme avant la
  * lecture (`UNCOMMITTED_HISTORY_SCHEMA_SQL`, `histories`). Un changement de schéma arrivé pendant la lecture n'a pas pu entrer dans une partie
  * de l'historique sans être vu ici ; seul un schéma changé puis remis tel quel entre les deux relevés leur échappe.
  *
