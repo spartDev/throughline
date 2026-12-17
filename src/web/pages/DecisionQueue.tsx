@@ -455,14 +455,12 @@ function Request({ item, projects, featured }: RequestProps) {
       </span>
     </time>
   );
-  // Le jour de la question (`askedAt`, celui de la Barrière, même quand l'attente est bornée plus tard), celui du passage À valider, et la Barrière, qui ouvre
-  // son panneau comme sous « Questions bloquantes ». Dans une ligne, au-dessus du lien étendu, comme l'âge : ses dates gardent leur infobulle.
+  // L'instant de la question reste celui de la Barrière (`askedAt`), même quand l'attente est bornée plus tard.
+  // Au-dessus du lien étendu, le jour du passage À valider garde son infobulle et la Barrière ouvre son panneau comme sous « Questions bloquantes ».
   const day = (iso: string) => format.formatDay(dayInZone(iso, browserTimeZone()));
   const question = gate ? (
     <span className="relative z-1 wrap-anywhere">
-      <time dateTime={gate.askedAt} title={format.formatDateTime(gate.askedAt)}>
-        {text.asked(day(gate.askedAt))}
-      </time>
+      <time dateTime={gate.askedAt}>{text.asked(format.formatInstant(gate.askedAt))}</time>
       {' · '}
       <time dateTime={gate.validationSince} title={format.formatDateTime(gate.validationSince)}>
         {text.validationSince(day(gate.validationSince))}

@@ -423,10 +423,11 @@ const fr = {
     waitingSinceQuestion: (duration: string) => `Vous attend depuis ${duration}`,
     overdueSinceQuestion: 'Vous attend depuis plus de 24 h',
     /**
-     * Sous une telle attente : le jour de la question (`DecisionQueueGate.askedAt`, celui de la Barrière, même quand l'attente est bornée plus tard) et celui du
-     * passage À valider, écrits (`formatDay`).
+     * L'instant de la question (`DecisionQueueGate.askedAt`, écrit avec `formatInstant`) reste celui de la Barrière,
+     * même quand l'attente est bornée plus tard.
      */
-    asked: (day: string) => `Question posée le ${day}`,
+    asked: (instant: string) => `Question posée le ${instant}`,
+    /** Le jour du passage À valider (`formatDay`). */
     validationSince: (day: string) => `À valider depuis le ${day}`,
     /** Devant l'identifiant de la Barrière, dans le lien qui l'ouvre, pour les lecteurs d'écran. */
     questionLink: 'Barrière',
@@ -817,7 +818,7 @@ const en: typeof fr = {
     overdue: 'Awaiting validation for over 24 hours',
     waitingSinceQuestion: (duration: string) => `Awaiting you for ${duration}`,
     overdueSinceQuestion: 'Awaiting you for over 24 hours',
-    asked: (day: string) => `Question asked on ${day}`,
+    asked: (instant: string) => `Question asked on ${instant}`,
     validationSince: (day: string) => `awaiting validation since ${day}`,
     questionLink: 'Barrier',
     writtenIntent: { present: 'Written intent', absent: 'No written intent', unknown: 'Written intent unknown' },

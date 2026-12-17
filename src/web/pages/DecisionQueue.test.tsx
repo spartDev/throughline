@@ -640,7 +640,10 @@ describe('le contenu de la demande dans la carte et dans chaque ligne (ADR 0020)
     }
   });
 
-  it.each([['fr-FR', 'Raison de la Barrière humaine'], ['en-US', 'Human Barrier reason']])('date la raison brute sans déduire un choix ni doubler une date déjà visible (%s)', async (locale, source) => {
+  it.each([
+    ['fr-FR', 'Raison de la Barrière humaine', '13 déc. 2026, 09:15'],
+    ['en-US', 'Human Barrier reason', 'Dec 13, 2026, 09:15'],
+  ])('date la raison brute sans déduire un choix ni doubler une date déjà visible (%s)', async (locale, source, instant) => {
     setBrowserLanguages([locale]);
     const items = contents(reason);
     items[0]!.gate = { id: reason.id, askedAt: reason.requestedAt, validationSince: items[0]!.since };
@@ -654,8 +657,26 @@ describe('le contenu de la demande dans la carte et dans chaque ligne (ADR 0020)
       const row = line.closest('[data-queue-row]')!;
       expect(text(row)).toContain(source);
       expect(text(row)).not.toMatch(/option|recommand/i);
+      expect(text(row)).toContain(instant);
       expect(text(row).match(/13 déc\.|Dec 13/g)).toHaveLength(1);
     }
+  });
+
+  it('distingue dans la File du Projet deux questions posées le même jour à un an d’écart', async () => {
+    const askedAt = '2025-12-13T08:15:00Z';
+    const item = request('atelier', 'at-12', (NOW.getTime() - Date.parse(askedAt)) / HOUR, {
+      gate: { id: 'at-19', askedAt, validationSince: '2026-12-14T06:00:00Z' },
+      decision: reason,
+    });
+    serve({ items: [item] });
+    renderApp('/p/atelier/signals');
+
+    const [row] = rows(await projectQueue());
+    const first = within(row!).getByText('Question posée le 13 déc. 2025, 09:15', { selector: 'time' });
+    expect(first.getAttribute('datetime')).toBe(askedAt);
+    expect(first.hasAttribute('title')).toBe(false);
+    expect(text(row!)).toContain('Raison de la Barrière humaine at-20 · 13 déc. 2026, 09:15');
+    expect(await faultsOf(first, { within: row!, viewport: 375 })).toEqual([]);
   });
 
   it.each([['fr-FR', 'Demande illisible', 'Question non renseignée'], ['en-US', 'Unreadable request', 'Question not provided']])('distingue l’erreur de l’absence (%s)', async (locale, invalid, missing) => {
@@ -694,7 +715,7 @@ describe('une attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => 
   ];
   const UNDER: DecisionLoad = { observed: 3, capacity: 5, state: 'under', counted: 3, unreadable: 0 };
 
-  it('la carte du Brief et les lignes disent « Vous attend » depuis le début de l’attente, le jour de la question et celui du passage À valider, et mènent à la Barrière', async () => {
+  it('la carte du Brief et les lignes disent « Vous attend » depuis le début de l’attente, l’instant de la question et le jour du passage À valider, et mènent à la Barrière', async () => {
     serve({ items: ITEMS, global: UNDER });
     renderApp('/');
 
@@ -702,12 +723,12 @@ describe('une attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => 
     expect(text(card!)).toContain('Vous attend depuis 8,3 j, soit plus de 24 h');
     expect(card!.querySelector('time')?.title).toMatch(/^Vous attend depuis plus de 24 h · /);
     // Bornée, l'attente part du 6 ; la question, elle, date du jour de la Barrière, comme sous « Questions bloquantes » (relecture 1, constat B).
-    expect(text(card!)).toContain('Question posée le 2 déc. · À valider depuis le 12 déc. · Barrière rivage-18');
+    expect(text(card!)).toContain('Question posée le 2 déc. 2026, 10:00 · À valider depuis le 12 déc. · Barrière rivage-18');
     expect(text(card!)).not.toContain('Question posée le 6 déc.');
     expect(text(card!)).not.toContain('À valider depuis 8,3 j');
     expect(within(card!).getByRole('link', { name: 'Barrière rivage-18' }).getAttribute('href')).toBe('/p/rivage/t/rivage-18');
     expect(text(row!)).toContain('Vous attend depuis 4,2 j, soit plus de 24 h');
-    expect(text(row!)).toContain('Question posée le 10 déc. · À valider depuis le 13 déc. · Barrière at-20');
+    expect(text(row!)).toContain('Question posée le 10 déc. 2026, 09:00 · À valider depuis le 13 déc. · Barrière at-20');
     expect(within(row!).getByRole('link', { name: 'Barrière at-20' }).getAttribute('href')).toBe('/p/atelier/t/at-20');
     // Sans Barrière, rien ne change.
     expect(text(plain!)).toContain('À valider depuis 2 h');
@@ -724,7 +745,7 @@ describe('une attente qui part d’une Barrière humaine (bdesk-3e9.12)', () => 
 
     const [card, , plain] = rows(await screen.findByRole('region', { name: 'Yours to decide' }));
     expect(text(card!)).toContain('Awaiting you for 8.3 d, over 24 hours');
-    expect(text(card!)).toContain('Question asked on Dec 2 · awaiting validation since Dec 12 · Barrier rivage-18');
+    expect(text(card!)).toContain('Question asked on Dec 2, 2026, 10:00 · awaiting validation since Dec 12 · Barrier rivage-18');
     expect(within(card!).getByRole('link', { name: 'Barrier rivage-18' }).getAttribute('href')).toBe('/p/rivage/t/rivage-18');
     expect(text(plain!)).toContain('Awaiting validation for 2');
     expect(text(plain!)).not.toMatch(/Question asked|Awaiting you/);
